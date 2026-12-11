@@ -61,3 +61,8 @@ all-features = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+
+# The example reads a real device, so it needs the SSH transport.
+[[example]]
+name = "inventory"
+required-features = ["russh-transport"]

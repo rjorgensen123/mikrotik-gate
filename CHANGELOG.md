@@ -50,6 +50,11 @@ Every notable change to this crate is recorded here. The format follows
   request and for the session are kept by the transport.
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
   device's host-key type and fingerprint and disconnects without logging in.
+- `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,
+  interfaces with type and state, bonding with members and mode, IPv4 and IPv6 addresses
+  with their interfaces, and its version, under a policy of exactly those menus and no
+  secrets. The password is read from the terminal with echo off or from standard input,
+  never from the command line; `--enroll` prints the host key and does nothing else.
 
 ## [0.0.0] — 2026-12-11
 
