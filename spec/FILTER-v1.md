@@ -1,0 +1,337 @@
+# mikrotik-gate — the policy model v1
+
+This document holds the model of the policy that stands between a consumer and a RouterOS device:
+what it decides, the floor no policy can open, the fields the crate treats as secret, what happens
+to anything the crate cannot place, and why. The crate's specification,
+[SPEC-mikrotik-gate-v1.md](SPEC-mikrotik-gate-v1.md), summarises it in its section 7 and uses the
+same terms. Facts about RouterOS are cited from the surveys as **MI §n**
+([SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md)) and **DP §n**
+([SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md)). Menu paths are written
+with slashes (`/ip/address`), as in the specification (SPEC §1). Lists in this document change here
+first; the crate's documentation describes what the policy does, and this document says why.
+
+## 1. What the policy decides
+
+A request is two typed values from the crate's catalogue: one menu and one read operation
+(SPEC §6.1). For every request, before anything is sent, the policy decides two things:
+
+1. **May it be sent?** Yes only if the menu is not under the floor, and the policy allows it.
+2. **What of the reply may be seen?** Every field the crate classifies as secret is redacted,
+   unless the policy shows secrets for that menu.
+
+**A policy carries an access level.** Read-only is the only level in 0.1.0. Building a policy with
+any other level, read-write included, fails at once with an explicit error saying that the access
+level is not implemented. It fails before any connection is made. It is never a silent downgrade
+to read-only, and never a generic refusal. The floor and default-deny apply on top of the level.
+
+A request ends in one of these ways:
+
+| Outcome | When | What the device sees |
+|---|---|---|
+| Refused by the floor | The menu is under the floor (section 4) | Nothing |
+| Refused by the policy | The policy does not allow the menu | Nothing |
+| Sent | The policy allows it | One read command, built by the crate |
+
+The refusal says which of the two it is, and why. A menu outside the catalogue, or an operation
+other than the read, cannot be requested at all: the request type cannot express it (section 10).
+
+## 2. Default-deny
+
+- **A session is opened with a policy.** The policy is a required part of opening a session. An
+  empty policy denies everything.
+- **A menu is readable only if the policy names it**, alone or within a subtree the policy allows
+  (section 8). Nothing is readable because nobody thought to forbid it.
+- **The policy is fixed for the session.** It cannot be replaced or widened after the session is
+  opened. A policy that could change mid-session would be a setting, not a boundary.
+- **The consumer hardcodes it.** The crate provides the mechanism. Which menus a program reads is
+  decided in that program's source, not in input it receives.
+
+## 3. What the policy sees
+
+The policy judges a request the consumer cannot phrase freely. The consumer chooses a menu and an
+operation as typed values from the crate's catalogue; the crate builds the command (SPEC §6.3).
+This is what makes the policy hold:
+
+- There is no command text to parse, so abbreviations, separators, line breaks and quoting cannot
+  make the policy and the device read the same request differently.
+- Every menu the crate can request is in its catalogue, classified when it was added: under the
+  floor, or allowable; secret-bearing or not; with its known secret fields; possibly absent or not
+  (SPEC §6.2).
+
+The output form the crate wraps around a read — options that make output machine-readable,
+unpaged and free of terminal codes (SPEC §6.3, §6.4) — is fixed by the crate, holds no consumer
+input, and is not something a request can choose. It must itself be shown, on v6 and v7, to read
+and do nothing else.
+
+The crate makes one read the consumer did not request. At open, after the host key is verified and
+the login succeeds, it reads `/system/resource` with one fixed command that must work identically
+on v6 and v7, keeps only `version` as a fact of the session, and discards the rest (SPEC §5.7). It
+reads nothing else on its own.
+
+## 4. The floor
+
+The floor is what the crate refuses under every policy. No policy entry opens it, and the model
+has no switch that turns it off (section 7). Each entry has a one-line reason.
+
+### 4.1 Operations — not expressible
+
+In 0.1.0 a request can express one operation: the read. Everything below is outside what a
+request can say at all. The list is kept so that every later read operation (SPEC §12.2) is
+checked against it, and none of these can ever be added as one.
+
+| Entry | Reason |
+|---|---|
+| Adding, setting, removing, moving, enabling, disabling, and any other change | Every change takes effect and is saved at once; there is no commit to stop it [MI §2, §10] |
+| `/import` | Runs configuration commands, and stops at the first failure with earlier lines in effect [MI §10] |
+| `/undo`, `/redo`, Safe Mode | Change the configuration; `/undo` acts on every session's changes, not one's own [MI §10] |
+| `/execute`, scripting commands, running a script | Executes code on the device [MI §6, §10] |
+| Reboot, and anything that restarts, resets or upgrades the device | Takes the device away; restoring a backup reboots [MI §6, §8] |
+| Saving or restoring a backup | Writes a full copy of the device to a file, or replaces the device's state with one [MI §6] |
+| The commands that send or run: ping, traceroute, bandwidth-test, fetch, sending e-mail | Make the device send traffic or data out, or pull data in [MI §8] |
+| Running the packet sniffer or torch | Captures traffic passing the device [MI §8] |
+
+The settings menus of these tools — where the e-mail server or the sniffer is configured, for
+example — are not under the floor. They are readable like any other menu, with their secret
+fields redacted (section 5).
+
+### 4.2 Menus — refused whole
+
+These are the floor menus the surveys support, on v6 and v7:
+
+| Menu | Reason |
+|---|---|
+| `/user` and everything below it, including `/user/group` and `/user/ssh-keys` | The device's own access control: passwords, the keys that log in, and what each account may do [MI §5, §8] |
+| `/file` | Holds exports with secrets and backups, and a file named `*.auto.rsc` is executed when uploaded [MI §6, §10] |
+| `/system/backup` | A full binary copy of the device, made to be restored, not read [MI §6] |
+| `/system/script` and everything below it, including `/system/script/environment` | Code and stored values that can hold any secret, and where execution starts [MI §6, §10] |
+| `/system/scheduler` | Runs scripts at set times, and its entries hold script text [MI §10] |
+
+These are under the floor too. Their exact menus the implementation must establish on v6 and v7;
+each is then recorded here first, and in the crate after:
+
+| Entry | Reason |
+|---|---|
+| Certificates and their keys | Private keys and their passwords; even `/export` never includes certificates [MI §6, §8] |
+| PPP secrets | A credential store: PPP passwords [MI §8] |
+| User Manager | A credential store; its passwords have leaked to a user without `sensitive`, and its database is never exported [MI §6, §8] |
+| The Dude database | Never included even in `/export` [MI §6, §12] |
+| Any other menu whose records are credentials, or that holds or runs scripts | Same reasons as the entries above |
+
+### 4.3 Arguments and forms — not expressible
+
+A request in 0.1.0 carries no arguments. These stay under the floor for every later operation:
+
+| Entry | Reason |
+|---|---|
+| `show-sensitive`, and any argument that asks the device to reveal what it hides | It exists to undo the device's own hiding [MI §6] |
+| Export with secrets, including any export on v6 that does not hide them | v6 shows secrets in `/export` by default, and the hiding in v7 has leaked [MI §6, §8, §16] |
+| Any argument that writes a file (`file=` on export, `file-name=` on `:serialize`) | Writes to the device's storage, where files can be fetched or executed [MI §6, §10] |
+
+### 4.4 Channels
+
+| Entry | Reason |
+|---|---|
+| File transfer: SFTP on the SSH port, and FTP | Reads and writes files; an uploaded `*.auto.rsc` is executed [MI §1, §10, §12] |
+
+## 5. The sensitive fields
+
+These fields are redacted in every reply unless the policy shows secrets for the menu they are in
+(section 9). The list starts from MikroTik's own list of menus with sensitive parameters, as the
+survey gives it [MI §8]:
+
+| Where | Field |
+|---|---|
+| Tunnels | `ipsec-secret` |
+| PPP | passwords |
+| WireGuard | `private-key`, `preshared-key` |
+| Wi-Fi | `passphrase` |
+| IPsec | secrets |
+| BGP, LDP | `tcp-md5-key` |
+| OSPF | `auth-key` |
+| `/radius` | `secret` |
+| `/user` | `password` (the menu is under the floor as well) |
+| SNMP v3 | passwords |
+| E-mail, SMS, TR-069, MQTT, container, disk | passwords |
+| Certificates | passwords (under the floor as well) |
+| `/ip/cloud` | keys |
+| `/system/swos` | `password` |
+
+MikroTik's page lists more than the survey names ("and others", MI §8), and the page is the v7
+manual. The implementation must:
+
+- carry the complete list from that page, and check it against each RouterOS release it targets;
+- for every catalogued menu that exists on v6, check its fields on a v6 device, since v6 showed
+  secrets where v7 hides them [MI §8, §16];
+- classify each field by its exact name in its exact menu.
+
+The crate adds, by its own decision:
+
+| Where | Field | Reason |
+|---|---|---|
+| SNMP communities | the community name | For SNMP v1 and v2c the community is the credential [MI §11] |
+| `/system/history` | `action`, `undo`, `redo` [MI §9] | They record changes, and a change can set a secret |
+| Any menu | a field that holds script source or command text | Code and commands can carry any secret |
+
+**Not every name that sounds secret is one.** Fields that name a key in another sense are
+classified as ordinary when they are added to the catalogue — for example the LACP keys in
+`/interface/bonding` (`lacp-user-key`) and in `monitor-slaves` (`key`, `partner-key`) [DP §5].
+
+A menu that holds any field from these lists is **secret-bearing**. That classification decides
+how fields the crate does not know are treated (section 6).
+
+## 6. Fields the crate does not know
+
+RouterOS adds fields between releases — bonding alone gained several in v7 [DP §5, §7] — so a reply
+can carry a field the catalogue does not list. Refusing such a reply would break the crate with
+every RouterOS release. Passing it blindly would repeat the device's own mistake: a WireGuard
+private key that the device did not mark as sensitive leaked under `hide-sensitive` [MI §8].
+
+So:
+
+- **In a secret-bearing menu, an unknown field is redacted.** The menu is known to hold secrets,
+  and a new field in it is treated as one until classified.
+- **In any other menu, an unknown field is redacted if its name suggests a secret** — it contains
+  `password`, `pass`, `secret`, `key`, `passphrase`, `psk`, `pin`, `token`, `community` or
+  `credential`. Otherwise it is passed.
+- **The reply makes visible which fields the crate did not know**, so the catalogue can be brought
+  up to date. How is the developer's choice.
+
+In doubt, the crate redacts too much rather than too little: a harmless unknown field whose name
+merely contains one of these words is hidden until it is classified. Showing secrets for the menu
+shows unknown fields as well.
+
+## 7. The "all free" question
+
+**Decision: the model has no "all free" switch.** No policy turns the policy off, and no policy
+opens the floor.
+
+The reasons:
+
+- **The crate only reads.** Everything a reading program legitimately needs is reachable inside
+  the floor: allow the menu, and show secrets for that menu where the program truly needs them.
+  What remains outside — account credentials, certificate keys, files, scripts, operations that
+  make the device act — is exactly what a reading program should never obtain through a gate.
+- **A floor that can be opened is a setting.** Consumers, reviewers and operators must be able to
+  rely on one statement without reading the consumer's code: through this crate, these things are
+  never read or done.
+- **A program that needs everything does not need this crate.** A switch that opened the floor
+  would make the crate a remote console with extra steps, and give a false impression of a gate
+  that is not there.
+
+This decision belongs to the read-only crate. A later write path will need its own decision on
+whether any escape exists, made in its own specification (SPEC §12.4).
+
+## 8. What a consumer can allow
+
+| The consumer can | Effect |
+|---|---|
+| Set the access level | Read-only. Any other level fails to build as not implemented (section 1) |
+| Allow a menu | Requests for that menu are sent |
+| Allow a subtree | Requests for a menu and every catalogued menu below it are sent — except floor menus, which stay refused |
+| Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
+
+Rules for building a policy:
+
+- **Policy entries are typed catalogue values**, like requests. A consumer cannot name a menu the
+  catalogue lacks.
+- **A policy entry naming a floor menu fails to build.** A policy that says it allows something it
+  cannot allow is a mistake the consumer must see at once, not at the first request.
+- **A subtree that contains floor menus is accepted**, and the policy's own description lists the
+  floor menus it does not cover.
+- **Showing secrets names single menus only** — never a subtree, never globally — and only menus
+  the policy also allows. A program that needs one menu's secrets does not get another's because
+  it sits nearby.
+- **Named sets** for common cases may be offered by the crate. They are named after the menus they
+  cover, never after a use case, and they are ordinary policy entries. Whether to offer them is
+  the developer's choice.
+
+When the crate gains read operations beyond listing records (SPEC §12.2), the policy will name the
+operations it allows per menu. In 0.1.0 there is one operation, and allowing a menu allows it.
+
+Adding a menu to the catalogue widens nothing for a policy that names menus one by one. A policy
+that allows a subtree covers new catalogue entries in it, under the floor and with redaction; the
+changelog lists new entries so this is visible (SPEC §15).
+
+## 9. Reading secrets and redaction
+
+There are two layers, and they answer different questions:
+
+1. **The menu gate** — may this menu be read at all? Floor menus never; other menus if the policy
+   allows them.
+2. **Field redaction** — of what is read, what may be seen? Secret fields are replaced by a marker
+   that keeps the field's name and place, says that the crate hid it because it is sensitive, and
+   says how to see it.
+
+Showing secrets for a menu returns its secret fields as the device wrote them. The crate cannot
+show what the device itself withholds: a device account without the `sensitive` policy may get
+those fields omitted or masked [MI §8]. Seeing them then takes two decisions — the consumer's
+policy, and the operator's choice of device account. That is intended: the device's own boundary
+stays a second wall under the crate's.
+
+Redaction does not depend on the device. It holds whether the device omitted, masked or sent the
+field (SPEC §8.2). It reaches replies, the records an error carries, and log events alike.
+
+**A known limit.** Redaction is by field. A secret typed into a comment or another free-text field
+cannot be recognised by its name, and is returned. The crate's documentation says so.
+
+## 10. Anything the crate cannot place
+
+A request cannot name anything the crate does not know: menus and operations are typed catalogue
+values, and a request carries no arguments (SPEC §6.1). Operations that never end on their own,
+such as `listen` and `follow` [MI §3, §5], are among what it cannot express.
+
+"Unclassified" therefore applies to device output: a form, an error or a line the strict parser
+cannot place. That is an error, and its unparsed text never reaches the consumer (SPEC §9.2). A
+"bad command" for a path other than the one the catalogue allows to be missing is an error too,
+never an absent menu (SPEC §6.6).
+
+"Not classified" is never read as "not forbidden". The catalogue grows by classifying menus, one
+at a time; it does not grow by letting unknown ones through.
+
+## 11. The policy answers for itself
+
+- A policy can be read back: its access level, which menus and subtrees it allows, and in which
+  menus it shows secrets.
+- It can describe itself in plain text for a log or an operator, including the floor menus a
+  subtree does not cover.
+- The catalogue, the floor and the sensitive-field list are public and readable from the crate.
+
+A consumer with its own rule system can then choose a policy per task and still show exactly
+what applies. The crate answers that question about itself, rather than asking to be trusted on
+the strength of a document.
+
+## 12. Rationale
+
+- **Default-deny because the failure modes are asymmetric.** A menu wrongly refused is noticed at
+  once and fixed in one line. A menu wrongly readable is noticed only after its contents have gone
+  somewhere.
+- **Reading has a floor because reading leaks.** The device's secrets are in its configuration
+  [MI §8], and a reader that can reach them will, in time, put them in a log or a database.
+- **Typed requests because text is the bypass.** A filter that parses command text must read it
+  exactly as the device does, forever, on every version. A crate that never accepts command text
+  removes that whole class of error.
+- **The crate's own list because the device's marking is not enough.** MikroTik's documentation
+  contradicts itself on how hidden fields appear, and fields have leaked [MI §8].
+- **Secrets shown per menu, never by subtree or globally,** so a program that needs one key does
+  not see all of them.
+- **An explicit error for an unimplemented access level,** because a consumer that asked for more
+  than it got must know at once, not discover it at the first refused request.
+- **Unknown output refused, unknown fields treated with suspicion,** because RouterOS changes
+  between releases [DP §7, MI §16], and the crate must not become less safe when the device is
+  upgraded.
+- **No escape hatch,** for the reasons in section 7.
+
+## 13. Maintaining the lists
+
+- The floor (section 4) and the sensitive fields (section 5) change here first, then in the crate.
+- **Tightening** — adding to the floor or to the sensitive fields — may happen in any release, as a
+  security fix (SPEC §15). It fails closed, and loudly: after a release that adds a menu to the
+  floor, a policy naming that menu fails to build, a subtree containing it no longer covers it,
+  and the changelog says so, naming the menu.
+- **Loosening** — moving something out of the floor, or a field off the sensitive list — is stated
+  here with its reason, and in the changelog.
+- The sensitive-field list is checked against MikroTik's list of sensitive parameters [MI §8] for
+  each RouterOS release the crate targets, and against v6 devices for each catalogued v6 menu.
+- Every menu added to the catalogue is classified on the way in: floor or allowable, secret-bearing
+  or not, possibly absent or not, with its secret fields and its ordinary fields that only sound
+  secret.

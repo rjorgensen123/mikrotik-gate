@@ -1,0 +1,845 @@
+# mikrotik-gate — specification v1
+
+`mikrotik-gate` is a Rust library that reads configuration and state from MikroTik RouterOS
+devices, v6 and v7, through a policy the consuming program cannot get around. The connection
+lives in a small module below the consumer. The consumer states, in its own source, which parts
+of the device it may read, and hands that policy to the session when it opens it. The crate builds
+every command itself from a typed request, refuses anything the policy does not allow, refuses
+outright a floor of menus no policy can open, and takes the device's secrets out of what it
+returns. It returns RouterOS records as the device gives them, with no model layer on top. The
+first release reads over SSH: of the channels MikroTik documents for automation, it is the one
+that does not send the password in clear and needs no certificate on the device [MI §5, §13].
+Writing is out of scope for the first release; the reasons are given here, together with what a
+later write path would have to satisfy.
+
+## 1. About this document
+
+**What this document is.** The direction and the frame for the crate: why it exists, what it is,
+what it is not, and the background that decides it. It is not the design of the code. How
+something is built — types, modules, function names, algorithms, file layout, the tests for a
+given function — is the developer's to decide, and belongs in `DEVELOPMENT.md`. Where this
+document leaves a choice to the developer, it says so in one line and states the requirement the
+choice must meet.
+
+**The policy has its own document.** [FILTER-v1.md](FILTER-v1.md) holds the policy model, the
+floor, the list of sensitive fields and the rationale. Section 7 here is a summary of it.
+
+**Facts about RouterOS come from the two surveys** in this directory, and are cited by section
+rather than repeated:
+
+| Short form | Document |
+|---|---|
+| **MI §n** | [SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md), section n |
+| **DP §n** | [SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md), section n |
+
+The sources behind each fact, and how strong they are (MikroTik's manual, forum, third party,
+inferred), are given in the surveys. Where this specification needs something the surveys do not
+establish, it is written as a requirement on the implementation to establish it on real devices
+("must establish"), not as a fact.
+
+**Menu paths** are written in one form throughout: with slashes, as in `/ip/address` and
+`/system/identity`. This is a spelling for the reader, not a claim about the command line. How each
+version's command line is given a path — with spaces, with slashes, or either — the implementation
+must establish on v6 and v7.
+
+**Terms used throughout:**
+
+| Term | Meaning here |
+|---|---|
+| **menu** | A RouterOS command path such as `/ip/address` — the unit RouterOS organises its configuration and state in |
+| **request** | What the consumer asks for: one menu and one read operation, both typed values from the crate's catalogue |
+| **record** | One item the device returns from a menu: an ordered set of named fields with values |
+| **reply** | The outcome of one request: the records, or the explicit fact that the menu is absent on this device |
+| **catalogue** | The crate's own list of the menus it knows, each one classified |
+| **policy** | The consumer's statement of which menus it may read, and in which menus it may see secrets |
+| **floor** | What the crate refuses under every policy |
+| **redaction** | Replacing a secret field's value with a marker before the record leaves the crate |
+| **session** | The crate's dealings with one device under one policy, from open to close |
+| **transport** | The layer that carries commands to the device and output back; SSH, or the mock |
+
+## 2. Purpose and principle
+
+### 2.1 The problem
+
+A program that can reach network equipment can also harm it. The usual arrangement lets the
+application that holds the intent also hold the connection. Then whatever goes wrong in that
+application — a bug, a new caller, input that got further than it should, an operator in a
+hurry — is pointed at live equipment.
+
+Reading is not harmless either. A device's configuration holds its secrets: user passwords,
+tunnel and VPN keys, RADIUS secrets, Wi-Fi passphrases [MI §8]. A program that only meant to list
+interfaces can, through the same connection, read all of them, and they end up in a log, an
+inventory or a backup.
+
+### 2.2 The principle
+
+The connection belongs in a small module that does nothing but speak to the device, and that
+carries a policy for what may pass. The consumer hardcodes the policy it wants and hands it to
+the session. From then on, no request the consumer's code can construct reaches the device unless
+the policy already allowed it — not through a bug, not through a caller nobody anticipated, not
+through input that got too far. The protection sits below the thing that might be wrong.
+
+**The policy is the product.** Everything else in the crate exists to make it hold.
+
+### 2.3 What follows from the principle
+
+- **Default-deny.** A session cannot be opened without a policy, and an empty policy reads
+  nothing. What is not expressly allowed is refused.
+- **An absolute floor.** Some menus are refused under every policy. A consumer can only narrow
+  what it may do inside the floor, never open the floor. The model has no switch that turns the
+  policy off ([FILTER-v1.md](FILTER-v1.md) §7 gives the decision and its reasons).
+- **No free text to the device.** The consumer never writes a command. It chooses a menu and a
+  read operation from the crate's catalogue, as typed values, and the crate builds the command
+  itself. There is no lower-level path around the policy.
+- **Fail-closed.** Device output the crate cannot read with certainty is an error, never a partial
+  or guessed result.
+- **Reads are gated, and secrets are redacted.** Every read goes through the policy. The device's
+  secrets are taken out of every reply before it reaches the consumer, unless the policy says
+  otherwise for that menu.
+- **No model layer.** The crate returns what the device says, as the device structures it. What it
+  means is the consumer's business.
+- **Small enough to reason about.** No connection pooling, no retry, no scheduler, no inventory.
+  A session deals with one device.
+
+## 3. Scope
+
+### 3.1 In scope
+
+- MikroTik RouterOS v6 and v7, on routers and on CRS switches running RouterOS (section 4).
+- Reading: configuration and state, menu by menu, through the policy.
+- One transport for real devices, SSH, and a built-in mock transport for tests (section 5).
+- Host-key verification, with an enrollment path that takes no credential (section 5.4).
+- Redaction of device secrets in every reply, error and log event (section 8).
+- An example program that reads the five data points of the first release (section 11).
+
+### 3.2 Out of scope for 0.1.0
+
+- **Writing to the device.** Section 12.4 explains why reading comes first, and what a write path
+  would have to satisfy.
+- **Any transport other than SSH.** The binary API is named as a later transport (section 5.8).
+- **Read operations other than listing a menu's records** — monitoring, statistics, export
+  (section 12).
+- **Menus beyond those the first release needs** (section 11.2). The long-term direction is to read
+  everything (section 12.1).
+
+What is out of scope altogether is listed in section 13.
+
+## 4. The devices
+
+### 4.1 What RouterOS offers, and what it does not
+
+RouterOS has no NETCONF, no YANG model, no gNMI or OpenConfig, and no streaming telemetry [MI §2].
+It has no official machine-readable model or schema of its configuration [MI §2, §7]. What it
+offers for automation is its own binary API, a REST interface in v7, the SSH command line, and
+SNMP [MI §1].
+
+The configuration is organised in menus. A menu holds records, and a record holds named fields.
+For the menus of the first release, the paths are the same in v6 and v7 [DP §0]. That does not hold
+for RouterOS as a whole: some menus exist only in one version or moved between them, BGP and
+routing rules among them [MI §16]. A catalogue entry may therefore differ per version. Some menus
+hold many records (`/interface`), some hold exactly one (`/system/identity`) [MI §4, DP §1].
+
+### 4.2 What is not RouterOS
+
+SwOS and SwOS Lite run on MikroTik's CSS switches, and on CRS3xx when booted into SwOS. They have
+no command line, no SSH and no API [MI §15]. They are not a target. A CRS3xx booted into SwOS is
+not reachable by this crate.
+
+### 4.3 Versions
+
+The survey records 6.49.24 as the newest v6 release, and 7.25.3 stable, 7.24.8 long-term and
+7.26rc2 testing for v7 [MI §16].
+
+The crate refuses no RouterOS version. The acceptance criteria (section 11.4) are run on at least
+one v6 device on the 6.49 line and one v7 device on a stable or long-term release. Older v6 and v7
+releases answer through the same rules as every other device: what the implementation has not
+established for a version's output is read strictly, and fails closed.
+
+### 4.4 Differences between v6 and v7 that matter to a reader
+
+The crate surfaces these differences; it does not hide them. A consumer that reads both versions
+sees what each device says.
+
+| Area | Difference | Source |
+|---|---|---|
+| IPv6 | A separate package in v6, often disabled; without it the `/ipv6` menus do not exist. Built in on v7, where it can be disabled | DP §6 |
+| Model | `/system/routerboard` does not exist on CHR and x86 in v7; on a v6 CHR it holds only `routerboard: no`. `/system/resource` `board-name` is the alternative | DP §2 |
+| Model string | Not consistent between identical units; on hAP, `board-name` is the marketing name | DP §2 |
+| Loopback and VRF | `lo` and VRF interfaces are visible from 7.14; v6 has neither | DP §3, §7 |
+| Bonding | v7 adds fields and transmit hash policies to `/interface/bonding`; member ports are still named `slaves` | DP §5, §7 |
+| Renamed fields | `factory-firmware` became `minimum-firmware`, and `factory-software` became `minimum-version`, in 7.24 | DP §2, §7 |
+| Default identity | `MikroTik` in v6; based on the board name from 7.23 | DP §1, §7 |
+| Export | v6 shows secrets in `/export` by default; v7 hides them | MI §8, §16 |
+| SSH commands | From 7.25, multi-line commands sent over SSH are executed too | MI §5 |
+| JSON from the CLI | `:serialize` exists from 7.13 | MI §6 |
+| REST | Exists only in v7 | MI §4, §16 |
+
+### 4.5 The device account
+
+The crate logs in as a RouterOS user, and the device enforces that user's group policies as a
+second boundary under the crate's own [MI §8]. The policies `ssh` (login over SSH) and `read`
+(read the configuration) describe what the crate does [MI §8]; the implementation must establish
+on v6 and v7 that an account with only these two reads every menu in the catalogue. The default
+group `read` also carries `sensitive` and `reboot` [MI §8]; MikroTik's manual recommends custom
+groups [MI §8].
+
+The crate does not depend on the device account being narrow. Its policy and redaction hold
+whatever the account may do. But a narrow account is the operator's own wall, and the crate's
+documentation must say so.
+
+## 5. The transport
+
+### 5.1 Why SSH for 0.1.0
+
+| Channel | Why it is or is not the transport for 0.1.0 | Source |
+|---|---|---|
+| **SSH, port 22** | Encrypted, enabled by default, and needs no certificate on the device: the device has its own host key. Reaches every menu the console reaches | MI §1, §5, §13 |
+| **API, port 8728** | Enabled by default, but the login sends the password in clear text (from 6.43 on) | MI §3, §13, DP §7 |
+| **API-SSL, port 8729** | Enabled by default, but without a certificate it offers only anonymous ciphers that ordinary TLS clients reject. A certificate would have to be installed on every device | MI §3, §13 |
+| **REST** | Exists only in v7. HTTPS needs a certificate and is off by default; over plain HTTP the password goes with every request | MI §4, §13 |
+| **SNMP** | Off by default, and covers only selected MIBs, not the configuration | MI §11 |
+
+SSH is the documented automation channel that works against an unmodified v6 or v7 device without
+sending the password in clear and without a certificate on the device. That decides it for 0.1.0.
+
+### 5.2 What SSH costs, and what must be established
+
+SSH carries the command line, and the command line is made for people. MikroTik documents no CLI
+output as a stable machine format [MI §5]. The crate therefore takes on the parsing of device
+output, and section 6.4 sets the requirements for it.
+
+Properties of the RouterOS SSH server the crate must live with [MI §5]:
+
+- A command can be run without an interactive session. The server provides no pseudo-terminal
+  for it.
+- From 7.25, multi-line commands are executed too.
+- The terminal is controlled through suffixes on the user name — width, colours,
+  auto-detection.
+- SSH commands are logged in `/system/history` with a trace naming the user and the source
+  address. The implementation must establish whether reads appear there.
+
+What the surveys do not say, the implementation must establish on v6 and v7:
+
+- whether several commands can be run over one SSH connection;
+- whether a command's exit status is reported, and what it means;
+- what the device writes to standard output and what to standard error;
+- how a device error — a refused command, an unknown path, a missing permission — is signalled.
+
+If only one command per connection works, a session may open a connection per request. Each such
+connection checks the host key against the same pin (section 5.4). The policy and the session's
+semantics stay the same; only the number of connections changes.
+
+The same port also serves SFTP [MI §1, §12]. The crate never opens file transfer (FILTER-v1 §4.4).
+
+### 5.3 The transport abstraction
+
+Everything above the wire is written against a transport abstraction, never against a particular
+SSH library. Requirements:
+
+- **Two transports in 0.1.0:** real SSH, and a mock built into the crate. The mock is always
+  available. Real SSH is behind a cargo feature, so the crate and its tests build without the SSH
+  library.
+- **The policy, the request building, the parsing and the redaction live above the transport.**
+  A transport carries a command the crate built and returns what the device wrote. It never sees
+  the consumer's request, and it cannot widen what the policy allowed.
+- **A later transport fits under the same abstraction** — the binary API is the one named
+  (section 5.8). The consumer's requests, the policy and the shape of a reply do not change with
+  the transport. What may differ between transports is stated where it differs.
+- **The mock records what was sent**, so a test can show that a refused request sent nothing.
+
+How the abstraction is shaped is the developer's choice; the requirement is that the policy and
+the redaction cannot be bypassed by choosing or writing a transport.
+
+### 5.4 Host-key trust
+
+A session authenticates, which means it sends the device password. It must know who it is sending
+it to.
+
+- **A connection that authenticates requires a pinned host key.** The consumer supplies the key it
+  expects. A connection without one is refused before anything is sent.
+- **The pin carries the key type as well as the fingerprint**, and negotiation is restricted to
+  the pinned type. A device that also holds a key of another type can therefore not produce a
+  false mismatch by presenting that one.
+- **A different key is a failure**, never a silent acceptance. The error carries the fingerprint
+  the device presented, so the consumer does not need to connect again to see it.
+- **No trust on first use.** The crate never pins a key by itself.
+- **Enrollment without a credential.** A device presents its host key during the key exchange,
+  before authentication. The crate offers a way to connect, read the key's type and fingerprint,
+  and disconnect without authenticating. That path takes no credential and no policy at all, so no
+  password can leak from it and nothing is read. It pins nothing: the step from "observed" to
+  "approved" belongs to the consumer, and should involve a person.
+
+New installations of RouterOS get an Ed25519 host key; upgraded installations keep their RSA key
+[MI §5]. The crate must accept the host-key types the RouterOS SSH server offers [MI §5]. The
+fingerprint format is the developer's choice; the requirement is that it is the form an operator
+sees in common SSH clients. The implementation must establish where RouterOS shows its own
+host-key fingerprint, so an operator can compare the observed one with the device's own.
+
+### 5.5 Authentication
+
+- **Password authentication.** The password is taken only as a secret type from the `krypto`
+  crate, never as a plain string. The crate holds it in that type until the moment of
+  authentication, and wipes every copy it makes itself. Copies held inside the SSH library are
+  outside the crate's reach; that is a documented limit.
+- **SSH key authentication is out of scope for 0.1.0.** Under the default RouterOS setting, a user
+  with an SSH key installed on the device is refused password login [MI §5]. The account the
+  crate uses must therefore be one without a key, and the crate's documentation must say so.
+- **The user name is validated.** RouterOS reads suffixes on the user name as terminal controls
+  [MI §5]. A user name the consumer supplies must not carry them: the crate refuses a user name
+  that contains the suffix separator (`+` in the manual's example, MI §5) or a control character.
+  If the crate needs terminal controls, it adds them itself.
+- **The host and port are validated** before use, and refused if they hold control characters.
+
+### 5.6 SSH algorithms
+
+The RouterOS SSH server offers a range of host-key types and ciphers, changed by its
+`strong-crypto` setting, which is off by default; with it on, `ssh-rsa` signatures (SHA-1) are
+blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sources give some
+[MI §5].
+
+- The crate must reach devices with `strong-crypto` both off and on.
+- The implementation must establish, on real v6 and v7 devices, which key exchanges, ciphers,
+  MACs and host-key signature algorithms are offered.
+- **The default set is the defaults of the SSH library the crate uses.** An algorithm outside that
+  set — a key exchange, cipher, MAC or host-key signature algorithm — is allowed only as an
+  explicit choice by the consumer **per device**, never global, and is visible in the session's
+  facts and in the log. The null cipher is never accepted.
+- **An upgraded device that keeps an RSA host key** [MI §5] is reached only through that explicit
+  choice if its key can be used only with `ssh-rsa` signatures and the library's defaults refuse
+  them. The implementation must establish which RSA signature algorithms v6 and v7 offer. The
+  first acceptance criterion (section 11.4) may need the choice on such a device.
+- When negotiation fails, the error says what the device offered.
+
+### 5.7 The session
+
+- **A session is opened with a policy.** The policy is a required part of opening a session; an
+  empty policy denies everything. It is fixed for the life of the session and cannot be widened or
+  replaced.
+- **One session, one device.** No pooling, no retry, no reconnect, no keepalive. A session lives
+  for one task; the next task opens a new one. Whether a session holds one connection or opens one
+  per request follows from section 5.2.
+- **The version is read at open.** After the host key is verified and the login succeeds, and
+  before any request, the crate reads `/system/resource` [DP §2, MI §14] with one fixed command
+  that must work identically on v6 and v7; the implementation must establish which. Of that read,
+  only the `version` field is kept, as a fact of the session, as the device wrote it, channel
+  included [DP §2]. The rest is discarded: not returned, not logged. This is the one read the
+  crate makes that the consumer did not request. It is needed because the commands the crate
+  builds may differ between versions (section 6.3). If it fails, the session does not open.
+- **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
+  for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
+  not clamped. When the session's lifetime runs out, it says so with an error distinct from a
+  network failure. How the limits are expressed is the developer's choice.
+- **Requests are answered in order**, and a reply never carries output that belongs to another
+  request.
+- **Closing** ends the connection. It returns no device text.
+
+### 5.8 The binary API as a later transport
+
+The API exists in v6 and v7 and gives structured key/value replies, with typed error categories
+and an optional JSON form from 7.26rc [MI §3]. It removes the need to parse human-oriented
+output. It is the named candidate for a second transport, under the same abstraction.
+
+Two constraints apply when it is built:
+
+- **Only over TLS.** The API on port 8728 sends the password in clear text [MI §3], and the crate
+  will not offer it. API-SSL on 8729 needs a certificate on every device [MI §3, §13]; that cost
+  falls on the operator, and the crate's documentation must state it. The TLS client may be
+  `nettls`. The certificate must be verified, with the same no-trust-on-first-use rule as the SSH
+  host key.
+- **The same records.** A reply over the API has the same shape as a reply over SSH, so a consumer
+  can change transport without changing anything else. Where the two give different values for
+  the same field — the survey records one such case for export over the API on 6.47 [MI §6] — the
+  crate surfaces the difference and does not hide it.
+
+## 6. Requests and replies
+
+### 6.1 Typed requests
+
+The consumer never sends text to the device. A request is made of two typed values from the
+crate's catalogue:
+
+- **a menu**, and
+- **a read operation.** In 0.1.0 there is one: list every record in the menu, with every field.
+
+The crate builds the command from these two values alone. Nothing the consumer supplies is
+inserted into the command line. A consumer cannot name a menu the catalogue lacks, an operation
+other than the read, or an argument of any kind: the request type cannot express them. How the
+values are typed is the developer's choice; the requirement is that this holds by construction,
+not by a check at run time.
+
+### 6.2 The catalogue
+
+The crate keeps its own catalogue of menus. Each entry says:
+
+- the menu path, per version where it differs (section 4.1);
+- whether the menu is under the floor (refused under every policy) or may be allowed;
+- which of its fields carry secrets (FILTER-v1 §5);
+- whether the menu carries secrets at all, which changes how unknown fields are treated
+  (FILTER-v1 §6);
+- whether the menu may be absent on some versions or platforms, and if so, which path word is the
+  one that may be missing (section 6.6).
+
+The catalogue grows release by release towards the long-term direction (section 12.1); every new
+entry is classified when it is added. The catalogue is public: a consumer can read it, with each
+menu's classification, from the crate.
+
+### 6.3 The command the crate sends
+
+- **One request, one command, one line.** The command contains no line break. From 7.25,
+  multi-line commands sent over SSH are executed [MI §5], and the device must run exactly the one
+  command the policy judged.
+- **Built only from the crate's own text**: the menu path from the catalogue, and the fixed words
+  of the read operation and output form.
+- **Reads only.** The implementation must establish, on v6 and v7, that each command it builds
+  performs a read and nothing else — no side effect, no file written.
+- **Output complete and unpaged, independent of the terminal.** Output must not depend on terminal
+  width, wrapping, colours or paging. RouterOS wraps long lines in some outputs, colours output by
+  default, and has options to disable paging [MI §5]. How this is achieved — command options,
+  user-name suffixes, or both — is the developer's choice; the requirement is that the output the
+  parser sees is the same whatever terminal the device believes it is talking to.
+- **Version-dependent where it must be.** If v6 and v7 need different commands for the same
+  request, the crate chooses by the version read at open (section 5.7). The choice is visible in
+  the session's facts.
+
+### 6.4 The machine-readable form
+
+`print` has several output forms: `terse`, `detail`, `as-value`, `without-paging`, `value-list`
+[MI §5]. From 7.13, `:serialize` turns a value into JSON, but it converts strings that look like
+numbers into numbers unless told not to [MI §6], and it does not exist in v6. None of these is
+documented as a stable machine format [MI §5].
+
+The choice of form is the developer's. The requirements on it:
+
+- **It exists on both v6 and v7**, or the crate uses one form per version and gives the same
+  records from both.
+- **One record is one unit**, and the boundary between records is unambiguous.
+- **Field names and values are separated unambiguously**, including when a value contains spaces,
+  quotes, `=`, commas, non-ASCII bytes or what looks like the start of another field.
+- **Undoing the form's own quoting and escaping is part of parsing.** It is not a conversion of
+  the value. Beyond that, values arrive as the device holds them: a string of digits stays the
+  string it was.
+- **The parser is strict.** Anything outside the expected form — a line it cannot place, a quote
+  that does not close, an escape it does not know, a record that does not end, a stray control
+  sequence — fails the whole reply. The parser never skips what it cannot read.
+- **The implementation must establish the form on real devices** for each menu in the catalogue,
+  and keep captured examples as test fixtures (section 10).
+
+### 6.5 Records
+
+A reply to a successful request is the menu path and the menu's records, in the order the device
+gave them.
+
+- **A record is an ordered set of fields.** Each field is a name and a value, as the device wrote
+  it. The crate does not convert values to numbers, booleans, addresses or durations.
+- **A field the device did not give is absent**, not empty. An empty value is an empty value.
+- **The record's state is kept.** RouterOS marks records as dynamic, disabled, running, inactive,
+  invalid, slave and more [DP §3, §6]. Whether the chosen output form gives this as fields or as
+  flags, the record must carry it, under the name or letter the device used, with no translation
+  beyond what the device states.
+- **Record identity is kept where the device gives one.** The API identifies records with an
+  internal id [MI §3]. The implementation must establish whether the chosen output form carries
+  it, and keep it if it does. A position in a printed list is not an identity.
+- **A menu with one record** (`/system/identity`, `/system/resource`) gives a reply with one
+  record.
+- **Redaction applies before the reply leaves the crate** (section 8).
+
+### 6.6 Absent menus
+
+A menu can be missing on a device: `/ipv6` on v6 without the IPv6 package, `/system/routerboard`
+on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives the v7 answer as
+`bad command name routerboard` [DP §2]; that source is weak.
+
+- **An absent menu is a distinct outcome** — neither an empty menu nor an error. The consumer can
+  tell "this device has no such menu" from "the menu has no records" and from "the request
+  failed".
+- **It is allowed only where the catalogue allows it.** A catalogue entry marked as possibly
+  absent names the path word that may be missing. In 0.1.0 these are `/system/routerboard`
+  (`routerboard`) and `/ipv6/address` (`ipv6`). No other menu can give the absent outcome.
+- **It is given only when the device's error names exactly that path word**, in the error form
+  the implementation has established. The implementation must establish the exact error text on
+  v6 and v7.
+- **Every other "bad command" is an error** — a device error if its form is established, a
+  protocol error otherwise. Output that is none of the known cases is never read as "absent".
+- How the outcome is expressed is the developer's choice; the requirement is that it cannot be
+  mistaken for an empty result.
+
+### 6.7 Character encoding
+
+RouterOS defines no character encoding. Values are raw bytes. Text written by different tools can
+arrive in different encodings, and client libraries have failed on non-ASCII in comments. MikroTik
+has stated that the console and the API are ASCII [MI §17]; a value can nonetheless hold other
+bytes.
+
+- **The implementation must establish how v6 and v7 represent non-ASCII and control bytes** in
+  the chosen output form — as they are, escaped, or replaced.
+- **Values are returned without loss**, once the form's escaping is undone (section 6.4). The
+  crate never re-encodes, never replaces bytes it cannot decode, and never guesses an encoding.
+  If the form itself loses bytes, that is a documented limit of the form, and the consumer can see
+  where it applies.
+- **Valid UTF-8 can be read as text**, and a value that is not valid UTF-8 is still available as
+  its bytes, with the fact made visible to the consumer. How is the developer's choice.
+- **The parser is not misled by encoding.** A non-ASCII byte inside a value does not end the
+  value, the field or the record.
+
+### 6.8 Limits
+
+- A reply larger than a bound is refused, not truncated. The bound is the developer's choice; the
+  requirement is that the crate never holds unbounded device output.
+- A request that runs past its time limit fails. Reading a large menu can be slow [MI §14]. What
+  the timeout error may carry from the device is set by section 9.2.
+
+## 7. The policy
+
+The full model is in [FILTER-v1.md](FILTER-v1.md). In short:
+
+- **The policy decides two things per request:** whether the request may be sent, and whether the
+  secret fields in its reply are shown.
+- **A policy carries an access level.** Read-only is the only level in 0.1.0. Building a policy
+  with any other level, read-write included, fails at once with an explicit error saying that the
+  access level is not implemented — before any connection, never as a silent downgrade to
+  read-only, never as a generic refusal. The floor and default-deny apply on top of the level.
+- **Default-deny.** A session is opened with a policy; an empty policy refuses every request. A
+  menu is readable only if the policy names it, alone or as part of a subtree the consumer allowed.
+- **The floor is absolute.** The crate refuses, under every policy: the device's accounts and the
+  keys that authenticate them; credential stores; certificates; files and backups; scripts and the
+  scheduler. Operations other than the read — anything that writes, executes or makes the device
+  act — cannot be expressed in a request at all. A policy that names a floor menu fails to build.
+- **No "all free" switch.** The model has no way to turn the policy off. FILTER-v1 §7 records this
+  decision and why.
+- **Secrets are redacted unless the policy shows them for that menu.** Showing secrets names
+  single menus only — never a subtree, never globally — and only menus the policy also allows.
+- **The policy is fixed for the session.** It is given at open and cannot be widened or replaced
+  afterwards.
+- **The policy answers for itself.** It can be read back and described in plain text, so a
+  consumer can log or show what applies.
+- **The consumer hardcodes it.** The crate gives the mechanism; which menus a program reads is the
+  program's decision, made in its own source.
+
+## 8. Secrets and redaction
+
+### 8.1 The device password
+
+- Taken only as a `krypto` secret type (section 5.5). The public surface accepts no plain string
+  in its place.
+- Never logged, never in an error, never in a debug representation.
+- Never sent before the host key has been verified (section 5.4).
+
+### 8.2 The device's secrets
+
+RouterOS marks some fields as sensitive and hides them from users without the `sensitive` policy.
+That marking cannot be relied on:
+
+- MikroTik's own manual contradicts itself on how a hidden field appears — omitted, or shown as
+  `*****` [MI §8].
+- It does not describe what `print` shows over the API or REST [MI §8].
+- Fields have leaked: User Manager passwords to a REST user without `sensitive`, and a WireGuard
+  private key that was not marked sensitive and appeared under `hide-sensitive` [MI §8].
+- The default `read` group includes `sensitive` [MI §8], so an ordinary reading account sees the
+  secrets anyway.
+
+So the crate keeps its own list of sensitive fields and redacts them itself, in every reply,
+whatever the device did. The requirements:
+
+- **Redaction is by field.** A redacted field keeps its name and its place in the record. Its value
+  is replaced by a marker that says the value was hidden by the crate because it is sensitive, and
+  how to see it (the policy shows secrets for that menu).
+- **Redaction does not depend on the device.** It holds whether the device omitted the field,
+  masked it, or sent it in clear.
+- **Unknown fields are treated with suspicion.** The rules for a field the crate does not know are
+  in FILTER-v1 §6.
+- **Redaction reaches everything the crate gives out:** replies, the records an error may carry,
+  and log events.
+- **The list is public**, readable from the crate, and maintained in FILTER-v1 §5.
+- **Free text is a known limit.** A secret written into a comment or another free-text field
+  cannot be recognised by its field name. The crate's documentation must say so. Free-text fields
+  known to hold commands or code are on the sensitive list (FILTER-v1 §5).
+
+### 8.3 Logging
+
+- The crate emits structured events through a logging facade and never decides where they go. The
+  consumer attaches the destination. The choice of facade is the developer's.
+- No event carries the password, a secret field's value, or device text the strict parser has not
+  accepted. What an event may carry from the device follows the same rule as an error
+  (section 9.2), and is made printable first: control characters and terminal escape sequences
+  never reach a log unescaped.
+- Connecting, host-key verification and mismatch, negotiation, authentication failure, policy
+  refusals and the use of an algorithm outside the default set are events the consumer can see.
+
+## 9. Errors and failing closed
+
+### 9.1 What the consumer must be able to tell apart
+
+Without parsing text, the consumer must be able to tell:
+
+| Case | Meaning | What the device saw |
+|---|---|---|
+| **Policy** | The consumer's policy refused the request, or a policy could not be built (a floor menu named, an access level that is not implemented) | Nothing |
+| **Transport** | The network, SSH, negotiation, authentication or the host key failed | Possibly a connection, never a command |
+| **Device** | The device refused or failed the command, in an error form the implementation has established | The command |
+| **Protocol** | The device's output could not be placed: a form the crate does not know, or text it cannot read with certainty | The command |
+| **Timeout** | A time limit ran out; says which | Possibly the command |
+
+An absent menu is not in this table. It is an outcome of a successful request (section 6.6).
+
+A request for a menu outside the catalogue, or for an operation other than the read, is not in the
+table either: it cannot be expressed (section 6.1). "Unclassified" applies only to device output
+the crate cannot place, and that is a protocol error.
+
+The exact error types are the developer's choice; the requirement is that these cases are distinct
+and that each carries what the consumer needs to act — the observed host key and its type on a
+mismatch, the offered algorithms on a negotiation failure, the device's recognised error message
+on a device error.
+
+### 9.2 What an error may carry from the device
+
+Device text reaches the consumer only through the strict parser.
+
+- **A timeout, protocol or device error may carry complete records the parser accepted**, redacted
+  under the session's policy as a reply is.
+- **A device error may carry the device's error message** only where the parser recognised it as
+  an error in an established form. It is made printable.
+- **Anything else is dropped** — an incomplete tail, text the parser could not place, output past
+  the bound. The error says only how much was dropped and where: its length, and its position in
+  the output.
+
+### 9.3 Failing closed
+
+- **A request is checked before anything is sent.** A refusal means the device saw nothing.
+- **What cannot be read is an error.** The crate never returns a partial reply as if it were
+  whole, never skips a line it does not understand, and never guesses.
+- **Device input never panics the crate.** Malformed, truncated, oversized or hostile output gives
+  an error.
+- **`#![forbid(unsafe_code)]`** holds for the whole crate.
+
+## 10. Testing frame
+
+### 10.1 Without hardware
+
+The whole crate above the wire — request building, the policy, the floor, parsing, absent menus,
+redaction, errors — is tested against the mock transport, with no device and without the SSH
+feature.
+
+- **Constructed replies.** v6 and v7 replies for each catalogued menu, built from the fields and
+  values the data-point survey documents [DP §1–§6]. They include: CHR without routerboard; v6 x86
+  that is not CHR; v6 without the IPv6 package; v7 with IPv6 disabled (`disable-ipv6=yes`); v7
+  loopback and VRF; bonding in both versions; interfaces renamed from their `default-name`; and
+  dynamic and disabled records. A constructed reply is marked as constructed, so it is never
+  mistaken for a capture.
+- **Captured replies.** Output captured from real v6 and v7 devices, with identifying data and
+  secrets replaced, added as fixtures. Where a capture and a constructed reply disagree, the
+  capture is right and the constructed one is corrected.
+- **Hostile replies.** Truncated output, records that do not end, values with quotes, `=`, commas,
+  line breaks and non-ASCII bytes, escapes the form does not define, terminal escape sequences,
+  wrapped lines, output larger than the bound, "bad command" errors for paths other than the one
+  the catalogue allows to be missing, and output that matches no known case. Each must give an
+  error, never a reply, and no error may carry the unparsed text.
+- **The policy.** No policy the public surface can build opens a floor menu. A session opened with
+  an empty policy sends nothing beyond the fixed version read at open. A refused request sends
+  nothing, shown by what the mock recorded.
+- **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that menu;
+  unknown fields follow FILTER-v1 §6; the marker keeps the field's name and place; redaction
+  reaches the records an error carries and log events.
+- **The surface.** The password cannot be passed as a plain string; the enrollment path has no
+  credential parameter; the request type cannot express an operation other than the read.
+
+Which tests exist for which function is the developer's to decide.
+
+### 10.2 With hardware
+
+Hardware acceptance runs are outside the automated suite. The acceptance criteria in section 11.4
+are what those runs must show. The SSH transport's negotiation, host-key handling, the output form
+and every "must establish" in this document are established on real devices, not assumed.
+
+## 11. The first release, 0.1.0
+
+### 11.1 Goal
+
+A proof of concept: read from real RouterOS v6 and v7 devices, over SSH, through the policy, five
+things — the hostname, the model, every interface, bonding with its member ports, and the IPv4 and
+IPv6 addresses with the interface each is on. An example program shows all five.
+
+### 11.2 The five data points and their menus
+
+| Data point | Menu | Fields that answer it | Notes | Source |
+|---|---|---|---|---|
+| Hostname | `/system/identity` | `name` | One record | DP §1 |
+| Model | `/system/routerboard` | `model`, `serial-number`, `revision`, `routerboard` | Absent on CHR and x86 in v7; holds only `routerboard: no` on a v6 CHR. May be absent (`routerboard`) | DP §2 |
+| Model, where there is no routerboard | `/system/resource` | `board-name`, `architecture-name`, `version` | `board-name` is `CHR`, `x86`, a marketing name on hAP, or may carry hypervisor text | DP §2 |
+| All interfaces | `/interface` | `name`, `default-name`, `type`, `mac-address`, state | Physical and virtual, dynamic included; `type` tells Ethernet, radios, VLANs, bridges and others apart | DP §3 |
+| Ethernet ports | `/interface/ethernet` | `default-name`, `switch`, `orig-mac-address` | The Ethernet ports | DP §3, §4 |
+| Bonding and members | `/interface/bonding` | `name`, `slaves`, `mode` | Members also carry the slave state in `/interface` | DP §5 |
+| IPv4 addresses | `/ip/address` | `address`, `network`, `interface`, `actual-interface`, state | `actual-interface` is the bridge when the configured interface is a bridge port | DP §6 |
+| IPv6 addresses | `/ipv6/address` | `address`, `interface`, `actual-interface`, state | Absent on v6 without the IPv6 package. May be absent (`ipv6`) | DP §6 |
+
+The catalogue for 0.1.0 holds at least these eight menus as allowable, and the floor menus listed
+in FILTER-v1 §4.2. The crate returns every field each menu gives, not only those in the table.
+
+What the surveys leave open, the implementation must establish on real devices: the form of
+`slaves` in the chosen output [DP §5, §8]; whether and how v6 gives `type` in `/interface`, for
+which the v6 sources list no such field [DP §3]; and the character set of identity on v6 [DP §8].
+
+### 11.3 The example program
+
+- Takes a host, a user name, a pinned host key, and the password, which it reads so that it never
+  appears on the command line or in the process list.
+- Offers the credential-free enrollment path: given only a host, it prints the device's host-key
+  type and fingerprint and does nothing else.
+- Opens the session with a policy that allows exactly the menus in section 11.2, and no secrets.
+- Prints the five data points. The program, not the crate, decides how to present them: it marks
+  the Ethernet ports by combining `/interface` with `/interface/ethernet`, and takes the model from
+  `/system/resource` where `/system/routerboard` is absent or reports no routerboard. That logic
+  lives in the example as an illustration of what a consumer does; the crate does not interpret.
+- Prints the device's version from the session's facts.
+
+### 11.4 Acceptance criteria
+
+0.1.0 meets its goal when all of the following can be observed.
+
+**Against real devices** — at least one v6 device on the 6.49 line and one v7 device on a stable
+or long-term release:
+
+1. The example program prints the identity, the model, every interface listed by `/interface`
+   with its type and state, every bonding interface with its member ports and mode, and every IPv4
+   and IPv6 address with its interface — matching what the device's own console shows for the
+   same menus. A device that keeps an RSA host key may need the explicit per-device algorithm
+   choice (section 5.6).
+2. On a v7 device without `/system/routerboard` (CHR or x86), the routerboard request gives the
+   absent-menu outcome; on a v6 CHR it gives a record that says no routerboard. In both cases the
+   example takes the model from `board-name`.
+3. On a v6 device without the IPv6 package, the IPv6 request gives the absent-menu outcome, not an
+   empty list.
+4. A connection with a wrong pinned key fails before authentication, and the error carries the
+   fingerprint the device presented. The enrollment path prints the same type and fingerprint
+   without any credential given.
+5. Values with spaces, quotes and non-ASCII characters — an identity or an interface comment set
+   for the purpose — come back as the bytes that were set, after the output form's escaping is
+   undone.
+
+**Without hardware**, in the automated suite:
+
+6. A session opened with an empty policy sends nothing beyond the fixed version read at open,
+   whatever is requested.
+7. Every floor menu listed in FILTER-v1 §4.2 is refused under every policy the public surface can
+   build, and a policy that names one fails to build. The request type cannot express any
+   operation other than the read.
+8. A request for a menu the policy does not allow is refused, and the mock shows nothing sent
+   beyond the fixed version read at open.
+9. A constructed reply carrying a listed sensitive field returns it redacted, field name kept;
+   with secrets shown for that menu, it returns the value as sent.
+10. Every hostile reply in section 10.1 gives an error, none gives a partial reply, and no error
+    carries unparsed device text.
+11. The crate builds and its suite passes without the SSH feature, and builds with it.
+12. The public surface accepts the password only as a `krypto` secret type; the enrollment path
+    takes no credential.
+13. Building a policy with any access level other than read-only fails with the not-implemented
+    error, and nothing is sent.
+
+## 12. Later directions
+
+These are directions, not designs. Each will be specified when it is taken up.
+
+### 12.1 Read everything, as the device structures it
+
+The long-term direction is a catalogue that covers every readable menu in RouterOS, each one
+classified, with replies structured as the device structures them — menu by menu, record by
+record. `/console/inspect` describes the command tree [MI §7] and is a possible source for
+building and checking the catalogue; it gives no types or value ranges [MI §7]. The common read
+targets in MI §14 are a natural next set.
+
+### 12.2 More read operations
+
+Monitoring once (for example LACP state from `monitor-slaves` [DP §5], Ethernet link state
+[MI §14]), statistics, and selecting fields or records. Each new operation is classified like a
+menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
+their own, such as `listen` and `follow` [MI §3, §5], need their own design.
+
+### 12.3 Export
+
+`/export` gives the whole configuration as RouterOS commands [MI §6]. It is attractive and
+dangerous: v6 shows secrets in it by default, v7 hides them, and the hiding has leaked [MI §6,
+§8]. Export with secrets is under the floor (FILTER-v1 §4.3). Export without secrets may become a
+read operation only when the crate can redact its text with the same field list, and when the
+implementation has established on v6 that secrets can be kept out of it.
+
+### 12.4 Writing
+
+**Why reading comes first.** RouterOS has no candidate configuration, no commit, no commit
+confirmed and no transaction over several changes. Each change takes effect and is saved at once
+[MI §2, §10]. Safe Mode, the one grouping with rollback, is available only in the interactive
+terminal and WinBox, not over the API or REST; it holds at most 100 changes, and only one session
+can hold it at a time [MI §10]. `/undo` is global and last-in first-out, not per session [MI §10].
+`/import` stops at the first failing line and leaves the lines before it in effect [MI §10]. A
+write path therefore cannot lean on the device to make a change safe, and it is a separate concern
+from reading.
+
+**What a write path would have to satisfy**, without designing it:
+
+- The same principle: typed requests, no free text, default-deny, an absolute floor of its own,
+  fail-closed, redaction of what comes back.
+- Before anything is sent, the crate knows exactly which changes it will make, and the policy has
+  judged each of them.
+- After sending, the crate can show what the device holds, so the consumer can verify the result.
+- A defined outcome when a sequence of changes is applied in part, because the device will not
+  undo it by itself.
+- No reliance on a safety mechanism the surveys show to be unavailable over the transport in use.
+  Whether Safe Mode can be held over an SSH command channel is something an implementation would
+  have to establish. Scheduled self-restore has known pitfalls [MI §10].
+- A decision, stated in its own specification, on whether writing needs any escape from the floor.
+
+## 13. Non-goals
+
+These are not gaps. They keep the crate small enough to reason about.
+
+- **A model layer.** No normalised types for interfaces, addresses or devices. RouterOS has no
+  model to offer [MI §2, §7], and inventing one would hide the differences between versions that
+  section 4.4 requires the crate to surface.
+- **Interpretation.** Deciding which interface is physical, which model string is right, or what a
+  device is for is the consumer's business.
+- **Other vendors or other MikroTik systems.** SwOS has no SSH and no API [MI §15].
+- **REST as a transport.** It exists only in v7 [MI §4]; the crate's frame is v6 and v7.
+- **SNMP, Telnet, WinBox, MAC-Telnet, FTP, TR-069, RoMON, CMR** [MI §1, §11, §12]. None is a
+  reading channel this crate uses.
+- **Connection pooling, retry, reconnect, scheduling, inventory.** One session, one device, one
+  task. Managing many devices belongs in the layer above.
+- **Credential management.** The consumer supplies the credentials for each session.
+- **A raw path to the device.** There is no way to send a command the crate did not build.
+
+## 14. Dependencies and build
+
+- **crates.io only.** No git or path dependencies in a published release.
+- **`krypto`** for the password's secret type.
+- **`russh`** for real SSH, behind a cargo feature.
+- **`nettls`** for TLS, if a TLS client is needed (the later API transport).
+- **Asynchronous.** The public surface is async.
+- **`#![forbid(unsafe_code)]`.**
+- Other dependencies are the developer's choice, under the repository's dependency policy.
+
+## 15. Versioning and compatibility
+
+- **Semantic versioning.** Before 1.0, a minor version may change the public surface; the
+  changelog says what changed.
+- **The floor and the sensitive-field list may be tightened in any release.** Adding a menu to the
+  floor or a field to the sensitive list is a security fix, not a breaking change, even when it
+  makes a consumer's existing policy read less.
+- **Tightening fails closed, and loudly.** After a release that adds a menu to the floor, a policy
+  that names that menu fails to build, and a subtree that contains it no longer covers it. The
+  changelog says so, naming the menu.
+- **Loosening is never silent.** Moving a menu out of the floor or a field off the sensitive list
+  is stated in the changelog with its reason, and in FILTER-v1.
+- **Adding a menu to the catalogue** as allowable widens nothing on its own: a consumer reads it
+  only if its policy names it, or names a subtree it falls in. The changelog lists new catalogue
+  entries, so a consumer that allows subtrees can see what its policy now covers.
+- **RouterOS versions.** The crate refuses no RouterOS version (section 4.3). A new RouterOS
+  release that changes a menu or a field is handled by updating the catalogue, not by hiding the
+  change.
+- **This document has its own version.** It has no connection to the crate's version; a change of
+  direction gives a new version of the document.
+
+## 16. References
+
+- [SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md) — the interfaces
+  MikroTik offers for automation, with sources (cited as MI).
+- [SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md) — where hostname, model,
+  interfaces, bonding and addresses are found in v6 and v7, with sources (cited as DP).
+- [FILTER-v1.md](FILTER-v1.md) — the policy model, the floor, the sensitive fields and the
+  rationale.

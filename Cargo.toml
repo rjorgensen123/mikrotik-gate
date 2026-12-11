@@ -9,8 +9,9 @@ documentation = "https://docs.rs/mikrotik-gate"
 authors = ["Roger Jørgensen <rogerj@gmail.com>"]
 keywords = ["mikrotik", "routeros", "network-automation"]
 categories = ["network-programming"]
-# The surveys in spec/ and the CI configuration are not part of the crate.
-exclude = [".gitea/", ".github/", "spec/"]
+# The design documents in spec/, the CI configuration and the agent setup are not part of the
+# crate.
+exclude = [".gitea/", ".github/", ".claude/", "spec/", "AGENTS.md", "CLAUDE.md"]
 # The crate is published on crates.io, and only there: the list refuses any other
 # destination outright.
 publish = ["crates-io"]
