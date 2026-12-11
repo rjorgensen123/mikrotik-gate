@@ -1,0 +1,33 @@
+# cargo-deny — an audit of the dependency tree.
+# It runs in CI (`cargo deny check`): a vulnerable or wrongly licensed dependency
+# must break the build rather than be discovered later.
+
+[graph]
+all-features = true
+
+[advisories]
+# The RustSec database: known vulnerabilities and maintenance advisories.
+yanked = "deny"
+
+[licenses]
+# The crate is MIT OR Apache-2.0; the tree stays within the permissive norms.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Duplicate versions are noise rather than errors — but we want to see them.
+multiple-versions = "warn"
+
+[sources]
+# crates.io and nothing else: a dependency from any other registry or from a git
+# repository fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

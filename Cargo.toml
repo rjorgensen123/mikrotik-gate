@@ -1,0 +1,18 @@
+[package]
+name = "mikrotik-gate"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Reserved name for a Rust client that reads configuration and state from MikroTik RouterOS v6 and v7, behind a default-deny policy filter. Version 0.0.0 contains no functionality."
+repository = "https://github.com/rjorgensen123/mikrotik-gate"
+documentation = "https://docs.rs/mikrotik-gate"
+authors = ["Roger Jørgensen <rogerj@gmail.com>"]
+keywords = ["mikrotik", "routeros", "network-automation"]
+categories = ["network-programming"]
+# The surveys in spec/ and the CI configuration are not part of the crate.
+exclude = [".gitea/", ".github/", "spec/"]
+# The crate is published on crates.io, and only there: the list refuses any other
+# destination outright.
+publish = ["crates-io"]
+
+[dependencies]
