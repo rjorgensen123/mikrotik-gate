@@ -68,5 +68,5 @@ pub use reply::{Field, Flag, Record, Records, Reply, Value};
 pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
+    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
 };

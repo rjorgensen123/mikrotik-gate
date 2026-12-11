@@ -4,10 +4,10 @@
 //!
 //! ```text
 //! cargo run --example embed --features russh-transport -- \
-//!     192.0.2.1 reader "ssh-ed25519 SHA256:…" [--legacy] < password-file
+//!     192.0.2.1 reader "ssh-ed25519 SHA256:…" [--ssh-policy modern|legacy] < password-file
 //! ```
 //!
-//! The device's settings — host, user, pin, the «legacy» flag — come from the
+//! The device's settings — host, user, pin, SSH policy — come from the
 //! application's own store; here, from the command line. The password comes from the
 //! first line of standard input and is fetched again for every session: the crate takes
 //! it by value and wipes it after the login.
@@ -16,8 +16,8 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use mikrotik_gate::{
-    Access, ConnectOptions, DeviceErrorKind, ExtraAlgorithm, GateError, HostKey, Menu, Policy,
-    PolicyError, Records, Reply, SecretString, Session, TimeoutError, Transport, TransportError,
+    Access, ConnectOptions, DeviceErrorKind, GateError, HostKey, Menu, Policy, PolicyError,
+    Records, Reply, SecretString, Session, SshPolicy, TimeoutError, Transport, TransportError,
 };
 use zeroize::Zeroizing;
 
@@ -28,8 +28,9 @@ struct Device {
     user: String,
     /// Typed (`ssh-ed25519 SHA256:…`) or bare (`SHA256:…`), as stored at enrollment.
     pin: HostKey,
-    /// A per-device flag for an older device that needs SHA-1 or CBC.
-    legacy: bool,
+    /// The device's SSH policy, stored as text: `modern` for RouterOS v7, commonly
+    /// `legacy` for v6.
+    ssh_policy: SshPolicy,
 }
 
 /// What the application keeps of a read.
@@ -133,9 +134,7 @@ async fn read_all<T: Transport>(session: &mut Session<T>) -> Result<Inventory, G
 /// the crate after the login.
 async fn read_device(device: Device, password: SecretString) -> Result<Inventory, GateError> {
     let mut options = ConnectOptions::new(&device.host, &device.user, password, device.pin);
-    if device.legacy {
-        options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec();
-    }
+    options.ssh_policy = device.ssh_policy;
     let mut session = Session::connect(options, policy()?).await?;
     let result = read_all(&mut session).await;
     // Close whatever happened; a session that has ended has nothing left to close.
@@ -160,7 +159,8 @@ fn operator_action(error: &GateError) -> &'static str {
             "wrong user or password, or the user has an SSH key on the device"
         }
         GateError::Transport(TransportError::Negotiation { .. }) => {
-            "no common SSH algorithm: set the device's legacy flag, or upgrade the device"
+            "no common SSH algorithm: store SshPolicy::Legacy for this device if the operator accepts \
+             older algorithms, or upgrade the device"
         }
         GateError::Transport(TransportError::InvalidOptions(_)) => "fix the device's settings",
         GateError::Transport(TransportError::Closed { .. }) => {
@@ -210,16 +210,27 @@ fn print(inventory: &Inventory) {
 
 fn parse_args() -> Result<Device, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let legacy = args.iter().any(|a| a == "--legacy");
-    let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let mut ssh_policy = SshPolicy::Modern;
+    let mut positional = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == "--ssh-policy" {
+            let text = rest.next().ok_or("--ssh-policy needs a value")?;
+            ssh_policy = text.parse().map_err(|e| format!("the SSH policy: {e}"))?;
+        } else {
+            positional.push(arg);
+        }
+    }
     let [host, user, pin] = positional[..] else {
-        return Err("usage: embed HOST USER PIN [--legacy] < password".to_string());
+        return Err(
+            "usage: embed HOST USER PIN [--ssh-policy modern|legacy] < password".to_string(),
+        );
     };
     Ok(Device {
         host: host.clone(),
         user: user.clone(),
         pin: pin.parse().map_err(|e| format!("the pin: {e}"))?,
-        legacy,
+        ssh_policy,
     })
 }
 

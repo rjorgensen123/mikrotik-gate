@@ -58,6 +58,17 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   (`TimeoutError::CONNECT`, `REQUEST`, `SESSION_TTL`); a session-ttl refusal of a request
   names the menu. Parsing a host key, key type or algorithm name, and `Timeouts::validate`,
   return `ConfigError`, an `std::error::Error`.
+- `SshPolicy` — `Modern` (the default, for RouterOS v7), `Legacy` (adds
+  `ExtraAlgorithm::LEGACY`, which RouterOS v6 devices commonly need) and `Custom` — set per device
+  in `ConnectOptions::ssh_policy` and taken by `observe_host_key` and `russh_transport::algorithms`.
+  It reads and writes as `modern`, `legacy` or `custom:<names>`. `ssh_connect` carries
+  `ssh_policy` and `legacy`, and a legacy connection is logged at `warn`. A `Negotiation` error
+  whose device offered only older algorithms says so and names `SshPolicy::Legacy`.
+- Every error's `Display` ends with what to do, consistent with the lifecycle table.
+- `ProtocolError::shape`: the masked shape of what could not be read — the offending line and the
+  one before, every value and comment byte masked, field names and punctuation kept — in the
+  error's text and in the `reply_not_understood` debug event, so a format mismatch can be fixed
+  from an application's log without device data.
 - `Session::is_closed`, and the lifecycle in `docs/API.md` §5: which errors leave a session
   usable and which end it. `ssh_session_closed` and `ssh_session_failed` are logged.
 - `pub use krypto::SecretString`: an application names the password type as
@@ -92,8 +103,9 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   never from the command line, without buffering, into a buffer allocated once and wiped;
   `--enroll` prints the host key and does nothing else.
 - `examples/embed.rs` (needs `russh-transport`): a service-style read of every data point as a
-  task of its own, with each error mapped to an operator action, the legacy flag and the
-  password fetched for each session.
+  task of its own, with each error mapped to an operator action, the SSH policy stored per
+  device and the password fetched for each session. Both examples take
+  `--ssh-policy modern|legacy|custom:<names>`.
 
 ### Changed
 

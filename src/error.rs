@@ -23,7 +23,7 @@ use std::time::Duration;
 use crate::catalogue::Menu;
 use crate::policy::Access;
 use crate::reply::Record;
-use crate::transport::HostKey;
+use crate::transport::{ExtraAlgorithm, HostKey};
 use crate::wire::printable;
 
 /// An error from the crate. `#[non_exhaustive]`: cases can arrive.
@@ -170,14 +170,36 @@ impl fmt::Display for TransportError {
                         f.write_str("the device presented no key that could be checked")?
                     }
                 }
-                write!(f, " ({detail}); the password was not sent")
+                write!(f, " ({detail}); the password was not sent")?;
+                if *certificate {
+                    f.write_str(" — the device must present its host key, not a certificate")
+                } else {
+                    f.write_str(
+                        " — pin the presented key only after an operator has confirmed it on \
+                         the device",
+                    )
+                }
             }
             TransportError::Negotiation { offered, detail } => {
                 write!(f, "SSH negotiation failed: {detail}")?;
                 if !offered.is_empty() {
                     write!(f, "; the device offered: {}", offered.join(", "))?;
                 }
-                Ok(())
+                let older: Vec<&str> = offered
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|name| ExtraAlgorithm::LEGACY.iter().any(|a| a.name() == *name))
+                    .collect();
+                if older.is_empty() {
+                    f.write_str(" — the device and this client share no algorithm of that kind")
+                } else {
+                    write!(
+                        f,
+                        " — the device offers only older algorithms ({}); connect with \
+                         SshPolicy::Legacy",
+                        older.join(", ")
+                    )
+                }
             }
             TransportError::AuthRejected {
                 username,
@@ -199,14 +221,32 @@ impl fmt::Display for TransportError {
                     )?;
                 }
                 if remaining_methods.is_empty() {
-                    f.write_str(" and named no other method")
+                    f.write_str(" and named no other method")?;
                 } else {
-                    write!(f, "; it would accept: {}", remaining_methods.join(", "))
+                    write!(f, "; it would accept: {}", remaining_methods.join(", "))?;
+                }
+                if *partial_success {
+                    f.write_str(" — the account must log in with a password alone")
+                } else {
+                    f.write_str(
+                        " — check the user name and the password; the user name may not hold \
+                         '+', and the account may have no SSH key on the device",
+                    )
                 }
             }
-            TransportError::Refused(why) => write!(f, "the device refused the command: {why}"),
-            TransportError::Closed { detail } => write!(f, "closed: {detail}"),
-            TransportError::Io(why) => write!(f, "connection failed: {why}"),
+            TransportError::Refused(why) => write!(
+                f,
+                "the device refused the command: {why} — check the device's SSH service and \
+                 that the account's group has the ssh policy"
+            ),
+            TransportError::Closed { detail } => {
+                write!(f, "closed: {detail} — open a new session")
+            }
+            TransportError::Io(why) => write!(
+                f,
+                "connection failed: {why} — check the network path to the device, then open a \
+                 new session"
+            ),
         }
     }
 }
@@ -242,9 +282,20 @@ pub struct DeviceError {
 impl fmt::Display for DeviceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.menu {
-            Some(menu) => write!(f, "the device refused the read of {menu}: {}", self.message),
-            None => write!(f, "the device refused the version read: {}", self.message),
+            Some(menu) => write!(f, "the device refused the read of {menu}: {}", self.message)?,
+            None => write!(f, "the device refused the version read: {}", self.message)?,
         }
+        f.write_str(match self.kind {
+            DeviceErrorKind::NotEnoughPermissions => {
+                " — the account's group needs at least the ssh and read policies"
+            }
+            DeviceErrorKind::BadCommand => {
+                " — this device's RouterOS version does not have this menu"
+            }
+            DeviceErrorKind::SyntaxError | DeviceErrorKind::ExpectedEnd => {
+                " — the device did not accept the command: report it with the device's version"
+            }
+        })
     }
 }
 
@@ -276,6 +327,13 @@ pub struct ProtocolError {
     pub records: Vec<Record>,
     /// The output the parser did not accept, by length and offset.
     pub dropped: Option<Dropped>,
+    /// The shape of what could not be read, without its data: the offending line and the
+    /// line before it, each at most 200 bytes, with every byte of a value or a comment
+    /// replaced by `*` and every control byte by `^`, lengths kept. Field names, `=`, `:`,
+    /// quotes, backslashes, spaces, record numbers, flag letters and the `;;;` marker
+    /// stay. Enough to fix a format mismatch from an application's log; never a value.
+    /// `None` when there is no line to show.
+    pub shape: Option<String>,
 }
 
 impl fmt::Display for ProtocolError {
@@ -293,6 +351,13 @@ impl fmt::Display for ProtocolError {
         }
         if !self.records.is_empty() {
             write!(f, "; {} complete records accepted", self.records.len())?;
+        }
+        f.write_str(
+            " — the device's output form was not understood: report it with the device's \
+             version",
+        )?;
+        if let Some(shape) = &self.shape {
+            write!(f, " and this shape, which holds no values: {shape}")?;
         }
         Ok(())
     }
@@ -339,7 +404,18 @@ impl fmt::Display for TimeoutError {
         if !self.records.is_empty() {
             write!(f, "; {} complete records accepted", self.records.len())?;
         }
-        Ok(())
+        f.write_str(match self.op {
+            TimeoutError::CONNECT => {
+                " — check that the device is reachable, or raise Timeouts::connect"
+            }
+            TimeoutError::REQUEST => {
+                " — the session is still usable: retry, or raise Timeouts::per_request"
+            }
+            TimeoutError::SESSION_TTL => {
+                " — open a new session, or raise Timeouts::total (at most max_total)"
+            }
+            _ => "",
+        })
     }
 }
 

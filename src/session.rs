@@ -171,7 +171,17 @@ impl Authorized {
     /// No error carries device text the parser did not accept.
     pub fn read(self, output: Output) -> Result<Reply, GateError> {
         let menu = self.menu;
-        let reply = interpret(menu, output, self.show_secrets)?;
+        let reply = interpret(menu, output, self.show_secrets).inspect_err(|e| {
+            if let GateError::Protocol(p) = e {
+                tracing::debug!(
+                    event = "reply_not_understood",
+                    menu = %menu,
+                    detail = %p.detail,
+                    shape = p.shape.as_deref().unwrap_or(""),
+                    "the device's output could not be read; the shape holds no values"
+                );
+            }
+        })?;
         match &reply {
             Reply::Absent(_) => {
                 tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
@@ -302,6 +312,7 @@ fn read_version(output: Output) -> Result<String, GateError> {
             detail: detail.to_string(),
             records: Vec::new(),
             dropped,
+            shape: None,
         })
     };
     let total = output.stdout.len() + output.stderr.len();
@@ -347,12 +358,17 @@ fn read_version(output: Output) -> Result<String, GateError> {
         }));
     }
     if output.stdout.is_empty() && !output.stderr.is_empty() {
-        return Err(protocol(
-            "the device wrote on standard error, and not in a form the crate recognises",
-            whole(total),
+        return Err(with_shape(
+            protocol(
+                "the device wrote on standard error, and not in a form the crate recognises",
+                whole(total),
+            ),
+            text,
+            0,
         ));
     }
-    let parsed = parse::parse_single(text).map_err(|f| protocol(f.reason, whole(total)))?;
+    let parsed = parse::parse_single(text)
+        .map_err(|f| with_shape(protocol(f.reason, whole(total)), text, f.line))?;
     let version = parsed
         .records
         .into_iter()
@@ -390,6 +406,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             detail: detail.to_string(),
             records: redact_all(menu, records, show_secrets),
             dropped,
+            shape: None,
         })
     };
     match output.end {
@@ -450,10 +467,14 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
         }));
     }
     if on_stderr {
-        return Err(protocol(
-            "the device wrote on standard error, and not in a form the crate recognises",
-            Vec::new(),
-            whole(total),
+        return Err(with_shape(
+            protocol(
+                "the device wrote on standard error, and not in a form the crate recognises",
+                Vec::new(),
+                whole(total),
+            ),
+            text,
+            0,
         ));
     }
     let parsed = match menu.shape() {
@@ -466,14 +487,30 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             redact_all(menu, parsed.records, show_secrets),
             parsed.legend,
         ))),
-        Err(failure) => Err(protocol(
-            failure.reason,
-            failure.accepted,
-            Some(Dropped {
-                at: failure.at,
-                len: text.len() - failure.at,
-            }),
+        Err(failure) => Err(with_shape(
+            protocol(
+                failure.reason,
+                failure.accepted,
+                Some(Dropped {
+                    at: failure.at,
+                    len: text.len() - failure.at,
+                }),
+            ),
+            text,
+            failure.line,
         )),
+    }
+}
+
+/// A protocol error with the masked shape of `text` at `at` (see
+/// [`ProtocolError::shape`]).
+fn with_shape(error: GateError, text: &[u8], at: usize) -> GateError {
+    match error {
+        GateError::Protocol(mut e) => {
+            e.shape = parse::shape(text, at);
+            GateError::Protocol(e)
+        }
+        other => other,
     }
 }
 

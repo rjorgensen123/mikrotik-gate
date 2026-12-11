@@ -373,8 +373,7 @@ pub enum ExtraAlgorithm {
 impl ExtraAlgorithm {
     /// The SHA-1 and CBC algorithms an older device may need: the SHA-1 key exchanges,
     /// the AES-CBC ciphers and the SHA-1 MACs. An application that stores a per-device
-    /// «legacy» flag maps it in one line:
-    /// `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec();`.
+    /// «legacy» flag maps it with [`SshPolicy::Legacy`], which offers exactly these.
     /// Stronger first within each kind, as SSH takes the first name both sides have.
     pub const LEGACY: &'static [ExtraAlgorithm] = &[
         ExtraAlgorithm::KexDhGroupExchangeSha1,
@@ -442,6 +441,95 @@ impl FromStr for ExtraAlgorithm {
                     printable(name)
                 ))
             })
+    }
+}
+
+/// The SSH algorithm policy for one device — always per device, never global.
+///
+/// - [`SshPolicy::Modern`], the default: the SSH library's default set, which RouterOS v7
+///   meets. It includes `ssh-rsa` host-key signatures, as the library's default does.
+/// - [`SshPolicy::Legacy`]: `Modern` plus every algorithm of [`ExtraAlgorithm::LEGACY`] —
+///   the SHA-1 key exchanges, AES-CBC and the SHA-1 MACs — which RouterOS v6 devices
+///   commonly need. The older algorithms are offered after the modern ones, so a device
+///   that has a modern one uses it.
+/// - [`SshPolicy::Custom`]: `Modern` plus exactly the listed algorithms.
+///
+/// It reads and writes as `modern`, `legacy` or `custom:<name>,<name>…`, so an application
+/// can store it beside the device:
+///
+/// ```
+/// use mikrotik_gate::SshPolicy;
+/// let policy: SshPolicy = "legacy".parse().unwrap();
+/// assert!(policy.is_legacy());
+/// assert_eq!(policy.to_string(), "legacy");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum SshPolicy {
+    /// The SSH library's default set.
+    #[default]
+    Modern,
+    /// `Modern` and [`ExtraAlgorithm::LEGACY`].
+    Legacy,
+    /// `Modern` and exactly these algorithms.
+    Custom(Vec<ExtraAlgorithm>),
+}
+
+impl SshPolicy {
+    /// The algorithms this policy offers beyond the default set, in the order offered.
+    pub fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> {
+        match self {
+            SshPolicy::Modern => Vec::new(),
+            SshPolicy::Legacy => ExtraAlgorithm::LEGACY.to_vec(),
+            SshPolicy::Custom(extra) => extra.clone(),
+        }
+    }
+
+    /// Whether the policy allows any algorithm of [`ExtraAlgorithm::LEGACY`]: SHA-1 key
+    /// exchange, CBC or a SHA-1 MAC. Such a connection is logged at `warn`.
+    pub fn is_legacy(&self) -> bool {
+        self.extra_algorithms()
+            .iter()
+            .any(|a| ExtraAlgorithm::LEGACY.contains(a))
+    }
+}
+
+/// `modern`, `legacy`, or `custom:` and the SSH names, comma-separated.
+impl fmt::Display for SshPolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SshPolicy::Modern => f.write_str("modern"),
+            SshPolicy::Legacy => f.write_str("legacy"),
+            SshPolicy::Custom(extra) => {
+                let names: Vec<&str> = extra.iter().map(|a| a.name()).collect();
+                write!(f, "custom:{}", names.join(","))
+            }
+        }
+    }
+}
+
+impl FromStr for SshPolicy {
+    type Err = ConfigError;
+
+    fn from_str(text: &str) -> Result<Self, ConfigError> {
+        match text {
+            "modern" => Ok(SshPolicy::Modern),
+            "legacy" => Ok(SshPolicy::Legacy),
+            _ => {
+                let names = text.strip_prefix("custom:").ok_or_else(|| {
+                    ConfigError::new(format!(
+                        "«{}» is not an SSH policy — modern, legacy, or custom:<names>",
+                        printable(text)
+                    ))
+                })?;
+                let extra = names
+                    .split(',')
+                    .filter(|n| !n.is_empty())
+                    .map(str::parse)
+                    .collect::<Result<Vec<ExtraAlgorithm>, ConfigError>>()?;
+                Ok(SshPolicy::Custom(extra))
+            }
+        }
     }
 }
 
@@ -544,14 +632,15 @@ pub struct ConnectOptions {
     /// The pinned host key, required: its type restricts the negotiation, and a
     /// different key is refused before the password is sent.
     pub host_key: HostKey,
-    /// Algorithms outside the SSH library's default set, allowed for this device only.
-    pub extra_algorithms: Vec<ExtraAlgorithm>,
+    /// The SSH algorithm policy for this device: `Modern` (the default) for RouterOS v7,
+    /// commonly `Legacy` for RouterOS v6.
+    pub ssh_policy: SshPolicy,
     /// Time limits.
     pub timeouts: Timeouts,
 }
 
 impl ConnectOptions {
-    /// Options for `host` on port 22, with no extra algorithms and the default time
+    /// Options for `host` on port 22, with [`SshPolicy::Modern`] and the default time
     /// limits.
     pub fn new(
         host: impl Into<String>,
@@ -565,7 +654,7 @@ impl ConnectOptions {
             username: username.into(),
             password,
             host_key,
-            extra_algorithms: Vec::new(),
+            ssh_policy: SshPolicy::Modern,
             timeouts: Timeouts::default(),
         }
     }
@@ -579,7 +668,7 @@ impl fmt::Debug for ConnectOptions {
             .field("username", &printable(&self.username))
             .field("password", &"[secret]")
             .field("host_key", &self.host_key)
-            .field("extra_algorithms", &self.extra_algorithms)
+            .field("ssh_policy", &self.ssh_policy)
             .field("timeouts", &self.timeouts)
             .finish()
     }

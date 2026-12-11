@@ -500,7 +500,7 @@ pub struct ConnectOptions {
     pub username: String,             // no '+', no control character, not empty
     pub password: krypto::SecretString,
     pub host_key: HostKey,            // required
-    pub extra_algorithms: Vec<ExtraAlgorithm>,
+    pub ssh_policy: SshPolicy,        // Modern by default; commonly Legacy for RouterOS v6
     pub timeouts: Timeouts,
 }
 impl ConnectOptions {
@@ -540,6 +540,16 @@ impl ExtraAlgorithm {
     pub fn name(self) -> &'static str; // the SSH name
 }
 impl Display for ExtraAlgorithm; impl FromStr for ExtraAlgorithm;
+
+#[non_exhaustive]
+pub enum SshPolicy { Modern /* default */, Legacy, Custom(Vec<ExtraAlgorithm>) }
+impl SshPolicy {
+    pub fn extra_algorithms(&self) -> Vec<ExtraAlgorithm>; // what it adds to Modern, in order
+    pub fn is_legacy(&self) -> bool; // allows any algorithm of ExtraAlgorithm::LEGACY
+}
+impl Default for SshPolicy;  // Modern
+impl Display for SshPolicy;  // "modern", "legacy", "custom:<name>,<name>…"
+impl FromStr for SshPolicy;  // the same forms; Err = ConfigError
 
 pub struct Timeouts {
     pub connect: Duration,     // ≥ 1s, ≤ MAX_CEILING; default 30s
@@ -628,6 +638,7 @@ pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermis
 pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub message: String }
 #[non_exhaustive] pub struct ProtocolError {
     pub menu: Option<Menu>, pub detail: String, pub records: Vec<Record>, pub dropped: Option<Dropped>,
+    pub shape: Option<String>, // the masked shape of what could not be read; never a value
 }
 #[non_exhaustive] pub struct TimeoutError {
     pub op: &'static str, pub limit: Duration, pub menu: Option<Menu>,
@@ -653,6 +664,25 @@ impl Display for ConfigError; impl std::error::Error for ConfigError;
 | `Protocol` | Output the parser could not read, output past the bound, or output on standard error | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
+**Every error's `Display` ends with what to do**, after ` — `, consistent with the lifecycle
+table in §5: a host-key mismatch says to pin the presented key only after an operator has
+confirmed it (or that a certificate is not accepted); `AuthRejected` to check the user and the
+password, with no `+` in the user name and no SSH key on the account; `Negotiation` — when the
+device offered only algorithms `SshPolicy::Legacy` adds — "the device offers only older
+algorithms (<names>); connect with SshPolicy::Legacy"; `Device` by its kind
+(`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read` policies;
+`BadCommand`: this device's RouterOS version does not have the menu); `Protocol` to report it
+with the device's version and its shape; `Timeout` which limit to raise; `Closed` and `Io` to
+open a new session. An application that logs `error.to_string()` gives its operator the action.
+
+**`ProtocolError::shape`** shows what could not be read without its data: the offending line
+and the line before it, each at most 200 bytes, as `line <n>: «…»; line <n>: «…»`. Every byte
+of a value — quoted or not — and of a `;;;` comment is replaced by `*`, every control byte by
+`^`, lengths kept; field names, `=`, `:`, quotes, backslashes, spaces, record numbers, the flag
+letters after them and the `;;;` marker stay. A word that is none of these is masked whole. It
+is in `Display`, and in the `reply_not_understood` debug event, so a format mismatch can be
+fixed from an application's log; no value is ever in it.
+
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
@@ -676,13 +706,13 @@ impl RusshTransport {
 impl Transport for RusshTransport;
 
 pub async fn observe_host_key(host: &str, port: u16, key_type: Option<HostKeyType>,
-                              extra: &[ExtraAlgorithm], timeouts: &Timeouts)
+                              ssh_policy: &SshPolicy, timeouts: &Timeouts)
     -> Result<HostKey, GateError>;
 
 #[non_exhaustive]
 pub struct Algorithms { pub kex: Vec<String>, pub host_key: Vec<String>,
                         pub cipher: Vec<String>, pub mac: Vec<String> }
-pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Algorithms;
+pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algorithms;
 ```
 
 - **`connect`**, in order: host, port, user name and `Timeouts` checked (`InvalidOptions`,
@@ -709,14 +739,17 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;
   `ssh-ed25519`, ECDSA, `rsa-sha2-512`, `rsa-sha2-256` and `ssh-rsa` host keys; chacha20-poly1305,
   aes256-gcm and aes-ctr; hmac-sha2 with encrypt-then-MAC first. Restricted to the pinned host-key
-  type, when the pin has one. Each `ExtraAlgorithm` is appended after the defaults of its kind,
-  and logged at `warn` (`ssh_extra_algorithms`); `ExtraAlgorithm::LEGACY` is the set an older
-  device needs. Strict key exchange is always asked for. No null cipher, no 3DES. Compression is
+  type, when the pin has one. This is `SshPolicy::Modern`. `SshPolicy::Legacy` appends
+  `ExtraAlgorithm::LEGACY` — the SHA-1 key exchanges, AES-CBC and the SHA-1 MACs, which RouterOS v6
+  devices commonly need — and `SshPolicy::Custom` exactly the algorithms it lists, each after the
+  defaults of its kind, so a device that has a modern algorithm uses it. `ssh-rsa` host-key
+  signatures (SHA-1) are already in the default set. A legacy connection logs `ssh_connect` at
+  `warn`, and every policy that adds algorithms logs `ssh_extra_algorithms`. Strict key exchange is always asked for. No null cipher, no 3DES. Compression is
   set to `none` explicitly. **The default lists follow the russh features of the application's
   whole build:** cargo unifies features, so if another crate in the tree enables, for example,
   russh's post-quantum key exchanges, `russh::Preferred::DEFAULT` — and so this crate's list —
   includes them; `algorithms()` reports the lists as built.
-- **`algorithms`** returns the four lists a connection offers for `key_type` and `extra`,
+- **`algorithms`** returns the four lists a connection offers for `key_type` and `ssh_policy`,
   in order of preference, by SSH name; `Algorithms` holds them.
 - **`observe_host_key`** takes no credential and no policy: it runs the key exchange, keeps the
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
@@ -743,8 +776,9 @@ password, a field's value, or device text the parser has not accepted.
 | `request_refused` | warn | `reason` |
 | `menu_absent` | info | `menu` |
 | `reply` | debug | `menu`, `records`, `unknown_fields` |
-| `ssh_connect` | info | `host`, `port`, `username`, `host_key` |
-| `ssh_extra_algorithms` | warn | `host`, `algorithms` |
+| `ssh_connect` | info; warn when `legacy` | `host`, `port`, `username`, `host_key`, `ssh_policy`, `legacy` |
+| `ssh_extra_algorithms` | warn | `host`, `ssh_policy`, `legacy`, `algorithms` |
+| `reply_not_understood` | debug | `menu`, `detail`, `shape` — the masked shape, never a value |
 | `ssh_connect_refused`, `ssh_host_key_probe_refused` | warn | `reason` |
 | `ssh_host_key_verified` | debug | `host_key` |
 | `ssh_host_key_mismatch` | warn | `pinned`, `observed` |

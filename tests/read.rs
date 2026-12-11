@@ -298,3 +298,31 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
         other => panic!("expected a timeout, got {other:?}"),
     }
 }
+
+/// A malformed reply gives the shape of what could not be read: field names, `=`, quotes,
+/// record numbers and flags kept; every value byte masked; lengths kept.
+#[test]
+fn a_protocol_error_carries_a_masked_shape_and_no_values() {
+    let policy = allowing(DATA_POINTS);
+    let reply =
+        " 0  R name=\"core-sw\" mtu=1500\r\n 1  RS name=\"uplink\" comment=\"site secret\r\n";
+    match read(&policy, Menu::Interface, out(reply)) {
+        Err(GateError::Protocol(e)) => {
+            let shape = e.shape.clone().expect("a shape");
+            assert_eq!(
+                shape,
+                "line 1: « 0  R name=\"*******\" mtu=****»; \
+                 line 2: « 1  RS name=\"******\" comment=\"***********»"
+            );
+            let shown = format!("{e} {e:?}");
+            for value in ["core-sw", "1500", "uplink", "site", "secret"] {
+                assert!(
+                    !shape.contains(value) && !e.to_string().contains(value),
+                    "{value}"
+                );
+            }
+            assert!(shown.contains("shape"));
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
+}

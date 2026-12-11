@@ -37,7 +37,7 @@ use tokio::time::timeout;
 use crate::error::{GateError, TimeoutError, TransportError};
 use crate::transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
+    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
 };
 use crate::wire::printable;
 
@@ -66,9 +66,9 @@ pub struct Algorithms {
 
 /// The lists a connection offers: russh's defaults with the host-key algorithms
 /// restricted to `key_type` — all of them for `None`, as the enrollment probe offers —
-/// and the `extra` algorithms after the defaults of their kind.
-pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Algorithms {
-    let preferred = preferred(key_type, extra);
+/// and the algorithms `ssh_policy` adds after the defaults of their kind.
+pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algorithms {
+    let preferred = preferred(key_type, &ssh_policy.extra_algorithms());
     let names = |list: &[russh::kex::Name]| {
         list.iter()
             .map(|n| n.as_ref().to_string())
@@ -412,15 +412,19 @@ fn refuse(event: &'static str, reason: String) -> GateError {
     GateError::Transport(TransportError::InvalidOptions(reason))
 }
 
-/// Log the use of algorithms outside the default set, at `warn`.
-fn log_extra(host: &str, extra: &[ExtraAlgorithm]) {
+/// Log the algorithms the policy adds to the default set, at `warn`.
+fn log_extra(host: &str, ssh_policy: &SshPolicy) {
+    let extra = ssh_policy.extra_algorithms();
     if !extra.is_empty() {
         let names: Vec<&str> = extra.iter().map(|a| a.name()).collect();
         tracing::warn!(
             event = "ssh_extra_algorithms",
             host = %host,
+            ssh_policy = %ssh_policy,
+            legacy = ssh_policy.is_legacy(),
             algorithms = %names.join(","),
-            "algorithms outside the SSH library's default set are allowed for this device"
+            "LEGACY or extra: algorithms outside the SSH library's default set are allowed \
+             for this device"
         );
     }
 }
@@ -455,7 +459,7 @@ impl RusshTransport {
             username,
             password,
             host_key,
-            extra_algorithms,
+            ssh_policy,
             timeouts,
         } = options;
         check_host(&host, port)
@@ -464,15 +468,31 @@ impl RusshTransport {
         timeouts
             .validate()
             .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
-        tracing::info!(
-            event = "ssh_connect",
-            host = %host,
-            port,
-            username = %username,
-            host_key = %host_key,
-            "connecting to a device over SSH"
-        );
-        log_extra(&host, &extra_algorithms);
+        if ssh_policy.is_legacy() {
+            tracing::warn!(
+                event = "ssh_connect",
+                host = %host,
+                port,
+                username = %username,
+                host_key = %host_key,
+                ssh_policy = %ssh_policy,
+                legacy = true,
+                "LEGACY: connecting with older SSH algorithms allowed for this device"
+            );
+        } else {
+            tracing::info!(
+                event = "ssh_connect",
+                host = %host,
+                port,
+                username = %username,
+                host_key = %host_key,
+                ssh_policy = %ssh_policy,
+                legacy = false,
+                "connecting to a device over SSH"
+            );
+        }
+        log_extra(&host, &ssh_policy);
+        let extra_algorithms = ssh_policy.extra_algorithms();
 
         let (clock, deadline) = Clock::start(&timeouts, TimeoutError::CONNECT);
         let config = Arc::new(russh::client::Config {
@@ -739,14 +759,14 @@ impl Transport for RusshTransport {
 ///
 /// `key_type` restricts the negotiation to one host-key type; `None`
 /// offers every type, and the device picks — Ed25519 first, as russh prefers it.
-/// `extra` are algorithms outside the default set, for a device that needs them. The
+/// `ssh_policy` is the device's SSH algorithm policy, as for a connection. The
 /// probe runs under `timeouts.connect`, never past `timeouts.total`; running out is a
 /// `ssh-connect` timeout ([`TimeoutError::CONNECT`]).
 pub async fn observe_host_key(
     host: &str,
     port: u16,
     key_type: Option<HostKeyType>,
-    extra: &[ExtraAlgorithm],
+    ssh_policy: &SshPolicy,
     timeouts: &Timeouts,
 ) -> Result<HostKey, GateError> {
     check_host(host, port)
@@ -758,13 +778,15 @@ pub async fn observe_host_key(
         event = "ssh_host_key_probe",
         host = %host,
         port,
+        ssh_policy = %ssh_policy,
+        legacy = ssh_policy.is_legacy(),
         "observing the host key without authenticating (enrollment)"
     );
-    log_extra(host, extra);
+    log_extra(host, ssh_policy);
     let (clock, _) = Clock::start(timeouts, TimeoutError::CONNECT);
     let config = Arc::new(russh::client::Config {
         inactivity_timeout: Some(timeouts.connect.min(timeouts.total)),
-        preferred: preferred(key_type, extra),
+        preferred: preferred(key_type, &ssh_policy.extra_algorithms()),
         ..Default::default()
     });
     let observed = Arc::new(Mutex::new(Seen::default()));

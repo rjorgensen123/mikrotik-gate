@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, Policy, Request, Timeouts,
-    Transport, TransportError,
+    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, Policy, Request, SshPolicy,
+    Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
@@ -101,9 +101,15 @@ fn server_pin() -> HostKey {
 
 /// Start a server for one connection on a free loopback port.
 async fn start() -> (u16, Arc<Mutex<Vec<String>>>) {
+    start_offering(russh::Preferred::default()).await
+}
+
+/// Start a server for one connection that offers only the algorithms in `preferred`.
+async fn start_offering(preferred: russh::Preferred) -> (u16, Arc<Mutex<Vec<String>>>) {
     let config = Arc::new(russh::server::Config {
         keys: vec![server_key()],
         auth_rejection_time: Duration::ZERO,
+        preferred,
         ..Default::default()
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -168,9 +174,15 @@ async fn a_pin_of_another_type_restricts_the_negotiation_to_that_type() {
 #[tokio::test]
 async fn enrollment_reads_the_key_without_a_credential() {
     let (port, logins) = start().await;
-    let key = observe_host_key("127.0.0.1", port, None, &[], &Timeouts::default())
-        .await
-        .unwrap();
+    let key = observe_host_key(
+        "127.0.0.1",
+        port,
+        None,
+        &SshPolicy::Modern,
+        &Timeouts::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(key, server_pin());
     assert!(logins.lock().unwrap().is_empty());
 }
@@ -244,4 +256,34 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         }
         other => panic!("expected a closed channel, got {other:?}"),
     }
+}
+
+/// A device that offers only a SHA-1 key exchange and a SHA-1 MAC, as an older RouterOS
+/// v6 may: refused under the modern policy, with an error that names the legacy policy,
+/// and reached under it.
+#[tokio::test]
+async fn an_older_device_is_reached_with_the_legacy_policy() {
+    let only_older = || russh::Preferred {
+        kex: std::borrow::Cow::Owned(vec![russh::kex::DH_G14_SHA1]),
+        mac: std::borrow::Cow::Owned(vec![russh::mac::HMAC_SHA1]),
+        ..russh::Preferred::default()
+    };
+    let (port, logins) = start_offering(only_older()).await;
+    match RusshTransport::connect(options(port, server_pin(), PASSWORD)).await {
+        Err(e @ GateError::Transport(TransportError::Negotiation { .. })) => {
+            assert!(e.to_string().contains("SshPolicy::Legacy"), "{e}");
+        }
+        Err(e) => panic!("expected a negotiation error, got {e}"),
+        Ok(_) => panic!("connected with only older algorithms under the modern policy"),
+    }
+    assert!(logins.lock().unwrap().is_empty());
+
+    let (port, logins) = start_offering(only_older()).await;
+    let mut options = options(port, server_pin(), PASSWORD);
+    options.ssh_policy = SshPolicy::Legacy;
+    RusshTransport::connect(options)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the legacy policy reaches it");
+    assert_eq!(logins.lock().unwrap().len(), 1);
 }

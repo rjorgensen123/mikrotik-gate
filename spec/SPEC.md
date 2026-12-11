@@ -607,6 +607,10 @@ Device text reaches the consumer only through the strict parser.
 - **Anything else is dropped** — an incomplete tail, text the parser could not place, output past
   the bound. The error says only how much was dropped and where: its length, and its position in
   the output.
+- **A protocol error may carry the masked shape of what it could not read**, so a format mismatch
+  can be fixed from a log: the offending line and the line before it, bounded in length, with
+  every byte of a value and of a comment replaced by a mask character and lengths kept. Field
+  names and the form's own punctuation stay. The masked shape is allowed; values never are.
 
 ### 9.3 Failing closed
 

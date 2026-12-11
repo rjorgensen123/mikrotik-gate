@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{algorithms, observe_host_key};
 use mikrotik_gate::{
-    ConnectOptions, ExtraAlgorithm, GateError, HostKey, HostKeyType, Timeouts, TransportError,
+    ConnectOptions, ExtraAlgorithm, GateError, HostKey, HostKeyType, SshPolicy, Timeouts,
+    TransportError,
 };
 
 const FINGERPRINT: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
@@ -18,7 +19,7 @@ const FINGERPRINT: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
 #[test]
 fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
     for key_type in HostKeyType::ALL {
-        let offered = algorithms(Some(*key_type), &[]).host_key;
+        let offered = algorithms(Some(*key_type), &SshPolicy::Modern).host_key;
         assert!(!offered.is_empty(), "{key_type}");
         for name in &offered {
             match key_type {
@@ -27,7 +28,7 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
             }
         }
     }
-    let defaults = algorithms(None, &[]);
+    let defaults = algorithms(None, &SshPolicy::Modern);
     assert_eq!(
         defaults.kex.first().map(String::as_str),
         Some("curve25519-sha256")
@@ -40,7 +41,7 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
             .any(|k| k == "diffie-hellman-group-exchange-sha256")
     );
     // Every extra algorithm is outside the defaults, and offered after them when chosen.
-    let extended = algorithms(None, ExtraAlgorithm::ALL);
+    let extended = algorithms(None, &SshPolicy::Custom(ExtraAlgorithm::ALL.to_vec()));
     for extra in ExtraAlgorithm::ALL {
         let name = extra.name().to_string();
         let in_defaults = [&defaults.kex, &defaults.cipher, &defaults.mac]
@@ -67,6 +68,47 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
                 .any(|n| matches!(n.as_str(), "none" | "clear" | "3des-cbc"))
         );
     }
+}
+
+/// The two modes: Modern offers no SHA-1 key exchange, CBC cipher or SHA-1 MAC; Legacy
+/// adds exactly `ExtraAlgorithm::LEGACY`, after the modern ones; both read and write as
+/// text.
+#[test]
+fn modern_and_legacy_offer_what_they_say() {
+    let modern = algorithms(None, &SshPolicy::Modern);
+    let legacy = algorithms(None, &SshPolicy::Legacy);
+    for list in [&modern.kex, &modern.cipher, &modern.mac] {
+        assert!(
+            !list.iter().any(|n| n.contains("sha1") || n.contains("cbc")),
+            "{list:?}"
+        );
+    }
+    let mut added: Vec<String> = [&legacy.kex, &legacy.cipher, &legacy.mac]
+        .into_iter()
+        .flatten()
+        .filter(|n| {
+            ![&modern.kex, &modern.cipher, &modern.mac]
+                .iter()
+                .any(|l| l.contains(n))
+        })
+        .cloned()
+        .collect();
+    let mut expected: Vec<String> = ExtraAlgorithm::LEGACY
+        .iter()
+        .map(|a| a.name().to_string())
+        .collect();
+    added.sort();
+    expected.sort();
+    assert_eq!(added, expected);
+    assert_eq!(legacy.kex[..modern.kex.len()], modern.kex[..]);
+    assert!(SshPolicy::Legacy.is_legacy() && !SshPolicy::Modern.is_legacy());
+    assert_eq!(SshPolicy::default(), SshPolicy::Modern);
+    for text in ["modern", "legacy", "custom:ecdh-sha2-nistp256,hmac-sha1"] {
+        let policy: SshPolicy = text.parse().unwrap();
+        assert_eq!(policy.to_string(), text);
+    }
+    assert!("custom:hmac-md5".parse::<SshPolicy>().is_err());
+    assert!("strict".parse::<SshPolicy>().is_err());
 }
 
 fn options() -> ConnectOptions {
@@ -113,7 +155,7 @@ async fn options_that_cannot_be_right_are_refused_before_connecting() {
 async fn the_enrollment_path_takes_no_credential_and_checks_its_options() {
     // The call is the point: a host, a port, a key type, algorithms and time limits —
     // no user name, no password, no policy.
-    match observe_host_key("", 22, None, &[], &Timeouts::default()).await {
+    match observe_host_key("", 22, None, &SshPolicy::Modern, &Timeouts::default()).await {
         Err(GateError::Transport(TransportError::InvalidOptions(_))) => {}
         other => panic!("expected invalid options, got {other:?}"),
     }

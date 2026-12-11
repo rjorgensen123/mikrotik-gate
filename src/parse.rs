@@ -60,6 +60,8 @@ pub(crate) struct Failure {
     pub(crate) accepted: Vec<RawRecord>,
     /// The offset where the output the parser does not accept begins.
     pub(crate) at: usize,
+    /// The offset of the line, or the byte, the parser stopped at: what [`shape`] shows.
+    pub(crate) line: usize,
 }
 
 /// One of the console's error lines, as the crate recognises it.
@@ -208,12 +210,13 @@ struct List {
 }
 
 impl List {
-    fn fail(&mut self, reason: &'static str, at: usize) -> Failure {
-        let at = self.current.as_ref().map_or(at, |(start, _)| *start);
+    fn fail(&mut self, reason: &'static str, line: usize) -> Failure {
+        let at = self.current.as_ref().map_or(line, |(start, _)| *start);
         Failure {
             reason,
             accepted: std::mem::take(&mut self.records),
             at,
+            line,
         }
     }
 
@@ -493,6 +496,7 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
         reason,
         accepted: Vec::new(),
         at,
+        line: at,
     };
     let mut record = RawRecord::default();
     let mut names = HashSet::new();
@@ -596,6 +600,149 @@ fn strip_position(line: &str) -> &str {
     if valid { core } else { line }
 }
 
+/// The longest part of a line [`shape`] shows.
+const SHAPE_LINE: usize = 200;
+
+/// The shape of the line holding byte `at` of `out`, and of the line before it, without
+/// their data: see `ProtocolError::shape`. `None` when `out` is empty.
+pub(crate) fn shape(out: &[u8], at: usize) -> Option<String> {
+    if out.is_empty() {
+        return None;
+    }
+    let at = at.min(out.len() - 1);
+    let start = out[..at]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |n| n + 1);
+    let number = out[..start].iter().filter(|b| **b == b'\n').count() + 1;
+    let line_at = |from: usize| {
+        let end = out[from..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(out.len(), |n| from + n);
+        // The line end is no part of the line, as for the parser.
+        let line = &out[from..end];
+        line.strip_suffix(b"\r").unwrap_or(line)
+    };
+    let mut shown = Vec::new();
+    if start > 0 {
+        let before = out[..start - 1]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |n| n + 1);
+        shown.push(format!(
+            "line {}: «{}»",
+            number - 1,
+            mask_line(line_at(before))
+        ));
+    }
+    shown.push(format!("line {number}: «{}»", mask_line(line_at(start))));
+    Some(shown.join("; "))
+}
+
+/// `line` with every byte of a value or a comment replaced by `*` and every control byte
+/// by `^`, lengths kept, cut at [`SHAPE_LINE`] bytes. What stays: field names before `=`
+/// or `:`, the `=`, `:`, quotes, backslashes and spaces, record numbers and the flag
+/// letters right after them, and the `;;;` marker. A word that is none of these is masked,
+/// so nothing of the data can show.
+fn mask_line(line: &[u8]) -> String {
+    let cut = line.len() > SHAPE_LINE;
+    let line = &line[..line.len().min(SHAPE_LINE)];
+    let mut out = String::with_capacity(line.len() + 16);
+    let data = |b: u8| if b < 0x20 || b == 0x7f { '^' } else { '*' };
+    let mut i = 0;
+    // Record number and flags: only at the start of a line.
+    let mut flags_allowed = false;
+    let mut first_token = true;
+    while i < line.len() {
+        let b = line[i];
+        if b == b' ' {
+            out.push(' ');
+            i += 1;
+            continue;
+        }
+        if line[i..].starts_with(b";;;") {
+            out.push_str(";;;");
+            out.extend(line[i + 3..].iter().map(|b| data(*b)));
+            break;
+        }
+        let end = line[i..]
+            .iter()
+            .position(|b| *b == b' ')
+            .map_or(line.len(), |n| i + n);
+        let token = &line[i..end];
+        let name_len = token.iter().take_while(|b| is_name_char(**b)).count();
+        let starts_name = name_len > 0 && is_name_start(token[0]);
+        if starts_name && token.get(name_len) == Some(&b'=') {
+            // `name=value`: the name and `=` stay; the value is masked, a quoted one to
+            // its closing quote, which may lie beyond this space-separated word.
+            out.push_str(&String::from_utf8_lossy(&token[..=name_len]));
+            i += name_len + 1;
+            flags_allowed = false;
+            if line.get(i) == Some(&b'"') {
+                out.push('"');
+                i += 1;
+                while i < line.len() {
+                    match line[i] {
+                        b'"' => {
+                            out.push('"');
+                            i += 1;
+                            break;
+                        }
+                        b'\\' => {
+                            out.push('\\');
+                            i += 1;
+                            if let Some(next) = line.get(i) {
+                                out.push(data(*next));
+                                i += 1;
+                            }
+                        }
+                        other => {
+                            out.push(data(other));
+                            i += 1;
+                        }
+                    }
+                }
+            } else {
+                while i < line.len() && line[i] != b' ' {
+                    out.push(match line[i] {
+                        c @ (b'"' | b'\\') => char::from(c),
+                        other => data(other),
+                    });
+                    i += 1;
+                }
+            }
+        } else if first_token && starts_name && token.get(name_len) == Some(&b':') {
+            // `name: value`: the name and `:` stay, the rest of the line is the value.
+            out.push_str(&String::from_utf8_lossy(&token[..=name_len]));
+            out.extend(line[i + name_len + 1..].iter().map(|b| match b {
+                b' ' => ' ',
+                other => data(*other),
+            }));
+            break;
+        } else if first_token && !token.is_empty() && token.iter().all(u8::is_ascii_digit) {
+            out.push_str(&String::from_utf8_lossy(token));
+            flags_allowed = true;
+            i = end;
+        } else if flags_allowed && token.iter().all(|b| is_flag(*b)) {
+            out.push_str(&String::from_utf8_lossy(token));
+            i = end;
+        } else {
+            flags_allowed = false;
+            out.extend(token.iter().map(|b| match b {
+                c @ (b'=' | b':' | b'"' | b'\\') => char::from(*c),
+                other => data(*other),
+            }));
+            i = end;
+        }
+        first_token = false;
+    }
+    if cut {
+        out.push_str(" [cut]");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{device_message, parse_list, parse_list_prefix};
@@ -615,6 +762,19 @@ mod tests {
         // Digits alone may begin a word that continues the last value.
         let (records, _) = parse_list_prefix(b" 0 t=jan/02\n 1");
         assert!(records.is_empty());
+    }
+
+    #[test]
+    fn the_shape_keeps_the_structure_and_masks_every_value() {
+        let out = b" 0  R name=\"secret one\" mtu=1500\n 1  X ;;; private note\n  user: alice\n";
+        let shape = super::shape(out, 40).unwrap();
+        assert_eq!(
+            shape,
+            "line 1: « 0  R name=\"**********\" mtu=****»; line 2: « 1  X ;;;*************»"
+        );
+        let single = super::shape(out, out.len() - 2).unwrap();
+        assert!(single.ends_with("line 3: «  user: *****»"), "{single}");
+        assert_eq!(super::mask_line(b"junk \x1b[31m"), "**** ^****");
     }
 
     #[test]

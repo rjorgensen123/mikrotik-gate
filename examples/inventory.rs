@@ -20,8 +20,9 @@
 //!
 //! The password is read from the terminal with echo off, or with `--password-stdin` as
 //! the first line of standard input; never from the command line. Options:
-//! `--port N`, `--key-type TYPE` (enrollment), and `--allow-algorithm NAME`, repeated,
-//! for an algorithm outside the SSH library's default set that this device needs.
+//! `--port N`, `--key-type TYPE` (enrollment), and `--ssh-policy modern|legacy|custom:<names>`:
+//! `modern`, the default, for RouterOS v7; `legacy` for a v6 device that offers only older
+//! algorithms (its error then says so).
 //!
 //! How the data is presented is this program's decision, not the crate's: it marks the
 //! Ethernet ports by combining `/interface` with `/interface/ethernet`, and takes the
@@ -31,17 +32,17 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use mikrotik_gate::SecretString;
 use mikrotik_gate::russh_transport::observe_host_key;
 use mikrotik_gate::{
-    Access, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, Menu, Policy, Record, Records,
-    Reply, Session, Timeouts, Transport,
+    Access, ConnectOptions, HostKey, HostKeyType, Menu, Policy, Record, Records, Reply, Session,
+    Timeouts, Transport,
 };
+use mikrotik_gate::{SecretString, SshPolicy};
 use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 usage: inventory --enroll HOST [--port N] [--key-type TYPE]
-       inventory HOST USER \"TYPE FINGERPRINT\" [--port N] [--allow-algorithm NAME]... [--password-stdin]";
+       inventory HOST USER \"TYPE FINGERPRINT\" [--port N] [--ssh-policy modern|legacy] [--password-stdin]";
 
 /// What the command line asks for.
 enum Mode {
@@ -60,7 +61,7 @@ enum Mode {
 struct Args {
     mode: Mode,
     port: u16,
-    extra: Vec<ExtraAlgorithm>,
+    ssh_policy: SshPolicy,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -68,7 +69,7 @@ fn parse_args() -> Result<Args, String> {
     let mut enroll = false;
     let mut port = 22;
     let mut key_type = None;
-    let mut extra = Vec::new();
+    let mut ssh_policy = SshPolicy::Modern;
     let mut password_stdin = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -84,12 +85,8 @@ fn parse_args() -> Result<Args, String> {
             "--key-type" => {
                 key_type = Some(value("--key-type")?.parse().map_err(|e| format!("{e}"))?);
             }
-            "--allow-algorithm" => {
-                extra.push(
-                    value("--allow-algorithm")?
-                        .parse()
-                        .map_err(|e| format!("{e}"))?,
-                );
+            "--ssh-policy" => {
+                ssh_policy = value("--ssh-policy")?.parse().map_err(|e| format!("{e}"))?;
             }
             "--password" => {
                 return Err("the password is never taken on the command line".to_string());
@@ -111,7 +108,11 @@ fn parse_args() -> Result<Args, String> {
         },
         _ => return Err(USAGE.to_string()),
     };
-    Ok(Args { mode, port, extra })
+    Ok(Args {
+        mode,
+        port,
+        ssh_policy,
+    })
 }
 
 /// The most bytes a password may have here: the buffer is allocated once at this size
@@ -344,7 +345,7 @@ async fn run(args: Args) -> Result<(), String> {
     let timeouts = Timeouts::default();
     match args.mode {
         Mode::Enroll { host, key_type } => {
-            let key = observe_host_key(&host, args.port, key_type, &args.extra, &timeouts)
+            let key = observe_host_key(&host, args.port, key_type, &args.ssh_policy, &timeouts)
                 .await
                 .map_err(|e| e.to_string())?;
             println!("{key}");
@@ -362,7 +363,7 @@ async fn run(args: Args) -> Result<(), String> {
             let password = read_password(password_stdin)?;
             let mut options = ConnectOptions::new(host, user, password, key);
             options.port = args.port;
-            options.extra_algorithms = args.extra;
+            options.ssh_policy = args.ssh_policy;
             let mut session = Session::connect(options, policy())
                 .await
                 .map_err(|e| e.to_string())?;
