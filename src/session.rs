@@ -173,7 +173,9 @@ impl Authorized {
     ///    [`may_be_absent`](Menu::may_be_absent) words, and a [`GateError::Device`]
     ///    otherwise;
     /// 5. anything else on standard error is a `Protocol` error;
-    /// 6. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
+    /// 6. an exit status other than 0 is a `Protocol` error that names the status, never
+    ///    records and never [`Reply::Absent`];
+    /// 7. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
     ///    the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
@@ -359,8 +361,8 @@ enum Selected<'a> {
 }
 
 /// The steps the version read and a request's read share, in order: how the output
-/// ended, the bound on output, standard output or standard error, and the console's error
-/// lines. `menu` is `None` for the version read; with a menu, a timeout carries the
+/// ended, the bound on output, standard output or standard error, the console's error
+/// lines, and an exit status other than 0. `menu` is `None` for the version read; with a menu, a timeout carries the
 /// complete records of what had arrived (list form only), redacted under `show_secrets`.
 fn select(
     output: &Output,
@@ -435,6 +437,18 @@ fn select(
             text,
             0,
             &allow,
+        ));
+    }
+    // A failure the device reports only by its exit status is never a reply: not records,
+    // and not the absent outcome.
+    if let Some(status) = output.exit_status.filter(|&status| status != 0) {
+        return Err(protocol(
+            menu,
+            &format!(
+                "the command ended with exit status {status}, and its output is not a console \
+                 error the crate recognises"
+            ),
+            whole(total),
         ));
     }
     Ok(Selected::Form(text))

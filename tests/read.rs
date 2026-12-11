@@ -203,6 +203,48 @@ fn quoting_and_escapes_give_back_the_bytes_that_were_set() {
     assert_eq!(note.to_string(), "\\xFF");
 }
 
+/// A failure the device reports only by an exit status other than 0 is never a reply:
+/// with output that is not a console error it is a protocol error that names the status
+/// and carries nothing of the output; a console error reads as it does with status 0.
+#[test]
+fn an_exit_status_other_than_0_is_never_a_reply() {
+    let policy = allowing(DATA_POINTS);
+    for (menu, text, status) in [
+        (Menu::Interface, "", 1),
+        (Menu::Interface, V7_INTERFACES, 255),
+        (Menu::SystemIdentity, IDENTITY, 2),
+    ] {
+        let output = written(text.into(), Vec::new(), Some(status), OutputEnd::Complete);
+        match read(&policy, menu, output) {
+            Err(GateError::Protocol(e)) => {
+                let shown = format!("{e} {e:?}");
+                assert!(shown.contains(&format!("exit status {status}")), "{shown}");
+                for word in ["ether1", "core switch"] {
+                    assert!(!shown.contains(word), "{word} in {shown}");
+                }
+                assert!(e.records.is_empty() && e.shape.is_none());
+            }
+            other => panic!("{menu}, status {status}: expected a protocol error, got {other:?}"),
+        }
+    }
+    let absent = written(NO_IPV6.into(), Vec::new(), Some(1), OutputEnd::Complete);
+    assert!(
+        read(&policy, Menu::Ipv6Address, absent)
+            .unwrap()
+            .is_absent()
+    );
+    let refused = written(
+        b"not enough permissions (9)\r\n".to_vec(),
+        Vec::new(),
+        Some(1),
+        OutputEnd::Complete,
+    );
+    assert!(matches!(
+        read(&policy, Menu::Interface, refused),
+        Err(GateError::Device(_))
+    ));
+}
+
 #[test]
 fn only_the_catalogued_word_gives_the_absent_outcome() {
     let policy = allowing(DATA_POINTS);

@@ -33,6 +33,9 @@ Every notable change to this crate is recorded here. The format follows
 - `Output::new` takes the `Command` the output answers, and `Authorized::read` refuses an output
   of another command as `PolicyError::OutputOfAnotherCommand`: one menu's secrets could be shown
   by reading its output under another menu's authorization. The version read checks the same.
+- An exit status other than 0, with output that is not a console error the crate recognises, is
+  a protocol error that names the status: empty output with status 1 was read as a menu without
+  records.
 - A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
   and flags are checked against the legend in constant time: a hostile legend no longer makes
   one reply cost minutes of CPU.

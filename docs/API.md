@@ -404,7 +404,8 @@ impl Facts {
 - **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps only the `version` field
   and discards the rest. An output bound to another command is refused as a read refuses it,
   `Policy(OutputOfAnotherCommand)` with `Menu::SystemResource`, whose command `VERSION_COMMAND`
-  is. A failure of that read — a device error, unrecognised output on standard error, output the parser cannot read,
+  is. A failure of that read — a device error, unrecognised output on standard error, an exit
+  status other than 0, output the parser cannot read,
   no `version` field, a version that is empty or not printable — is the open's error, and the
   session does not exist. Such an error carries no records.
 - **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
@@ -424,7 +425,9 @@ impl Facts {
      `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words; otherwise
      `Device` with the line;
   5. anything else on standard error → `Protocol`;
-  6. the menu's form, parsed → `Reply::Records`, redacted; or `Protocol` with the records that
+  6. an exit status other than 0 → `Protocol`, naming the status: never records, never
+     `Reply::Absent`;
+  7. the menu's form, parsed → `Reply::Records`, redacted; or `Protocol` with the records that
      were complete before the failure.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
@@ -757,7 +760,7 @@ impl GateError {
 | `Policy` | A policy could not be built, the policy refused a request, or a read was handed the output of another command (`OutputOfAnotherCommand`) | Nothing; for the output of another command, that command |
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
-| `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |
+| `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
 ### What to do: `recovery()`

@@ -111,7 +111,8 @@ How errors are read (`parse::device_message`): the whole output, one line, is
 `bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions` or
 `not enough permissions (<n>)`, each with an optional ` (line <n> column <n>)`. `bad command name <word>` with exactly the menu's
 `may_be_absent` word is the absent outcome; every other recognised line is a device error, and
-anything else a protocol error.
+anything else a protocol error. An exit status other than 0 with output that is not a recognised
+line is a protocol error, never records and never the absent outcome.
 
 The forms rest on what the console is documented or reported to print. Where output captured
 from a real device differs, the capture is right: add it, with identifying data and secrets
@@ -142,7 +143,7 @@ forms is the parser's side of the same assumptions.
 | 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
 | 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
 | 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig` |
-| 5 | A command has ended once the device has sent its exit status and end-of-file. The status's value is not read: MikroTik's manual and forum give it as always 0 | `russh_transport`: the command loop | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended |
+| 5 | A command has ended once the device has sent its exit status and end-of-file. MikroTik's manual and forum give the status as always 0, with errors written as output | `russh_transport`: the command loop; `Authorized::read` | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended; a status other than 0 with output that is not a console error is `Protocol`: `Report` |
 | 6 | Records come on standard output; standard error carries only a console error. Published sources give console errors as ordinary output, which the crate reads from either stream | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
 | 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
 | 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
@@ -186,7 +187,8 @@ What each test file covers:
   wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
   text, the records a failure or a timeout hands back (a record is complete once the next has
   begun), the masked shape of what could not be read, on standard output and standard error,
-  with probes that hold that no word of the device's own survives in it; through
+  with probes that hold that no word of the device's own survives in it, and an exit status
+  other than 0 as a protocol error; through
   `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
   per single allowed menu, branches and `describe`.
