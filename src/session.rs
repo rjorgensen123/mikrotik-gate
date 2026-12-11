@@ -196,6 +196,21 @@ impl<T: Transport> Session<T> {
     }
 }
 
+#[cfg(feature = "russh-transport")]
+impl Session<crate::russh_transport::RusshTransport> {
+    /// Connect to the device over SSH, log in, read the version and bind the policy
+    /// (feature `russh-transport`). See
+    /// [`RusshTransport::connect`](crate::russh_transport::RusshTransport::connect) for
+    /// what is checked before anything is sent.
+    pub async fn connect(
+        options: crate::transport::ConnectOptions,
+        policy: Policy,
+    ) -> Result<Self, GateError> {
+        let transport = crate::russh_transport::RusshTransport::connect(options).await?;
+        Session::establish(transport, policy).await
+    }
+}
+
 fn refused(e: PolicyError) -> GateError {
     tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
     GateError::Policy(e)

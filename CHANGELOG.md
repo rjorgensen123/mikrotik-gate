@@ -39,6 +39,17 @@ Every notable change to this crate is recorded here. The format follows
   records every command it is given. `ConnectOptions`, `HostKey`, `HostKeyType`,
   `ExtraAlgorithm` and `Timeouts` describe a connection; the password is a
   `krypto::SecretString` and nothing else.
+- The SSH transport, behind the feature `russh-transport` (`russh_transport::RusshTransport`,
+  `Session::connect`): one connection, one channel per command. The host key is checked
+  against the pin, type and fingerprint, before the password is sent, and the negotiation
+  offers only host-key algorithms of the pinned type. The user name may not hold `+`; the
+  crate appends its own terminal controls (`+ct`). The password leaves its secret type at
+  the login, into a copy that is wiped. The algorithms are russh's defaults, and others only
+  as the consumer's choice per device (`ExtraAlgorithm`), logged and kept in the session's
+  facts; `russh_transport::algorithms` gives the lists. Time limits for connecting, for each
+  request and for the session are kept by the transport.
+- Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
+  device's host-key type and fingerprint and disconnects without logging in.
 
 ## [0.0.0] — 2026-12-11
 

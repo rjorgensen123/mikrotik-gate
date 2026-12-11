@@ -28,8 +28,9 @@
 //! # Features
 //!
 //! - `russh-transport` (off by default): the `russh_transport` module, the real SSH
-//!   transport, over russh and tokio. Without it the crate builds without either, with
-//!   the policy, the parser and the in-memory transport in [`mock`].
+//!   transport, over russh and tokio, and `Session::connect`. Without it the crate
+//!   builds without either, with the policy, the parser and the in-memory transport in
+//!   [`mock`].
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -41,6 +42,8 @@ mod parse;
 pub mod policy;
 pub mod redact;
 pub mod reply;
+#[cfg(feature = "russh-transport")]
+pub mod russh_transport;
 pub mod session;
 pub mod transport;
 mod wire;

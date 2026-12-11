@@ -1,0 +1,749 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The real SSH transport, over russh (feature `russh-transport`).
+//!
+//! It opens one SSH connection to the device, checks the device's host key against the
+//! pinned one before anything else, and logs in with the password — never a key. Each
+//! command then runs on a channel of its own, opened for it and closed after it: the
+//! output of one command can never run into the next one's.
+//!
+//! **The pin carries the key type.** Negotiation offers only the host-key algorithms of
+//! the pinned type, so a device that also holds a key of another type cannot present
+//! that one and cause a false mismatch. A different key is refused, and the error
+//! carries the key the device presented; the password is not sent.
+//!
+//! **The algorithms are russh's defaults**, restricted to the pinned host-key type. An
+//! algorithm outside them is offered only when the consumer allows it for this device
+//! ([`ExtraAlgorithm`]), after every default of its kind; the use is logged at `warn`
+//! and is in the session's facts. [`algorithms`] gives the lists.
+//!
+//! **Enrollment takes no credential.** [`observe_host_key`] runs the key exchange,
+//! reads the device's host key and disconnects, without authenticating. It pins
+//! nothing: the step from observed to approved is the consumer's, and should involve a
+//! person.
+//!
+//! **The fingerprint format is `ssh-key`'s**: `SHA256:` and the base64 of the digest
+//! without padding, as the OpenSSH client shows it.
+
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use russh::keys::ssh_key::public::KeyData;
+use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKeyOrCertificate};
+use tokio::time::timeout;
+
+use crate::error::{GateError, TransportError};
+use crate::transport::{
+    Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
+    OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
+};
+use crate::wire::printable;
+
+/// The SSH library's text for an error, made printable.
+fn russh_text(e: impl std::fmt::Display) -> String {
+    printable(&e.to_string())
+}
+
+fn io_err(e: impl std::fmt::Display) -> GateError {
+    GateError::Transport(TransportError::Io(russh_text(e)))
+}
+
+/// The algorithm lists a connection offers, each in order of preference, by SSH name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Algorithms {
+    /// Key exchanges, without the extension markers.
+    pub kex: Vec<String>,
+    /// Host-key signature algorithms.
+    pub host_key: Vec<String>,
+    /// Ciphers.
+    pub cipher: Vec<String>,
+    /// MACs.
+    pub mac: Vec<String>,
+}
+
+/// The lists a connection offers: russh's defaults with the host-key algorithms
+/// restricted to `key_type` — all of them for `None`, as the enrollment probe offers —
+/// and the `extra` algorithms after the defaults of their kind.
+pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Algorithms {
+    let preferred = preferred(key_type, extra);
+    let names = |list: &[russh::kex::Name]| {
+        list.iter()
+            .map(|n| n.as_ref().to_string())
+            .filter(|n| !is_kex_marker(n))
+            .collect()
+    };
+    Algorithms {
+        kex: names(&preferred.kex),
+        host_key: preferred.key.iter().map(|a| a.to_string()).collect(),
+        cipher: preferred
+            .cipher
+            .iter()
+            .map(|n| n.as_ref().to_string())
+            .collect(),
+        mac: preferred
+            .mac
+            .iter()
+            .map(|n| n.as_ref().to_string())
+            .collect(),
+    }
+}
+
+/// Whether a key-exchange name is an extension marker rather than an algorithm.
+fn is_kex_marker(name: &str) -> bool {
+    name.starts_with("ext-info-") || name.starts_with("kex-strict-")
+}
+
+/// Whether the host-key algorithm `algorithm` signs with a key of type `key_type`.
+fn algorithm_fits(algorithm: &Algorithm, key_type: HostKeyType) -> bool {
+    matches!(
+        (algorithm, key_type),
+        (Algorithm::Ed25519, HostKeyType::Ed25519)
+            | (
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP256
+                },
+                HostKeyType::EcdsaP256
+            )
+            | (
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP384
+                },
+                HostKeyType::EcdsaP384
+            )
+            | (
+                Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP521
+                },
+                HostKeyType::EcdsaP521
+            )
+            | (Algorithm::Rsa { .. }, HostKeyType::Rsa)
+    )
+}
+
+/// The type of a host key, if it is one the crate knows.
+fn key_type_of(key: &KeyData) -> Option<HostKeyType> {
+    match key {
+        KeyData::Ed25519(_) => Some(HostKeyType::Ed25519),
+        KeyData::Rsa(_) => Some(HostKeyType::Rsa),
+        KeyData::Ecdsa(ecdsa) => match ecdsa.curve() {
+            EcdsaCurve::NistP256 => Some(HostKeyType::EcdsaP256),
+            EcdsaCurve::NistP384 => Some(HostKeyType::EcdsaP384),
+            EcdsaCurve::NistP521 => Some(HostKeyType::EcdsaP521),
+        },
+        _ => None,
+    }
+}
+
+/// russh's preferred lists for a connection: see [`algorithms`].
+fn preferred(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> russh::Preferred {
+    use russh::{cipher, kex, mac};
+
+    let default = russh::Preferred::DEFAULT;
+    let mut kex: Vec<kex::Name> = default
+        .kex
+        .iter()
+        .copied()
+        .filter(|n| !is_kex_marker(n.as_ref()))
+        .collect();
+    let markers = default
+        .kex
+        .iter()
+        .copied()
+        .filter(|n| is_kex_marker(n.as_ref()));
+    let mut cipher: Vec<cipher::Name> = default.cipher.to_vec();
+    let mut mac: Vec<mac::Name> = default.mac.to_vec();
+    for algorithm in extra {
+        match algorithm {
+            ExtraAlgorithm::KexEcdhNistp256 => kex.push(kex::ECDH_SHA2_NISTP256),
+            ExtraAlgorithm::KexEcdhNistp384 => kex.push(kex::ECDH_SHA2_NISTP384),
+            ExtraAlgorithm::KexEcdhNistp521 => kex.push(kex::ECDH_SHA2_NISTP521),
+            ExtraAlgorithm::KexDhGroup14Sha1 => kex.push(kex::DH_G14_SHA1),
+            ExtraAlgorithm::KexDhGroupExchangeSha1 => kex.push(kex::DH_GEX_SHA1),
+            ExtraAlgorithm::KexDhGroup1Sha1 => kex.push(kex::DH_G1_SHA1),
+            ExtraAlgorithm::CipherAes128Gcm => cipher.push(cipher::AES_128_GCM),
+            ExtraAlgorithm::CipherAes128Cbc => cipher.push(cipher::AES_128_CBC),
+            ExtraAlgorithm::CipherAes192Cbc => cipher.push(cipher::AES_192_CBC),
+            ExtraAlgorithm::CipherAes256Cbc => cipher.push(cipher::AES_256_CBC),
+            ExtraAlgorithm::MacHmacSha1 => mac.push(mac::HMAC_SHA1),
+            ExtraAlgorithm::MacHmacSha1Etm => mac.push(mac::HMAC_SHA1_ETM),
+        }
+    }
+    kex.dedup();
+    cipher.dedup();
+    mac.dedup();
+    // The markers go last: they ask for the extension negotiation and strict key
+    // exchange — the countermeasure to the Terrapin attack — and are not algorithms.
+    kex.extend(markers);
+    let key: Vec<Algorithm> = default
+        .key
+        .iter()
+        .filter(|a| key_type.is_none_or(|t| algorithm_fits(a, t)))
+        .cloned()
+        .collect();
+    russh::Preferred {
+        kex: kex.into(),
+        key: key.into(),
+        // No host certificate is advertised: the pin is a key, and a certificate proves
+        // nothing the pin can check.
+        host_key_certificates: std::borrow::Cow::Borrowed(&[]),
+        cipher: cipher.into(),
+        mac: mac.into(),
+        ..default
+    }
+}
+
+/// The russh client handler: it checks the host key against the pin, and keeps the key
+/// the device presented.
+struct ClientHandler {
+    /// The pinned key; `None` only for the enrollment probe, which never logs in.
+    pinned: Option<HostKey>,
+    /// The key the device presented, once seen.
+    observed: Arc<Mutex<Option<HostKey>>>,
+}
+
+impl russh::client::Handler for ClientHandler {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        server_key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        let key = match server_key {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key,
+            PublicKeyOrCertificate::Certificate(_) => {
+                tracing::warn!(
+                    event = "ssh_host_key_mismatch",
+                    "the device presented a host certificate, which is not accepted"
+                );
+                return Ok(false);
+            }
+        };
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        let observed = key_type_of(key.key_data()).and_then(|t| HostKey::new(t, &fingerprint).ok());
+        *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = observed.clone();
+        let Some(pinned) = &self.pinned else {
+            // The enrollment probe: it accepts the key to read it, and never logs in.
+            return Ok(observed.is_some());
+        };
+        let matches = observed.as_ref().is_some_and(|seen| {
+            seen.key_type() == pinned.key_type()
+                && krypto::ct_eq(
+                    seen.fingerprint().as_bytes(),
+                    pinned.fingerprint().as_bytes(),
+                )
+        });
+        if matches {
+            tracing::debug!(
+                event = "ssh_host_key_verified",
+                host_key = %pinned,
+                "host key matches the pin"
+            );
+        } else {
+            // A security event: the wrong device, or a machine in the middle.
+            tracing::warn!(
+                event = "ssh_host_key_mismatch",
+                pinned = %pinned,
+                observed = %observed.as_ref().map_or_else(|| "a key of an unknown type".to_string(), ToString::to_string),
+                "host key does NOT match the pin — connection refused before the login"
+            );
+        }
+        Ok(matches)
+    }
+}
+
+/// Classify a russh error from the handshake: a key that was refused becomes
+/// `HostKey`, a failed negotiation `Negotiation`, anything else `Io`. By russh's types,
+/// not by the text of its messages.
+fn classify_connect_err(
+    e: russh::Error,
+    pinned: Option<&HostKey>,
+    observed: Option<HostKey>,
+) -> GateError {
+    let detail = russh_text(&e);
+    match (e, pinned) {
+        (
+            russh::Error::UnknownKey
+            | russh::Error::WrongServerSig
+            | russh::Error::KeyChanged { .. },
+            Some(pinned),
+        ) => GateError::Transport(TransportError::HostKey {
+            pinned: pinned.clone(),
+            observed,
+            detail,
+        }),
+        (russh::Error::NoCommonAlgo { theirs, .. }, _) => {
+            GateError::Transport(TransportError::Negotiation {
+                offered: theirs.iter().map(|a| printable(a)).collect(),
+                detail,
+            })
+        }
+        (russh::Error::Kex | russh::Error::KexInit | russh::Error::UnknownAlgo, _) => {
+            GateError::Transport(TransportError::Negotiation {
+                offered: Vec::new(),
+                detail,
+            })
+        }
+        (other, _) => io_err(other),
+    }
+}
+
+/// The clock of the connection phase: when it must be done, when the session ends, and
+/// the limits they were counted from.
+#[derive(Clone, Copy)]
+struct Clock {
+    phase_by: Instant,
+    deadline: Instant,
+    phase: Duration,
+    total: Duration,
+    op: &'static str,
+}
+
+impl Clock {
+    fn start(timeouts: &Timeouts, op: &'static str) -> (Clock, Instant) {
+        let started = Instant::now();
+        let deadline = started + timeouts.total;
+        let phase_by = started.checked_add(timeouts.connect).unwrap_or(deadline);
+        (
+            Clock {
+                phase_by,
+                deadline,
+                phase: timeouts.connect,
+                total: timeouts.total,
+                op,
+            },
+            deadline,
+        )
+    }
+
+    /// Run `step` under what is left of the phase, never past the deadline.
+    async fn run<T>(&self, step: impl Future<Output = T>) -> Result<T, GateError> {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return Err(GateError::timeout("session-ttl", self.total));
+        }
+        let left = self.phase_by.saturating_duration_since(now);
+        if left.is_zero() {
+            return Err(GateError::timeout(self.op, self.phase));
+        }
+        timeout(left.min(self.deadline - now), step)
+            .await
+            .map_err(|_| {
+                if Instant::now() >= self.deadline {
+                    GateError::timeout("session-ttl", self.total)
+                } else {
+                    GateError::timeout(self.op, self.phase)
+                }
+            })
+    }
+}
+
+/// A second handle on the TCP connection beneath an SSH session that is being set up,
+/// which ends the connection when dropped. russh runs the session in a task of its own
+/// that owns the socket, and giving up on a wait does not end that task; this does.
+/// [`keep`](Self::keep) hands the connection over to an established session.
+struct Tether(Option<std::net::TcpStream>);
+
+impl Tether {
+    fn hold(tcp: tokio::net::TcpStream) -> std::io::Result<(tokio::net::TcpStream, Tether)> {
+        let tcp = tcp.into_std()?;
+        let clone = tcp.try_clone()?;
+        Ok((tokio::net::TcpStream::from_std(tcp)?, Tether(Some(clone))))
+    }
+
+    fn keep(mut self) {
+        self.0.take();
+    }
+}
+
+impl Drop for Tether {
+    fn drop(&mut self) {
+        if let Some(tcp) = self.0.take() {
+            let _ = tcp.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+/// The TCP connection and the SSH handshake, with the host-key check, under the phase.
+async fn open(
+    host: &str,
+    port: u16,
+    config: Arc<russh::client::Config>,
+    handler: ClientHandler,
+    clock: &Clock,
+) -> Result<Result<(russh::client::Handle<ClientHandler>, Tether), russh::Error>, GateError> {
+    let tcp = clock
+        .run(tokio::net::TcpStream::connect((host, port)))
+        .await?;
+    let (tcp, tether) = match tcp.and_then(Tether::hold) {
+        Ok(held) => held,
+        Err(e) => return Ok(Err(e.into())),
+    };
+    let handle = clock
+        .run(russh::client::connect_stream(config, tcp, handler))
+        .await?;
+    Ok(handle.map(|handle| (handle, tether)))
+}
+
+fn refuse(event: &'static str, reason: String) -> GateError {
+    tracing::warn!(event, reason = %reason, "refused before anything was sent");
+    GateError::Transport(TransportError::InvalidOptions(reason))
+}
+
+/// Log the use of algorithms outside the default set, at `warn`.
+fn log_extra(host: &str, extra: &[ExtraAlgorithm]) {
+    if !extra.is_empty() {
+        let names: Vec<&str> = extra.iter().map(|a| a.name()).collect();
+        tracing::warn!(
+            event = "ssh_extra_algorithms",
+            host = %host,
+            algorithms = %names.join(","),
+            "algorithms outside the SSH library's default set are allowed for this device"
+        );
+    }
+}
+
+/// The SSH transport: one device, one connection, one channel per command.
+pub struct RusshTransport {
+    handle: russh::client::Handle<ClientHandler>,
+    host_key: HostKey,
+    extra: Vec<ExtraAlgorithm>,
+    timeouts: Timeouts,
+    deadline: Instant,
+}
+
+impl RusshTransport {
+    /// Connect to the device and log in. In order, before anything is sent: the host,
+    /// port, user name and time limits are checked. Then the TCP connection, the key
+    /// exchange — offering only host-key algorithms of the pinned type — and the
+    /// host-key check: a key that is not the pinned one ends the connection before the
+    /// login, and the password is never sent. Then the login, as the user with the
+    /// crate's [`TERMINAL_SUFFIX`].
+    ///
+    /// The password is taken out of its secret type at the login, into a copy that is
+    /// wiped after it; the secret type itself is dropped, and wiped, once the login is
+    /// over. russh makes its own copy while it logs in, which is outside the crate's
+    /// reach.
+    pub async fn connect(options: ConnectOptions) -> Result<RusshTransport, GateError> {
+        let ConnectOptions {
+            host,
+            port,
+            username,
+            password,
+            host_key,
+            extra_algorithms,
+            timeouts,
+        } = options;
+        check_host(&host, port)
+            .and_then(|()| check_username(&username))
+            .map_err(|reason| refuse("ssh_connect_refused", reason))?;
+        timeouts
+            .validate()
+            .map_err(|reason| refuse("ssh_connect_refused", reason))?;
+        tracing::info!(
+            event = "ssh_connect",
+            host = %host,
+            port,
+            username = %username,
+            host_key = %host_key,
+            "connecting to a device over SSH"
+        );
+        log_extra(&host, &extra_algorithms);
+
+        let (clock, deadline) = Clock::start(&timeouts, "connect");
+        let config = Arc::new(russh::client::Config {
+            // Not what bounds a wait: `Clock` does while connecting, and `run` after.
+            inactivity_timeout: Some(timeouts.total),
+            preferred: preferred(Some(host_key.key_type()), &extra_algorithms),
+            ..Default::default()
+        });
+        let observed = Arc::new(Mutex::new(None));
+        let handler = ClientHandler {
+            pinned: Some(host_key.clone()),
+            observed: Arc::clone(&observed),
+        };
+        let (mut handle, tether) = open(&host, port, config, handler, &clock)
+            .await?
+            .map_err(|e| {
+                let seen = observed.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let err = classify_connect_err(e, Some(&host_key), seen);
+                tracing::warn!(event = "ssh_connect_failed", host = %host, error = %err, "SSH connection failed");
+                err
+            })?;
+
+        // The login. The cleartext leaves the secret type here, into a copy that is
+        // wiped when it is dropped.
+        let login = format!("{username}+{TERMINAL_SUFFIX}");
+        let result = {
+            let cleartext = zeroize::Zeroizing::new(password.expose_str(str::to_string));
+            clock
+                .run(handle.authenticate_password(login, cleartext.as_str()))
+                .await
+        };
+        drop(password);
+        let result = result?.map_err(io_err)?;
+        if let russh::client::AuthResult::Failure {
+            remaining_methods, ..
+        } = result
+        {
+            let methods: Vec<String> = remaining_methods
+                .iter()
+                .map(|m| printable(&String::from(m)))
+                .collect();
+            tracing::warn!(
+                event = "ssh_auth_failed",
+                host = %host,
+                username = %username,
+                remaining_methods = %methods.join(","),
+                "the device rejected the login"
+            );
+            return Err(GateError::Transport(TransportError::AuthRejected {
+                username,
+                remaining_methods: methods,
+            }));
+        }
+        tracing::info!(
+            event = "ssh_session_established",
+            host = %host,
+            username = %username,
+            "SSH session up"
+        );
+        tether.keep();
+        Ok(RusshTransport {
+            handle,
+            host_key,
+            extra: extra_algorithms,
+            timeouts,
+            deadline,
+        })
+    }
+}
+
+/// What a command has written so far.
+#[derive(Default)]
+struct Collected {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    exit_status: Option<u32>,
+    dropped: usize,
+}
+
+impl Collected {
+    /// Keep `data`, up to the bound on output; count the rest as dropped.
+    fn take(&mut self, data: &[u8], stderr: bool) {
+        let room = MAX_OUTPUT_BYTES.saturating_sub(self.stdout.len() + self.stderr.len());
+        let kept = data.len().min(room);
+        let target = if stderr {
+            &mut self.stderr
+        } else {
+            &mut self.stdout
+        };
+        target.extend_from_slice(&data[..kept]);
+        self.dropped += data.len() - kept;
+    }
+}
+
+/// Run `command` on a channel of its own, and collect what it writes until the device
+/// closes the channel — or the output passes the bound.
+async fn exchange(
+    handle: &russh::client::Handle<ClientHandler>,
+    command: &Command,
+    out: &mut Collected,
+) -> Result<(), GateError> {
+    let mut channel = handle.channel_open_session().await.map_err(|e| {
+        GateError::Transport(TransportError::Refused(format!(
+            "no channel for the command: {}",
+            russh_text(e)
+        )))
+    })?;
+    channel.exec(true, command.as_str()).await.map_err(io_err)?;
+    while let Some(message) = channel.wait().await {
+        match message {
+            russh::ChannelMsg::Data { data } => out.take(&data, false),
+            russh::ChannelMsg::ExtendedData { data, .. } => out.take(&data, true),
+            russh::ChannelMsg::ExitStatus { exit_status } => out.exit_status = Some(exit_status),
+            russh::ChannelMsg::Failure => {
+                return Err(GateError::Transport(TransportError::Refused(
+                    "the device refused to run a command over SSH".to_string(),
+                )));
+            }
+            russh::ChannelMsg::Close => break,
+            _ => {}
+        }
+        if out.dropped > 0 {
+            let _ = channel.close().await;
+            break;
+        }
+    }
+    Ok(())
+}
+
+#[async_trait]
+impl Transport for RusshTransport {
+    async fn run(&mut self, command: &Command) -> Result<Output, GateError> {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return Err(GateError::timeout("session-ttl", self.timeouts.total));
+        }
+        let left = self.deadline - now;
+        let (budget, op, limit) = if self.timeouts.per_request <= left {
+            (
+                self.timeouts.per_request,
+                "request",
+                self.timeouts.per_request,
+            )
+        } else {
+            (left, "session-ttl", self.timeouts.total)
+        };
+        let mut out = Collected::default();
+        let end = match timeout(budget, exchange(&self.handle, command, &mut out)).await {
+            Err(_) => OutputEnd::TimedOut { op, limit },
+            Ok(Err(e)) => return Err(e),
+            Ok(Ok(())) if out.dropped > 0 => OutputEnd::Overflow {
+                dropped: out.dropped,
+            },
+            Ok(Ok(())) => OutputEnd::Complete,
+        };
+        Ok(Output::new(out.stdout, out.stderr, out.exit_status, end))
+    }
+
+    async fn close(self) -> Result<(), GateError> {
+        // The device may have gone already; the connection ends either way when the
+        // handle is dropped.
+        let _ = timeout(
+            Duration::from_secs(5),
+            self.handle
+                .disconnect(russh::Disconnect::ByApplication, "", "en"),
+        )
+        .await;
+        Ok(())
+    }
+
+    fn host_key(&self) -> Option<HostKey> {
+        Some(self.host_key.clone())
+    }
+
+    fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> {
+        self.extra.clone()
+    }
+}
+
+/// Connect to a device, read its host key, and disconnect — without authenticating.
+/// It takes no credential and no policy, so no password can leak from it and nothing is
+/// read. It pins nothing: it returns the key the device presented, and the step from
+/// observed to approved is the consumer's.
+///
+/// `key_type` asks for one host-key type, for a device that holds several; `None`
+/// offers every type, and the device picks — Ed25519 first, as russh prefers it.
+/// `extra` are algorithms outside the default set, for a device that needs them. The
+/// probe runs under `timeouts.connect`, never past `timeouts.total`; running out is a
+/// `host-key-probe` timeout.
+pub async fn observe_host_key(
+    host: &str,
+    port: u16,
+    key_type: Option<HostKeyType>,
+    extra: &[ExtraAlgorithm],
+    timeouts: &Timeouts,
+) -> Result<HostKey, GateError> {
+    check_host(host, port).map_err(|reason| refuse("ssh_host_key_probe_refused", reason))?;
+    timeouts
+        .validate()
+        .map_err(|reason| refuse("ssh_host_key_probe_refused", reason))?;
+    tracing::info!(
+        event = "ssh_host_key_probe",
+        host = %host,
+        port,
+        "observing the host key without authenticating (enrollment)"
+    );
+    log_extra(host, extra);
+    let (clock, _) = Clock::start(timeouts, "host-key-probe");
+    let config = Arc::new(russh::client::Config {
+        inactivity_timeout: Some(timeouts.connect.min(timeouts.total)),
+        preferred: preferred(key_type, extra),
+        ..Default::default()
+    });
+    let observed = Arc::new(Mutex::new(None));
+    let handler = ClientHandler {
+        pinned: None,
+        observed: Arc::clone(&observed),
+    };
+    let (handle, tether) = open(host, port, config, handler, &clock)
+        .await?
+        .map_err(|e| {
+            let err = classify_connect_err(e, None, None);
+            tracing::warn!(event = "ssh_host_key_probe_failed", host = %host, error = %err, "could not observe the host key");
+            err
+        })?;
+    let key = observed.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    // Disconnect at once: an unauthenticated connection has no reason to stay up.
+    drop(handle);
+    drop(tether);
+    let key = key.ok_or_else(|| {
+        GateError::Transport(TransportError::Io(
+            "the SSH connection yielded no host key to observe".to_string(),
+        ))
+    })?;
+    tracing::info!(
+        event = "ssh_host_key_observed",
+        host = %host,
+        port,
+        host_key = %key,
+        "host key observed — a person must approve it before it is pinned"
+    );
+    Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Collected, algorithms};
+    use crate::transport::{ExtraAlgorithm, HostKeyType, MAX_OUTPUT_BYTES};
+
+    #[test]
+    fn the_pinned_type_restricts_the_host_key_algorithms() {
+        let ed = algorithms(Some(HostKeyType::Ed25519), &[]);
+        assert_eq!(ed.host_key, vec!["ssh-ed25519".to_string()]);
+        let rsa = algorithms(Some(HostKeyType::Rsa), &[]);
+        assert_eq!(rsa.host_key, ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"]);
+        assert!(algorithms(None, &[]).host_key.len() >= 6);
+    }
+
+    #[test]
+    fn extra_algorithms_come_after_the_defaults() {
+        let plain = algorithms(Some(HostKeyType::Ed25519), &[]);
+        let extra = algorithms(
+            Some(HostKeyType::Ed25519),
+            &[
+                ExtraAlgorithm::KexDhGroup14Sha1,
+                ExtraAlgorithm::MacHmacSha1,
+            ],
+        );
+        assert!(
+            !plain
+                .kex
+                .contains(&"diffie-hellman-group14-sha1".to_string())
+        );
+        assert_eq!(
+            extra.kex.last().map(String::as_str),
+            Some("diffie-hellman-group14-sha1")
+        );
+        assert_eq!(extra.mac.last().map(String::as_str), Some("hmac-sha1"));
+        assert_eq!(extra.kex[..plain.kex.len()], plain.kex[..]);
+        for list in [&extra.kex, &extra.cipher, &extra.mac] {
+            assert!(
+                !list
+                    .iter()
+                    .any(|n| n == "none" || n == "clear" || n == "3des-cbc")
+            );
+        }
+    }
+
+    #[test]
+    fn output_past_the_bound_is_counted_and_dropped() {
+        let mut out = Collected::default();
+        out.take(&vec![b'a'; MAX_OUTPUT_BYTES - 1], false);
+        out.take(b"bcd", true);
+        assert_eq!(out.stdout.len() + out.stderr.len(), MAX_OUTPUT_BYTES);
+        assert_eq!(out.dropped, 2);
+    }
+}
