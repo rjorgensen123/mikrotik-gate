@@ -45,14 +45,15 @@ A session sends the password, so it must know who it is sending it to: it requir
 key. To learn a device's key, connect without credentials and read it:
 
 ```rust,no_run
-use mikrotik_gate::{SshPolicy, Timeouts};
 use mikrotik_gate::russh_transport::observe_host_key;
+use mikrotik_gate::{GateError, SshPolicy, Timeouts};
 
-# async fn enroll() -> Result<(), mikrotik_gate::GateError> {
-let key = observe_host_key("192.0.2.1", 22, None, &SshPolicy::Modern, &Timeouts::default()).await?;
-println!("{key}"); // ssh-ed25519 SHA256:…
-# Ok(())
-# }
+async fn enroll() -> Result<(), GateError> {
+    let key =
+        observe_host_key("192.0.2.1", 22, None, &SshPolicy::Modern, &Timeouts::default()).await?;
+    println!("{key}"); // ssh-ed25519 SHA256:…
+    Ok(())
+}
 ```
 
 ```text
@@ -102,18 +103,19 @@ wrote them.
 ## 5. Connecting
 
 ```rust,no_run
-use mikrotik_gate::{ConnectOptions, Policy, Session};
+use mikrotik_gate::{ConnectOptions, HostKey, Policy, SecretString, Session};
 
-# async fn connect(policy: Policy) -> Result<(), Box<dyn std::error::Error>> {
-let password = mikrotik_gate::SecretString::from_string(read_password_somehow())?;
-let key = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
-let options = ConnectOptions::new("192.0.2.1", "reader", password, key).with_port(22);
-options.validate()?; // the checks connect makes, without connecting
-let mut session = Session::connect(options, policy).await?;
-println!("version: {}", session.facts().version());
-# Ok(())
-# }
-# fn read_password_somehow() -> String { String::new() }
+// `from_store` is the password as the application's secret store gives it.
+async fn connect(policy: Policy, from_store: String) -> Result<(), Box<dyn std::error::Error>> {
+    let password = SecretString::from_string(from_store)?;
+    let key: HostKey = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
+    let options = ConnectOptions::new("192.0.2.1", "reader", password, key).with_port(22);
+    options.validate()?; // the checks connect makes, without connecting
+    let mut session = Session::connect(options, policy).await?;
+    println!("version: {}", session.facts().version());
+    session.close().await?;
+    Ok(())
+}
 ```
 
 - The password is a `mikrotik_gate::SecretString` and nothing else: krypto's type,
@@ -135,12 +137,14 @@ println!("version: {}", session.facts().version());
   presented; the password was not sent.
 - At open the session reads `/system/resource` once and keeps only `version`
   (`session.facts().version()`), channel included: `7.16.2 (stable)`.
-- `ConnectOptions::timeouts` bounds connecting, each request and the session's life; values out of
-  range are refused, not clamped. `with_port`, `with_ssh_policy` and `with_timeouts` set the
-  options in a chain; `validate()` checks host, port, user name and time limits without
+- `Timeouts` bounds
+  connecting (`connect`, 30 s), each request (`per_request`, 60 s) and the session's life (`total`,
+  5 minutes). `total` may not exceed `max_total`, the ceiling: 5 minutes by default, settable
+  from 1 to 10 minutes, so a `total` above 5 minutes needs `max_total` raised with it. Values out of range are refused, not clamped.
+  `with_port`, `with_ssh_policy` and `with_timeouts` set the options in a chain; `validate()` checks host, port, user name and time limits without
   connecting, as `connect` does again before anything is sent.
-- **The SSH policy, per device: modern for RouterOS v7, commonly legacy for v6.** RouterOS v7
-  negotiates with `SshPolicy::Modern`, the default. **RouterOS v6 devices commonly offer only older
+- **The SSH policy, per device: modern for RouterOS v7, commonly legacy for v6.** The crate
+  assumes RouterOS v7 negotiates with `SshPolicy::Modern`, the default. **RouterOS v6 devices commonly offer only older
   key exchanges, MACs and RSA signatures** (SHA-1, CBC, `ssh-rsa`): connect to them with `options.ssh_policy =
   SshPolicy::Legacy` once the operator accepts older algorithms for that device. Legacy adds
   `ExtraAlgorithm::LEGACY` after the modern algorithms, so a device that has a modern one still
@@ -162,26 +166,27 @@ println!("version: {}", session.facts().version());
 ## 6. Reading
 
 ```rust,no_run
-# use mikrotik_gate::{Menu, Session, Transport};
-# async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), mikrotik_gate::GateError> {
-let reply = session.read(Menu::Interface).await?;
-if let Some(interfaces) = reply.records() {
-    for record in interfaces.records() {
-        println!(
-            "{} type {} flags {}",
-            record.text("name").unwrap_or("-"),
-            record.text("type").unwrap_or("-"),
-            record.flags()
-        );
+use mikrotik_gate::{GateError, Menu, Session, Transport};
+
+async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
+    let reply = session.read(Menu::Interface).await?;
+    if let Some(interfaces) = reply.records() {
+        for record in interfaces.records() {
+            println!(
+                "{} type {} flags {}",
+                record.text("name").unwrap_or("-"),
+                record.text("type").unwrap_or("-"),
+                record.flags()
+            );
+        }
     }
+    Ok(())
 }
-# Ok(())
-# }
 ```
 
 - **Records as the device gave them.** Fields keep the device's names and order; values are its
   bytes with the output form's quoting undone — `mtu` is the string `"1500"`. `Value` is valid
-  UTF-8 through `as_str`, and always available as bytes through `as_bytes`.
+  UTF-8 through `as_str`, and available as bytes through `as_bytes` unless it is redacted.
 - **State is flags.** `record.flags()` holds the letters the device printed (`D`, `X`, `R`, `S`,
   …), and `flag_legend()` says what each means on that device.
 - **Absent is not empty.** `/system/routerboard` on a v7 CHR or x86, `/ipv6/address` on a v6
@@ -204,7 +209,7 @@ Match on `GateError` without parsing text:
 | Variant | What it means | What the device saw |
 |---|---|---|
 | `Policy` | refused by the floor or the policy, or a policy that could not be built | nothing |
-| `Transport` | options, network, SSH, host key, negotiation, login | never a command |
+| `Transport` | options, network, SSH, host key, negotiation, login | a connection; the command only when the failure came while it ran (`Refused`, `Closed`, `Io` on an established connection) |
 | `Device` | the console's own error line, made printable | the command |
 | `Protocol` | output the strict parser could not read | the command |
 | `Timeout` | a time limit ran out; `op` says which | possibly the command |
@@ -261,8 +266,7 @@ current-thread or multi-thread. A `Session<RusshTransport>` is `Send`, so it can
 spawned task; it is used through `&mut self`, one request at a time. Open one session per task,
 or hold a shared one in a `tokio::sync::Mutex`.
 
-**Lifecycle.** A session lives for one task, at most `Timeouts::total` (five minutes by default,
-within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
+**Lifecycle.** A session lives for one task, at most `Timeouts::total` (§5). It has no keepalive, no retry and no reconnect.
 `GateError::recovery()` decides from the error alone what to do — whether the session is still
 usable (`Retry`), a new one is needed (`Reconnect`), or the device was not reached
 (`ReconnectLater`) — without the caller tracking whether it was connecting or reading.
@@ -313,8 +317,8 @@ must present its plain host key.
 **The model.** Read `/system/routerboard`. When it is `Reply::Absent` (v7 CHR, x86) or its one
 record says `routerboard: no` (v6 CHR), read `/system/resource` and take `board-name` instead.
 
-**Bonding members** are in `slaves`, as the device prints them: names separated by commas,
-`ether2,ether3`, and empty for a bond without members. Splitting them is the application's:
+**Bonding members** are in `slaves`, as the device prints them; the crate assumes names
+separated by commas, `ether2,ether3`, and empty for a bond without members. Splitting them is the application's:
 `text("slaves").unwrap_or("").split(',').filter(|m| !m.is_empty())`.
 
 **VLANs and bridges.** `/interface/vlan` gives each VLAN's `vlan-id` and its parent in
@@ -323,12 +327,16 @@ flags such as `I` (inactive) and `H` (hardware-offloaded) as the device's legend
 
 **Testing the application without a device.** The crate ships no mock. An application that wants
 offline tests writes its own `Transport` — a few lines that answer `run` with captured output
-through `Output::new` — and opens a session over it with `Session::establish`:
+through `Output::new` — and opens a session over it with `Session::establish`. **The first `run`
+is the version read at open** (`VERSION_COMMAND`): answer it with a `/system resource print`
+capture that holds a `version:` line, such as `  version: 7.16.2 (stable)\r\n`; the reads follow
+in order.
 
 ```rust
 use async_trait::async_trait;
-use mikrotik_gate::{Command, GateError, Output, OutputEnd, Transport};
+use mikrotik_gate::{Command, GateError, Menu, Output, OutputEnd, Policy, Session, Transport};
 
+// The answers in the order the session asks: the version read first, then each read.
 struct Captured(Vec<&'static str>);
 
 #[async_trait]
@@ -340,6 +348,17 @@ impl Transport for Captured {
     async fn close(self) -> Result<(), GateError> {
         Ok(())
     }
+}
+
+async fn offline(policy: Policy) -> Result<(), GateError> {
+    let captured = Captured(vec![
+        "  version: 7.16.2 (stable)\r\n", // the version read at open
+        "  name: router-1\r\n",           // the read of /system/identity
+    ]);
+    let mut session = Session::establish(captured, policy).await?;
+    let reply = session.read(Menu::SystemIdentity).await?;
+    assert_eq!(reply.single().and_then(|r| r.text("name")), Some("router-1"));
+    session.close().await
 }
 ```
 

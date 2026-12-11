@@ -53,11 +53,12 @@ pub const SECRET_HINTS: &[&str] = &[
 /// The crate's list of secret fields: MikroTik's list of menus with sensitive
 /// parameters, as the v7 manual gives it, and the crate's own additions (FILTER §5).
 ///
-/// Two fields are deliberately left out, by the owner's decision (FILTER §5): the SNMP
-/// community `name`, and the NTP authentication key `key-val` in `/system/ntp/key`,
-/// although MikroTik's list marks it sensitive. An operator needs both to troubleshoot and
-/// to set up devices, and anyone who can log in to the device can almost always see them. Both are ordinary fields of their catalogued menus, so the name
-/// rule for unknown fields does not catch them either.
+/// Two fields are deliberately left out, by design (FILTER §5): the SNMP community
+/// `name`, and the NTP authentication key `key-val` in `/system/ntp/key`, although
+/// MikroTik's [list of menus with sensitive parameters](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/) marks it sensitive. An
+/// operator needs both to troubleshoot and to set up devices, and anyone who can log in to
+/// the device can almost always see them. Both are ordinary fields of their catalogued
+/// menus, so the name rule for unknown fields does not catch them either.
 /// A menu with any field here is secret-bearing. The list is public, and may be
 /// tightened in any release.
 pub const SENSITIVE_FIELDS: &[SensitiveField] = &[

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Redaction by the crate's own list: a listed field, the name rule, unknown fields in a
-//! secret-bearing menu, the owner's two exceptions, and the records an error carries.
+//! secret-bearing menu, the two exceptions by design, and the records an error carries.
 //! The output is CONSTRUCTED (see `tests/common/mod.rs`).
 
 mod common;
@@ -86,7 +86,7 @@ fn unknown_fields_are_redacted_by_menu_or_by_name() {
     assert_eq!(key.value().as_str(), Some("0"));
 }
 
-/// The owner's decision (FILTER §5): the SNMP community name and the NTP key are shown;
+/// By design (FILTER §5): the SNMP community name and the NTP key are shown;
 /// the SNMP v3 passwords stay redacted.
 #[test]
 fn the_snmp_community_name_and_the_ntp_key_are_shown() {

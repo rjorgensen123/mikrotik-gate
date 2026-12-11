@@ -19,7 +19,7 @@ unless the policy already allowed it.
 
 ## What does it talk to?
 
-MikroTik RouterOS, v6 and v7, over **SSH on port 22**. RouterOS does not offer NETCONF or a YANG
+MikroTik RouterOS, v6 and v7, over **SSH** (port 22 by default). RouterOS does not offer NETCONF or a YANG
 model; of the interfaces it does offer, SSH is the one that works against an unmodified device
 without sending the password in clear and without a certificate on the device:
 

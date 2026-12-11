@@ -60,10 +60,11 @@ pub enum Menu {
     Radius,
     /// `/snmp/community` — the SNMP communities. Secret-bearing: the SNMP v3
     /// `authentication-password` and `encryption-password`. The community `name` is
-    /// ordinary and shown, by the owner's decision (FILTER §5).
+    /// ordinary and shown, by design (FILTER §5).
     SnmpCommunity,
     /// `/system/ntp/key` — the NTP authentication keys. `key-val` is ordinary and shown,
-    /// by the owner's decision (FILTER §5), although MikroTik's list marks it sensitive.
+    /// by design (FILTER §5), although MikroTik's [list of menus with sensitive
+    /// parameters](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/) marks it sensitive.
     /// May be absent (path word `key`): v6 may not have the menu.
     SystemNtpKey,
     /// `/system/license` — the licence: `software-id` and `nlevel` on hardware and x86,
@@ -292,7 +293,7 @@ const RADIUS_FIELDS: &[&str] = &[
     "require-message-auth",
 ];
 
-/// The community `name` is listed here, as ordinary, by the owner's decision (FILTER §5).
+/// The community `name` is listed here, as ordinary, by design (FILTER §5).
 const SNMP_COMMUNITY_FIELDS: &[&str] = &[
     "name",
     "addresses",
@@ -304,8 +305,8 @@ const SNMP_COMMUNITY_FIELDS: &[&str] = &[
     "default",
 ];
 
-/// The fields of `/system/ntp/key`, all ordinary — `key-val` included, by the owner's
-/// decision (FILTER §5), so neither the sensitive list nor the name rule hides it.
+/// The fields of `/system/ntp/key`, all ordinary — `key-val` included, by design
+/// (FILTER §5), so neither the sensitive list nor the name rule hides it.
 const NTP_KEY_FIELDS: &[&str] = &["key-id", "key-type", "key-val"];
 
 const VLAN_FIELDS: &[&str] = &[

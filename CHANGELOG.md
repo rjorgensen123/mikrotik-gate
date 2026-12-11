@@ -10,18 +10,16 @@ Every notable change to this crate is recorded here. The format follows
 
 ### Changed
 
-- `krypto` is held to exactly `0.10.0-rc4` (`=`): it is a pre-release, and the crate
-  re-exports its `SecretString`, so a later pre-release could change the crate's own API. Every
-  other dependency names the release `Cargo.lock` holds as its lowest version.
-- The `tokio` features the crate asks for are the two its code uses, `net` and `time`.
-- The published crate holds only the files `include` names: the code, the tests and the files
-  they read, the examples, `docs/API.md`, `docs/Usage.md` and the licences. Repository files —
-  CI, the specification, the development notes — no longer ship.
-- docs.rs marks each item of the `russh-transport` feature with the feature, and the crate
-  documentation links krypto's items through the re-exports instead of fixed URLs.
-- `deny.toml` also bans `openssl-sys`, refuses wildcard version requirements, fails on an
-  unsoundness advisory anywhere in the tree, and skips the three duplicate versions upstream
-  crates hold.
+- `krypto` is held to exactly `0.10.0-rc4`, since the crate re-exports its `SecretString`; the
+  other dependencies name the release `Cargo.lock` holds.
+- `tokio` is asked only for the features the crate uses, `net` and `time`.
+- The package holds only the files `include` names; CI, spec and development files no longer ship.
+- docs.rs marks each item of the `russh-transport` feature with the feature.
+- `deny.toml` also bans `openssl-sys` and wildcard requirements and denies unsoundness advisories.
+- CI runs each workflow when its own files change, runs the feature doctests and `cargo doc`, and
+  audits dependencies weekly.
+- The documentation and the specification state device behaviour the crate relies on as
+  assumptions; `DEVELOPMENT.md` lists each with the error an application sees if it is wrong.
 
 ## [0.1.0-rc1] — 2026-12-11
 
@@ -131,52 +129,40 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   `mikrotik_gate::SecretString`.
 - The transport abstraction (`Transport`, `Command`, `Output`), with the SSH transport as its
   implementation. A transport builds an `Output`; only the crate can read it, through the parser
-  and redaction, so running a transport directly gives no raw device text. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
+  and redaction, so running a transport directly gives no raw device text. The crate ships no
+  mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
   `ExtraAlgorithm` and `Timeouts` describe a connection; the password is a
   `krypto::SecretString` and nothing else.
 - The SSH transport, behind the feature `russh-transport` (`russh_transport::RusshTransport`,
   `Session::connect`): one connection, one channel per command. The host key is checked
-  against the pin, type and fingerprint, before the password is sent, and the negotiation
-  offers only host-key algorithms of the pinned type. The user name may not hold `+`; the
-  crate appends its own terminal controls (`+ct`). The password leaves its secret type at
+  against the pin, type and fingerprint, before the password is sent; under a typed pin the
+  negotiation offers only host-key algorithms of the pinned type. The user name may not hold
+  `+`; the crate appends its own terminal controls (`+ct`). The password leaves its secret type at
   the login, into a copy that is wiped. The algorithms are russh's defaults, and others only
   as the consumer's choice per device (`ExtraAlgorithm`), logged and kept in the session's
   facts; `russh_transport::algorithms` gives the lists. Time limits for connecting, for each
   request and for the session are kept by the transport; a command that runs out of time has
-  its channel closed. A command whose channel goes away before it ends — no close, nor exit
-  status and end-of-file — is an error, never a complete output. A host certificate is
-  refused, and the host-key error says so (`certificate`).
+  its channel closed. A command whose channel closes before the device has sent both its exit
+  status and end-of-file is `TransportError::Closed`, never a complete output. A host
+  certificate is refused, and the host-key error says so (`certificate`).
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
   device's host-key type and fingerprint and disconnects without logging in. A pin may be the
   typed form, `ssh-ed25519 SHA256:…`, which restricts the negotiation to that type and is the
   one to store, or the bare fingerprint (`HostKey::fingerprint_only`), compared alone, for stores
-  that hold only that. `Facts::host_key` is the key the device presented, with its type. `ExtraAlgorithm::LEGACY` is the
-  SHA-1 and CBC set an older device needs. Compression is set to none explicitly.
+  that hold only that. `Facts::host_key` is the key the device presented, with its type.
+  `ExtraAlgorithm::LEGACY` is the SHA-1 and CBC set an older device needs. Compression is set
+  to none explicitly.
 - `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,
   interfaces with type and state, bonding with members and mode, IPv4 and IPv6 addresses
   with their interfaces, and its version, under a policy of exactly those menus and no
   secrets. The password is read from the terminal with echo off or from standard input,
   never from the command line, without buffering, into a buffer allocated once and wiped;
   `--enroll` prints the host key and does nothing else.
-- `examples/embed.rs` (needs `russh-transport`): a service-style read of every data point as a
-  task of its own, with each error mapped to an operator action, the SSH policy stored per
-  device and the password fetched for each session. Both examples take
+- `examples/embed.rs` (needs `russh-transport`): a service-style read of the identity, the
+  model, the interfaces, bonding, VLANs and the IPv4 and IPv6 addresses as a task of its own,
+  with each error mapped to an operator action, the SSH policy stored per device and the
+  password fetched for each session. Both examples take
   `--ssh-policy modern|legacy|custom:<names>`.
-
-### Changed
-
-- CI runs in small segments with path filters, the same on GitHub and Gitea: the default build
-  (fmt, clippy, tests) when code, tests, the manifest or a file a test reads changes; the
-  `russh-transport` build when any source file, the SSH tests, the example or the manifest
-  change; `cargo deny` when dependencies change; and the contract guard alone when
-  `docs/API.md` changes. Documents no test reads run no Rust job. Each installs the Rust version
-  `rust-version` names, and `deny.yml` checks the `cargo-deny` archive against its SHA-256.
-  `deny.toml` bans aws-lc and fails on an unmaintained crate anywhere in the tree.
-- `docs/Home.md` and `README.md` describe what the crate does and does not do, how to start and
-  how to test.
-
-### Added (documentation)
-
 - The crate documentation is the integration guide: the dependency, the steps, enrollment and the
   pin, the SSH policy per device, the policy for the 0.1.0 menus, connecting, one code block per
   data point, the lifecycle and the errors with their actions. README has a section on using the
@@ -193,6 +179,18 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   or log event is missing from `docs/API.md`, when `docs/API.md` declares an item, root
   re-export, variant, public field or log event the code does not have, or when a public
   function's signature differs between the two.
+
+### Changed
+
+- CI runs in small segments with path filters, the same on GitHub and Gitea: the default build
+  (fmt, clippy, tests) when code, tests, the manifest or a file a test reads changes; the
+  `russh-transport` build when any source file, the SSH tests, the example or the manifest
+  change; `cargo deny` when dependencies change; and the contract guard alone when
+  `docs/API.md` changes. Documents no test reads run no Rust job. Each installs the Rust version
+  `rust-version` names, and `deny.yml` checks the `cargo-deny` archive against its SHA-256.
+  `deny.toml` bans aws-lc and fails on an unmaintained crate anywhere in the tree.
+- `docs/Home.md` and `README.md` describe what the crate does and does not do, how to start and
+  how to test.
 
 ## [0.0.0] — 2026-12-11
 
@@ -214,3 +212,6 @@ Reserves the name on crates.io. The package contains no functionality.
 
 `spec/` and the CI workflows are not part of the package; `exclude` in `Cargo.toml` leaves
 them out.
+
+[Unreleased]: https://github.com/rjorgensen123/mikrotik-gate/compare/0.1.0-rc1...HEAD
+[0.1.0-rc1]: https://github.com/rjorgensen123/mikrotik-gate/releases/tag/0.1.0-rc1

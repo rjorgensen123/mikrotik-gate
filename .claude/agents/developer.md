@@ -17,11 +17,14 @@ within the frame the spec sets and the contract `docs/API.md` states. Record the
 
 - `#![forbid(unsafe_code)]`. Async. Dependencies from crates.io only, never `path` or `registry`.
 - The policy is the product: default-deny, the floor from `spec/FILTER.md` can never be opened,
-  anything the crate cannot classify is refused. The consumer never sends free text to the device.
+  a menu the catalogue does not hold cannot be named, device output the crate cannot read is an
+  error, and an unknown field is redacted or passed by the rules of FILTER §6. The consumer never
+  sends free text to the device.
 - The device password only as a `krypto` secret type; never a plain `String`, never logged.
 - Device secrets are redacted in what is returned, by the crate's own list.
 - The real SSH transport sits behind a cargo feature; everything else builds and tests without it.
-- No mock, fake device, test mode or test-only code — not in the crate and not in `tests/`.
+- No mock, fake device or test mode, and no code that only tests use — not in the crate and not
+  in `tests/`; `#[cfg(test)]` unit-test modules are the tests themselves.
   Tests exercise the parser, the policy, redaction and the catalogue directly, on constructed or
   captured samples; anything that needs a session against RouterOS is verified on real devices.
   The SSH transport may be tested against an in-process SSH server that does SSH only.

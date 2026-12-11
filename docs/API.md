@@ -5,8 +5,8 @@ crate from. How to *use* the crate is in [`Usage.md`](Usage.md); the policy rule
 in [`Filter.md`](Filter.md); what the crate is, in [`Home.md`](Home.md). Why it is built this way
 is in the specification, `spec/` in the repository.
 
-**The authoritative source is `src/lib.rs` and `CHANGELOG.md`; on divergence the code wins.**
-This document covers the whole public surface: every public module, type, function, method,
+**This document is the contract.** It and the public surface agree in both directions, which
+`tests/docs.rs` holds; a divergence is a defect to report. This document covers the whole public surface: every public module, type, function, method,
 constant, trait, enum variant, public field, feature and log event. `tests/docs.rs` fails the
 build when a public name — an item, a root re-export, an enum variant, a public field, a feature
 or a log event — is missing here, when this document declares an item, a root re-export, a
@@ -175,20 +175,20 @@ impl Display for Branch;
 | `Interface` | `/interface` | allowable | `List` | — | no |
 | `InterfaceEthernet` | `/interface/ethernet` | allowable | `List` | — | no |
 | `InterfaceBonding` | `/interface/bonding` | allowable | `List` | — | no |
+| `InterfaceVlan` | `/interface/vlan` | allowable | `List` | — | no |
+| `InterfaceBridge` | `/interface/bridge` | allowable | `List` | — | no |
+| `InterfaceBridgePort` | `/interface/bridge/port` | allowable | `List` | — | no |
 | `IpAddress` | `/ip/address` | allowable | `List` | — | no |
 | `Ipv6Address` | `/ipv6/address` | allowable | `List` | `ipv6` | no |
 | `Radius` | `/radius` | allowable | `List` | — | yes |
 | `SnmpCommunity` | `/snmp/community` | allowable | `List` | — | yes (the v3 passwords; `name` is shown) |
 | `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | `key` | no (`key-val` is shown) |
-| `InterfaceVlan` | `/interface/vlan` | allowable | `List` | — | no |
-| `InterfaceBridge` | `/interface/bridge` | allowable | `List` | — | no |
-| `InterfaceBridgePort` | `/interface/bridge/port` | allowable | `List` | — | no |
 | `SystemLicense` | `/system/license` | allowable | `Single` | — | yes (`password`) |
-| `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | — | — | — |
-| `File` | `/file` | floor | — | — | — |
-| `SystemBackup` | `/system/backup` | floor | — | — | — |
-| `SystemScript`, `SystemScriptEnvironment` | `/system/script`, `/system/script/environment` | floor | — | — | — |
-| `SystemScheduler` | `/system/scheduler` | floor | — | — | — |
+| `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
+| `File` | `/file` | floor | `List` | — | no |
+| `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
+| `SystemScript`, `SystemScriptEnvironment` | `/system/script`, `/system/script/environment` | floor | `List` | — | `SystemScript` yes (`source`) |
+| `SystemScheduler` | `/system/scheduler` | floor | `List` | — | yes (`on-event`) |
 
 **`INVENTORY`** is the twelve data menus of 0.1.0 — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
@@ -412,7 +412,7 @@ impl Facts {
      form only) and what was dropped;
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
   3. output on both standard output and standard error → `Protocol`;
-  4. one of the console's error lines (§6.3) → `Reply::Absent` when it is
+  4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` when it is
      `bad command name <word>` and `<word>` is exactly the menu's `may_be_absent`; otherwise
      `Device` with the line;
   5. anything else on standard error → `Protocol`;
@@ -420,7 +420,8 @@ impl Facts {
      were complete before the failure.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
-- **Close** ends the connection, logs `ssh_session_closed`, and returns no device text. It is
+- **Close** ends the connection and returns no device text; the SSH transport logs
+  `ssh_session_closed`. It is
   safe after any error and on a session whose connection has ended: the SSH transport sends the
   disconnect if the connection is still there, waits at most five seconds, and returns `Ok(())`
   either way. A session dropped without `close` ends its connection too, without the SSH
@@ -433,8 +434,10 @@ impl Facts {
 
 ### The session's lifecycle
 
-A session lives for one task, at most `Timeouts::total` (five minutes by default), counted from
-the start of the connection, within the ceiling `max_total` (one to ten minutes). It has no
+A session lives for one task, counted from the start of the connection. `Timeouts` bounds
+connecting (`connect`, 30 s), each request (`per_request`, 60 s) and the session's life (`total`,
+5 minutes). `total` may not exceed `max_total`, the ceiling: 5 minutes by default, settable from 1
+to 10 minutes, so a `total` above 5 minutes needs `max_total` raised with it. It has no
 keepalive, no retry and no reconnect. Whether it is still usable after an error is said by the
 error itself, `GateError::recovery()` (§7): `Retry` when it is, `Reconnect` when a new session is
 needed, `ReconnectLater` when the device was not reached. Opening — `connect` or `establish` —
@@ -618,7 +621,7 @@ let options = mikrotik_gate::ConnectOptions::new(
 );
 ```
 
-### 6.3 What the parser reads
+### What the parser reads
 
 The parser is crate-internal. It reads:
 
@@ -732,7 +735,7 @@ impl GateError {
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); the enrollment probe saw a host certificate, a key of an unknown type, or a key the device did not prove it holds (`UnusableHostKey`); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | Possibly a connection, never a command — but `Refused` |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); the enrollment probe saw a host certificate, a key of an unknown type, or a key the device did not prove it holds (`UnusableHostKey`); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
@@ -787,7 +790,7 @@ either that the session has ended and a new one is needed, or that the session i
 read can be retried; `Io` while connecting that the device was not reached and to try again
 later, and otherwise that the connection's state is unknown and a new session is needed; `Device`
 by its kind (`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read`
-policies; `BadCommand`: this device's RouterOS version does not have the menu); `Protocol` to
+policies; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
 report it with the device's version, and with the shape when there is one — output past the
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
 `ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached
@@ -955,7 +958,7 @@ password, a field's value, or device text the parser has not accepted — but th
 - **russh's own copy of the password** while it logs in is outside the crate's reach.
 - **The properties form** cannot tell a value's trailing spaces from the console's; they are
   removed. A value in it is taken as the device printed it, without unescaping.
-- **No record identity.** The list form prints a record's position, not its internal id; the
-  crate keeps the order and does not invent an identity.
+- **No record identity.** The crate assumes the printed forms carry a record's position, not its
+  internal id; it keeps the order and does not invent an identity.
 - **SSH keys are not used.** The account must have no SSH key assigned on the device: under the default
   setting RouterOS refuses password login for a user with a key.

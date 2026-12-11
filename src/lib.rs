@@ -45,8 +45,9 @@
 //! # 2. The steps
 //!
 //! 1. Give the application a RouterOS account whose group has the `ssh` and `read`
-//!    policies, and no SSH key assigned to the account (RouterOS then refuses its
-//!    password). The user name may not hold `+`.
+//!    policies — the crate assumes they suffice to read every catalogued menu — and no
+//!    SSH key assigned to the account (RouterOS then refuses its password). The user name
+//!    may not hold `+`.
 //! 2. Enroll each device once: read its host key with no credential, have an operator
 //!    confirm it, store it with the device (section 3).
 //! 3. Store per device: host, user, the pin (`HostKey` as text), the SSH policy
@@ -84,7 +85,7 @@
 //!
 //! # 4. The SSH policy: modern for v7, commonly legacy for v6
 //!
-//! RouterOS v7 devices negotiate with [`SshPolicy::Modern`], the default. **RouterOS v6
+//! The crate assumes RouterOS v7 devices negotiate with [`SshPolicy::Modern`], the default. **RouterOS v6
 //! devices commonly offer only older key exchanges, MACs and RSA signatures** (SHA-1, CBC,
 //! `ssh-rsa`); connect to them with [`SshPolicy::Legacy`], which adds
 //! [`ExtraAlgorithm::LEGACY`] after the modern algorithms, once the operator accepts older
@@ -170,11 +171,13 @@
 //! # }
 //! ```
 //!
-//! [`ConnectOptions::timeouts`] bounds connecting (30 s), each request (60 s) and the
-//! session's life (5 minutes, at most 10); [`ConnectOptions::with_port`],
-//! [`with_ssh_policy`](ConnectOptions::with_ssh_policy) and
-//! [`with_timeouts`](ConnectOptions::with_timeouts) set the rest. The password is taken by
-//! value and wiped after the login; fetch it again for every session.
+//! `Timeouts` bounds connecting (`connect`, 30 s), each request (`per_request`, 60 s) and
+//! the session's life (`total`, 5 minutes). `total` may not exceed `max_total`, the
+//! ceiling: 5 minutes by default, settable from 1 to 10 minutes, so a `total` above 5
+//! minutes needs `max_total` raised with it. [`ConnectOptions::with_timeouts`] sets them;
+//! [`ConnectOptions::with_port`] and [`with_ssh_policy`](ConnectOptions::with_ssh_policy)
+//! set the rest. The password is taken by value and wiped after the login; fetch it again
+//! for every session.
 //!
 //! # 7. Reading the data points
 //!
@@ -214,7 +217,7 @@
 //!
 //! **Interfaces, with type and state**: `R` running, `X` disabled, `D` dynamic, `S`
 //! slave (a bond or bridge member); the device's own legend is in
-//! [`Records::flag_legend`].
+//! [`Records::flag_legend`]. The crate assumes v6 gives `type` as v7 does.
 //!
 //! ```no_run
 //! use mikrotik_gate::{GateError, Menu, Session, Transport};
@@ -223,7 +226,7 @@
 //!     let reply = session.read(Menu::Interface).await?;
 //!     for iface in reply.rows() {
 //!         let name = iface.text("name").unwrap_or("");
-//!         let kind = iface.text("type").unwrap_or(""); // "ether", "bond", "vlan", "bridge", …
+//!         let kind = iface.text("type").unwrap_or(""); // "ether", "vlan", "bridge", …
 //!         let (running, disabled) = (iface.has_flag('R'), iface.has_flag('X'));
 //!         println!("{name} {kind} running={running} disabled={disabled}");
 //!     }
@@ -283,9 +286,9 @@
 //! }
 //! ```
 //!
-//! **Bonding**: the members are in `slaves`, as the device prints them — names separated
-//! by commas, `ether2,ether3`, empty for a bond without members — and the mode in `mode`
-//! (`802.3ad`, `active-backup`, …).
+//! **Bonding**: the members are in `slaves`, as the device prints them — the crate assumes
+//! names separated by commas, `ether2,ether3`, empty for a bond without members — and the
+//! mode in `mode` (`802.3ad`, `active-backup`, …).
 //!
 //! ```no_run
 //! use mikrotik_gate::{GateError, Menu, Session, Transport};

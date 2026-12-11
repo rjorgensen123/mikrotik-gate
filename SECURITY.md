@@ -78,7 +78,9 @@ What is in scope here is what this crate does:
 - the policy that decides what may reach the device, and whether anything gets past it
 - the redaction of device secrets in what is returned to the consumer
 - how the crate parses what the device sends, and what malformed input does to it
-- how the connection to the device is authenticated
+- how the connection to the device is authenticated, and the enrollment of a device's host key
+- what errors and log events carry from the device: the masked shape of unreadable output, and
+  the console's recognised error lines
 
 **A flaw in RouterOS itself is not this crate's to fix.** Report it to MikroTik.
 

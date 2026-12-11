@@ -28,7 +28,8 @@ trusted to do it responsibly.**
 
 **0.1.0-rc1 is the first release candidate, and it is not ready for production.** It reads
 configuration and state from MikroTik RouterOS v6 and v7 over SSH, read-only, through the policy.
-Its output forms are built from MikroTik's documentation; real devices decide them.
+Its output forms are built from MikroTik's documentation; output captured from a device takes
+precedence where the two differ.
 
 ## Why this crate exists
 
@@ -45,8 +46,10 @@ further than it should have.
 
 The design follows from that:
 
-- **Default-deny.** A session without a policy permits nothing.
-- **Fail-closed.** A request that cannot be understood well enough to judge is refused.
+- **Default-deny.** A session cannot be opened without a policy, and a policy permits only the
+  menus it names.
+- **Fail-closed.** Device output the strict parser cannot read is an error, never a partial or
+  guessed reply.
 - **Reads are gated too.** Sensitive parts of the configuration are gated, and device
   secrets are redacted before they reach the consumer unless the policy says otherwise.
 - **Reading comes first.** Writing is a separate, later concern, because RouterOS applies
@@ -107,11 +110,12 @@ cargo run --example inventory --features russh-transport -- \
 
 **RouterOS v6 devices commonly offer only older SSH algorithms** (SHA-1 key exchange and MACs,
 CBC, `ssh-rsa` signatures). Add `--ssh-policy legacy` for such a device; in an application, set
-`options.ssh_policy = SshPolicy::Legacy` for it once the operator accepts older algorithms. RouterOS
-v7 works with the default, `modern`. A device that needs the legacy policy says so in the error
+`options.ssh_policy = SshPolicy::Legacy` for it once the operator accepts older algorithms. The
+crate assumes RouterOS v7 works with the default, `modern`. A device that needs the legacy policy says so in the error
 text.
 
-Use a RouterOS account with only the `ssh` and `read` policies and no SSH key of its own. The
+Use a RouterOS account with only the `ssh` and `read` policies, which the crate assumes suffice,
+and no SSH key of its own. The
 walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
 session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9
 and [`examples/embed.rs`](examples/embed.rs).

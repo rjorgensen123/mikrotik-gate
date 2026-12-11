@@ -45,7 +45,7 @@ impl Facts {
 
     /// The major version, read from the digits the version begins with: 6 or 7. `None`
     /// when it does not begin with digits. The commands the crate builds are the same on
-    /// v6 and v7, so nothing depends on it yet.
+    /// v6 and v7, so the crate itself does not use it.
     pub fn major(&self) -> Option<u32> {
         let digits: String = self
             .version
@@ -62,8 +62,9 @@ impl Facts {
         self.host_key.as_ref()
     }
 
-    /// The algorithms outside the SSH library's default set this connection was allowed
-    /// to use; empty when there are none.
+    /// The algorithms outside the SSH library's default set that the SSH policy allowed
+    /// for this connection; empty when there are none. Which algorithms the connection
+    /// negotiated is not reported.
     pub fn extra_algorithms(&self) -> &[ExtraAlgorithm] {
         &self.extra_algorithms
     }

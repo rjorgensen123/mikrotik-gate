@@ -183,8 +183,9 @@ pub enum HostKeyType {
     EcdsaP384,
     /// `ecdsa-sha2-nistp521`.
     EcdsaP521,
-    /// `ssh-rsa`: what upgraded RouterOS installations keep. Signatures with SHA-2
-    /// (`rsa-sha2-512`, `rsa-sha2-256`) are preferred, `ssh-rsa` with SHA-1 accepted.
+    /// `ssh-rsa`: what upgraded RouterOS installations keep. Verified with `rsa-sha2-512`
+    /// or `rsa-sha2-256`; SHA-1 `ssh-rsa` signatures only under [`SshPolicy::Legacy`] or
+    /// with [`ExtraAlgorithm::HostKeySshRsa`].
     Rsa,
 }
 
@@ -339,8 +340,9 @@ fn is_fingerprint(pin: &str) -> bool {
 
 /// An SSH algorithm outside the default set of the SSH library the crate uses, which the
 /// consumer allows for one device. It is offered after every default of its kind, so a
-/// device that has a default uses that. Each use is visible in the session's facts and
-/// in the log. There is no null cipher, no 3DES and no `hmac-md5` among them.
+/// device that has a default uses that. What the policy allows is visible in the
+/// session's facts and in the log; which algorithm the connection negotiated is not
+/// reported. There is no null cipher, no 3DES and no `hmac-md5` among them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExtraAlgorithm {
@@ -455,12 +457,12 @@ impl FromStr for ExtraAlgorithm {
 /// The SSH algorithm policy for one device — always per device, never global.
 ///
 /// - [`SshPolicy::Modern`], the default: the SSH library's default set without `ssh-rsa`
-///   (SHA-1) host-key signatures, which RouterOS v7 meets; an RSA host key is verified
-///   with `rsa-sha2-512` or `rsa-sha2-256`.
+///   (SHA-1) host-key signatures, which the crate assumes RouterOS v7 meets; an RSA host
+///   key is verified with `rsa-sha2-512` or `rsa-sha2-256`.
 /// - [`SshPolicy::Legacy`]: `Modern` plus every algorithm of [`ExtraAlgorithm::LEGACY`] —
 ///   the SHA-1 key exchanges, AES-CBC, the SHA-1 MACs and `ssh-rsa` host-key signatures —
-///   which RouterOS v6 devices commonly need. The older algorithms are offered after the modern ones, so a device
-///   that has a modern one uses it.
+///   which RouterOS v6 devices commonly need. The older algorithms are offered after the
+///   modern ones, so a device that has a modern one uses it.
 /// - [`SshPolicy::Custom`]: `Modern` plus exactly the listed algorithms.
 ///
 /// It reads and writes as `modern`, `legacy` or `custom:<name>,<name>…`, so an application

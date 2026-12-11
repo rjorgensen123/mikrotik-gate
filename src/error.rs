@@ -4,17 +4,17 @@
 //! | Case | Meaning | What the device saw |
 //! |---|---|---|
 //! | [`GateError::Policy`] | The policy refused the request, or a policy could not be built | Nothing |
-//! | [`GateError::Transport`] | The network, SSH, negotiation, the login or the host key failed, or the options were refused | Possibly a connection, never a command |
+//! | [`GateError::Transport`] | The network, SSH, negotiation, the login or the host key failed, or the options were refused | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 //! | [`GateError::Device`] | The device refused or failed the command, in an error form the crate recognises | The command |
 //! | [`GateError::Protocol`] | The device's output could not be read with certainty | The command |
 //! | [`GateError::Timeout`] | A time limit ran out | Possibly the command |
 //!
 //! An absent menu is not an error: it is a [`Reply`](crate::Reply).
 //!
-//! **No error carries device text the strict parser has not accepted.** A device or
-//! protocol error, and a timeout, may carry complete records the parser accepted,
-//! redacted under the session's policy as a reply is; a device error carries the
-//! device's message only where the crate recognised its form, made printable. Anything
+//! **No error carries device text the strict parser has not accepted.** A protocol error
+//! and a timeout may carry the complete records the parser accepted, redacted under the
+//! session's policy as a reply is; a device error carries only the console's message, in a
+//! form the crate recognises, made printable. Anything
 //! else is dropped, and the error says only how much and where ([`Dropped`]); a protocol
 //! error adds the masked shape of what could not be read ([`ProtocolError::shape`]),
 //! which holds no values.
@@ -483,7 +483,7 @@ impl fmt::Display for DeviceError {
                 " — the account's group needs at least the ssh and read policies"
             }
             DeviceErrorKind::BadCommand => {
-                " — this device's RouterOS version does not have this menu"
+                " — the device does not know the command's path: report it with the device's version"
             }
             DeviceErrorKind::SyntaxError | DeviceErrorKind::ExpectedEnd => {
                 " — the device did not accept the command: report it with the device's version"
