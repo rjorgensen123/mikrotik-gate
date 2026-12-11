@@ -833,6 +833,22 @@ mod tests {
             ..Timeouts::default()
         };
         assert!(over.validate().is_err());
+        // The ceiling itself lies between one and ten minutes; a `total` above the default
+        // needs it raised.
+        for (seconds, valid) in [(59, false), (60, true), (600, true), (601, false)] {
+            let ceiling = Timeouts {
+                total: Duration::from_secs(60),
+                max_total: Duration::from_secs(seconds),
+                ..Timeouts::default()
+            };
+            assert_eq!(ceiling.validate().is_ok(), valid, "max_total {seconds}s");
+        }
+        let longer = Timeouts {
+            total: Duration::from_secs(600),
+            max_total: Duration::from_secs(600),
+            ..Timeouts::default()
+        };
+        assert!(longer.validate().is_ok());
         // Connecting is part of the session's lifetime.
         let connect = Timeouts {
             connect: Duration::from_secs(90),

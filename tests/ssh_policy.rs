@@ -117,6 +117,22 @@ fn modern_and_legacy_offer_what_they_say() {
     expected.sort();
     assert_eq!(added, expected);
     assert_eq!(legacy.kex[..modern.kex.len()], modern.kex[..]);
+    // The legacy set by name: what a RouterOS v6 device is taken to need.
+    let names: Vec<&str> = ExtraAlgorithm::LEGACY.iter().map(|a| a.name()).collect();
+    assert_eq!(
+        names,
+        [
+            "diffie-hellman-group-exchange-sha1",
+            "diffie-hellman-group14-sha1",
+            "diffie-hellman-group1-sha1",
+            "aes256-cbc",
+            "aes192-cbc",
+            "aes128-cbc",
+            "hmac-sha1-etm@openssh.com",
+            "hmac-sha1",
+            "ssh-rsa",
+        ]
+    );
     assert!(SshPolicy::Legacy.is_legacy() && !SshPolicy::Modern.is_legacy());
     assert_eq!(SshPolicy::default(), SshPolicy::Modern);
     for text in ["modern", "legacy", "custom:ecdh-sha2-nistp256,hmac-sha1"] {
@@ -169,6 +185,8 @@ async fn options_that_cannot_be_right_are_refused_before_connecting() {
     o.timeouts.total = Duration::from_secs(3600);
     cases.push(o);
     assert!(options().validate().is_ok());
+    // The options print without the password.
+    assert!(!format!("{:?}", options()).contains("never-sent"));
     for options in cases {
         // The same check is there before connecting, without a connection.
         assert!(options.validate().is_err(), "{options:?}");

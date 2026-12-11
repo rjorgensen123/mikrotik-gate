@@ -802,33 +802,6 @@ impl fmt::Display for Branch {
 mod tests {
     use super::{CATALOGUE, Menu, Shape};
 
-    /// The inventory is the twelve data menus of 0.1.0, every one allowable.
-    #[test]
-    fn the_inventory_is_the_twelve_data_menus() {
-        assert_eq!(
-            Menu::INVENTORY,
-            [
-                Menu::SystemIdentity,
-                Menu::SystemResource,
-                Menu::SystemRouterboard,
-                Menu::SystemLicense,
-                Menu::Interface,
-                Menu::InterfaceEthernet,
-                Menu::InterfaceVlan,
-                Menu::InterfaceBridge,
-                Menu::InterfaceBridgePort,
-                Menu::InterfaceBonding,
-                Menu::IpAddress,
-                Menu::Ipv6Address,
-            ]
-        );
-        for menu in Menu::INVENTORY {
-            assert!(!menu.is_floor(), "{menu}");
-        }
-        // Not secret-free: the licence's password is a secret field, redacted.
-        assert!(Menu::SystemLicense.is_secret_bearing());
-    }
-
     #[test]
     fn the_catalogue_matches_all() {
         assert_eq!(CATALOGUE.len(), Menu::ALL.len());

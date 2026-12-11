@@ -145,15 +145,19 @@ What each test file covers:
 
 - `tests/read.rs` — the list and properties forms, quoting and escapes, wrapped lines and a
   wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
-  text, the masked shape of what could not be read, with probes that hold that no word of the
-  device's own survives in it; through `Policy::authorize` and `Authorized::read`, as the session calls them.
+  text, the records a failure or a timeout hands back (a record is complete once the next has
+  begun), the masked shape of what could not be read, on standard output and standard error,
+  with probes that hold that no word of the device's own survives in it; through
+  `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
   per single allowed menu, branches and `describe`.
-- `tests/redact.rs` — a listed field, the name rule and unknown fields, the SNMP community and NTP
-  key exceptions, the records an error carries.
+- `tests/redact.rs` — a listed field, the name rule and unknown fields (any name in a
+  secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
+  and a timeout carry.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
-  offer and their text form, and the refusals before connecting.
+  offer, `ExtraAlgorithm::LEGACY` by name, their text form, the refusals before connecting, and
+  `ConnectOptions` printed without the password.
 - `tests/russh_loopback.rs` (feature) — against an in-process SSH server that does SSH only: the
   pin checked before the password, the pinned type, enrollment and a probe key type the device
   lacks, the login suffix, a connection or channel that ends before the command does — at open,
@@ -163,14 +167,14 @@ What each test file covers:
   re-exports, each enum's variants and each struct's public fields, every public function's
   signature with the type it belongs to, the log events, and the features; `docs/API.md`
   declares nothing the code lacks.
-- `tests/version.rs` — `VERSION` and the changelog entry.
+- `tests/version.rs` — the changelog entry for the version.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the CI segments.
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
 - Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
   walked with a representative error of every case and held character for character in the
-  crate documentation, `docs/Usage.md` and `docs/API.md`; the parser's prefix
-  rule for a timeout and its console-error recognition, the version read, the catalogue, host
-  keys and time limits, and the output bound.
+  crate documentation, `docs/Usage.md` and `docs/API.md`; the parser's console-error
+  recognition and the exact masking of a shape, the version read, the catalogue, host keys and
+  time limits (the ceiling's range among them), and the output bound.
 
 The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
 name an operation other than the read, that a menu the catalogue lacks cannot be named, that an

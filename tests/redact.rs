@@ -6,7 +6,9 @@
 mod common;
 
 use common::*;
-use mikrotik_gate::{Access, GateError, Menu, Policy, REDACTED, Value};
+use std::time::Duration;
+
+use mikrotik_gate::{Access, GateError, Menu, Output, OutputEnd, Policy, REDACTED, Value};
 
 fn radius(show: bool) -> Policy {
     let builder = Policy::builder(Access::ReadOnly).allow(Menu::Radius);
@@ -49,12 +51,15 @@ fn a_listed_field_is_redacted_in_place_unless_shown() {
 
 #[test]
 fn unknown_fields_are_redacted_by_menu_or_by_name() {
-    // `/radius` is secret-bearing: any unknown field in it is redacted.
-    let reply = read(&radius(false), Menu::Radius, out(RADIUS)).unwrap();
+    // `/radius` is secret-bearing: any unknown field in it is redacted, whatever its name.
+    let with_colour = format!("{RADIUS}     colour=\"blue\" \r\n");
+    let reply = read(&radius(false), Menu::Radius, out(&with_colour)).unwrap();
     let records = reply.records().unwrap();
     let token = records.records()[0].field("new-auth-token").unwrap();
     assert!(!token.is_known() && token.value().is_redacted());
-    assert_eq!(records.unknown_fields(), ["new-auth-token"]);
+    let colour = records.records()[0].field("colour").unwrap();
+    assert!(!colour.is_known() && colour.value().is_redacted());
+    assert_eq!(records.unknown_fields(), ["new-auth-token", "colour"]);
 
     // `/ip/address` is not: a name that suggests a secret is redacted, any other passed.
     let line = " 0   address=192.0.2.1/24 interface=ether1 vpn-psk=hunter2 colour=blue \r\n";
@@ -111,5 +116,24 @@ fn redaction_reaches_the_records_an_error_carries() {
             assert!(!format!("{e:?}").contains("s3cr3t") && !format!("{e:?}").contains("unclosed"));
         }
         other => panic!("expected a protocol error, got {other:?}"),
+    }
+    // The records a timeout carries are redacted the same way.
+    let partial = format!("{RADIUS} 1   service=login secret=\"s3cr3t-two");
+    let timed_out = Output::new(
+        partial.into_bytes(),
+        Vec::new(),
+        None,
+        OutputEnd::TimedOut {
+            op: "request",
+            limit: Duration::from_secs(60),
+        },
+    );
+    match read(&radius(false), Menu::Radius, timed_out) {
+        Err(GateError::Timeout(e)) => {
+            assert_eq!(e.records.len(), 1);
+            assert!(e.records[0].get("secret").unwrap().is_redacted());
+            assert!(!format!("{e:?}").contains("s3cr3t"));
+        }
+        other => panic!("expected a timeout, got {other:?}"),
     }
 }

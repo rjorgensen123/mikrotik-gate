@@ -328,6 +328,29 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
+    // A record is complete only once the next one has begun: a continuation line does not
+    // end it, and digits alone may begin a word that continues the last value.
+    for (partial, complete) in [
+        (
+            " 0  R name=\"ether1\"\r\n 1  R name=\"ether2\"\r\n   mtu=15",
+            1,
+        ),
+        (" 0  R last-link-up-time=jan/02\r\n 1", 0),
+    ] {
+        let timed_out = Output::new(
+            partial.into(),
+            Vec::new(),
+            None,
+            OutputEnd::TimedOut {
+                op: "request",
+                limit: Duration::from_secs(60),
+            },
+        );
+        match read(&policy, Menu::Interface, timed_out) {
+            Err(GateError::Timeout(e)) => assert_eq!(e.records.len(), complete, "{partial:?}"),
+            other => panic!("expected a timeout, got {other:?}"),
+        }
+    }
 }
 
 /// A malformed reply gives the shape of what could not be read: only the catalogue's
@@ -489,5 +512,16 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
             && community.contains("name=[redacted]")
             && !community.contains("a9a9a9"),
         "{community}"
+    );
+    // Standard error in a secret-bearing menu: masked whole, without lengths or classes.
+    let on_stderr = Output::new(
+        Vec::new(),
+        b"public a1b2c3\r\n".to_vec(),
+        Some(1),
+        OutputEnd::Complete,
+    );
+    assert_eq!(
+        shape_of(Menu::SnmpCommunity, on_stderr),
+        "line 1: \u{ab}[redacted]\u{bb}"
     );
 }

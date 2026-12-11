@@ -1010,24 +1010,7 @@ fn mask_plain(
 
 #[cfg(test)]
 mod tests {
-    use super::{device_message, parse_list, parse_list_prefix};
-
-    #[test]
-    fn a_failure_hands_back_only_complete_records() {
-        let failure = parse_list(b" 0 name=a\n 1 name=b\n 2 name=\"c\n").unwrap_err();
-        assert_eq!(failure.accepted.len(), 2);
-        assert_eq!(failure.at, 20);
-        let (records, at) = parse_list_prefix(b" 0 name=a\n 1 name=b\n   mtu=15");
-        assert_eq!(records.len(), 1);
-        assert_eq!(at, 10);
-        // The next record has begun, so the last one ended.
-        let (records, at) = parse_list_prefix(b" 0 name=a\n 1 name=b\n 2 name=\"c");
-        assert_eq!(records.len(), 2);
-        assert_eq!(at, 20);
-        // Digits alone may begin a word that continues the last value.
-        let (records, _) = parse_list_prefix(b" 0 t=jan/02\n 1");
-        assert!(records.is_empty());
-    }
+    use super::device_message;
 
     #[test]
     fn the_shape_keeps_only_what_is_allowed() {
