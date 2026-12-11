@@ -121,6 +121,10 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
 
 ### Added (documentation)
 
+- The crate documentation is the integration guide: the dependency, the steps, enrollment and the
+  pin, the SSH policy per device, the policy for the 0.1.0 menus, connecting, one code block per
+  data point, the lifecycle and the errors with their actions. README has a section on using the
+  crate in an application.
 - `docs/Usage.md` §9, embedding in an application: the runtime, `Send`, the session's
   lifecycle, errors as operator actions, reconnecting with a fresh password, the enrollment
   flow, the model recipe, bonding members, VLANs and bridges, and an application's own

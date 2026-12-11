@@ -40,11 +40,11 @@ A session sends the password, so it must know who it is sending it to: it requir
 key. To learn a device's key, connect without credentials and read it:
 
 ```rust,no_run
-use mikrotik_gate::Timeouts;
+use mikrotik_gate::{SshPolicy, Timeouts};
 use mikrotik_gate::russh_transport::observe_host_key;
 
 # async fn enroll() -> Result<(), mikrotik_gate::GateError> {
-let key = observe_host_key("192.0.2.1", 22, None, &[], &Timeouts::default()).await?;
+let key = observe_host_key("192.0.2.1", 22, None, &SshPolicy::Modern, &Timeouts::default()).await?;
 println!("{key}"); // ssh-ed25519 SHA256:…
 # Ok(())
 # }
@@ -114,10 +114,16 @@ println!("version: {}", session.facts().version());
   (`session.facts().version()`), channel included: `7.16.2 (stable)`.
 - `ConnectOptions::timeouts` bounds connecting, each request and the session's life; values out of
   range are refused, not clamped.
-- An older device may need an algorithm outside the SSH library's defaults: allow it for that
-  device only, `options.extra_algorithms.push(ExtraAlgorithm::KexDhGroup14Sha1)`, or the whole
-  SHA-1 and CBC set for a device an application flags as legacy,
-  `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec()`. The use is logged at `warn` and is
+- **The SSH policy, per device: modern for RouterOS v7, commonly legacy for v6.** RouterOS v7
+  negotiates with `SshPolicy::Modern`, the default. **RouterOS v6 devices commonly offer only older
+  key exchanges and MACs** (SHA-1, CBC): connect to them with `options.ssh_policy =
+  SshPolicy::Legacy` once the operator accepts older algorithms for that device. Legacy adds
+  `ExtraAlgorithm::LEGACY` after the modern algorithms, so a device that has a modern one still
+  uses it. `SshPolicy::Custom(vec![…])` adds exactly the algorithms listed. Store the choice with
+  the device as text — `"modern"`, `"legacy"`, `"custom:<names>"` — and read it back with
+  `.parse::<SshPolicy>()`. Start with `modern`: a device that needs more fails with
+  `Transport(Negotiation)`, whose text says "the device offers only older algorithms (…); connect
+  with SshPolicy::Legacy". A legacy connection is logged at `warn`, and the added algorithms are
   in `session.facts().extra_algorithms()`.
 - The pin is best stored in the typed form, `ssh-ed25519 SHA256:…`, which also restricts the
   negotiation to that key type. A bare fingerprint, `SHA256:…`, is accepted for stores that hold
@@ -176,7 +182,13 @@ Match on `GateError` without parsing text:
 
 A `Protocol` or `Timeout` error may carry the complete records the parser accepted, redacted, and
 says how many bytes of the output it dropped and where; it never carries the text it could not
-read.
+read. A `Protocol` error carries the **masked shape** of what it could not read — the offending
+line and the one before, with every value and comment byte replaced by `*`, field names and
+punctuation kept — so a format mismatch can be fixed from the application's log without any
+device data in it.
+
+**Every error's text ends with what to do**, after ` — `: logging `error.to_string()` gives the
+operator the action.
 
 ## 8. What happens before anything is sent, and reading output yourself
 
@@ -220,13 +232,13 @@ within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
 |---|---|---|
 | `Transport(HostKey)` | none was opened | wrong device or someone in between: do not retry; compare the key with the device's own |
 | `Transport(AuthRejected)` | none was opened | wrong user or password, or the user has an SSH key on the device (`partial_success`: the device wants more than a password) |
-| `Transport(Negotiation)` | none was opened | no common algorithm: set the device's legacy flag (`ExtraAlgorithm::LEGACY`) or upgrade it |
+| `Transport(Negotiation)` | none was opened | the text says "offers only older algorithms": store `legacy` for the device if the operator accepts it; otherwise no common algorithm |
 | `Transport(InvalidOptions)`, `ConfigError` | none was opened | fix the stored settings |
 | `Transport(Io)`, `Timeout(op: "ssh-connect")` from `connect` | none was opened | unreachable: retry later |
 | `Device`, `Protocol`, `Timeout`, `Transport(Closed \| Refused)` from `connect` (the version read) | none was opened | as for a read below; retry with a new session |
 | `Policy(_)` | usable; nothing was sent | a programming error: the policy does not allow the read |
 | `Device(_)` from a read | usable | `kind == NotEnoughPermissions`: give the account the `read` policy |
-| `Protocol(_)` from a read | usable | the output was not in a known form: report it with the device's version |
+| `Protocol(_)` from a read | usable | the output was not in a known form: report the error text — it holds the masked shape, no values — with the device's version |
 | `Timeout(op: "request")` from a read | usable | slow device or large menu: retry later, or raise `per_request` |
 | `Transport(Refused)` from a read | usable | the device would not run the command: check its SSH settings |
 | `Transport(Io)` from a read | state unknown | close the session and open a new one |
@@ -240,7 +252,7 @@ without the SSH disconnect message.
 
 **Enrollment.** Store a pin once, after a person has compared it with the device's own:
 
-1. `observe_host_key(host, 22, None, &[], &Timeouts::default())` — no credential is sent;
+1. `observe_host_key(host, 22, None, &ssh_policy, &Timeouts::default())` — no credential is sent;
 2. show `key.to_string()` (`ssh-ed25519 SHA256:…`) to an operator, who compares it with what the
    device shows of its own host key;
 3. store `key.to_string()`, the typed form, with the device — always; a bare

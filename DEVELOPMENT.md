@@ -142,16 +142,18 @@ What each test file covers:
 
 - `tests/read.rs` — the list and properties forms, quoting and escapes, wrapped lines and a
   wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
-  text; through `Policy::authorize` and `Authorized::read`, as the session calls them.
+  text, the masked shape of what could not be read; through `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
   per single allowed menu, branches and `describe`.
 - `tests/redact.rs` — a listed field, the name rule and unknown fields, the SNMP community and NTP
   key exceptions, the records an error carries.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
-- `tests/ssh_policy.rs` (feature) — the algorithm lists, and the refusals before connecting.
+- `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
+  offer and their text form, and the refusals before connecting.
 - `tests/russh_loopback.rs` (feature) — against an in-process SSH server that does SSH only: the
-  pin checked before the password, the pinned type, enrollment, the login suffix, and a
-  connection that ends before the command does.
+  pin checked before the password, the pinned type, enrollment, the login suffix, a
+  connection or channel that ends before the command does, and a device offering only a SHA-1
+  key exchange and MAC, refused under `Modern` and reached under `Legacy`.
 - `tests/docs.rs` — `docs/API.md` names every public item, and declares nothing the code lacks.
 - `tests/version.rs` — `VERSION` and the changelog entry.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.

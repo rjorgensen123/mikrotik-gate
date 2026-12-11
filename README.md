@@ -105,10 +105,30 @@ cargo run --example inventory --features russh-transport -- \
     192.0.2.1 reader "ssh-ed25519 SHA256:…"
 ```
 
+**RouterOS v6 devices commonly offer only older SSH algorithms** (SHA-1 key exchange and MACs,
+CBC). Add `--ssh-policy legacy` for such a device; in an application, set
+`options.ssh_policy = SshPolicy::Legacy` for it once the operator accepts older algorithms. RouterOS
+v7 works with the default, `modern`. A device that needs the legacy policy says so in the error
+text.
+
 Use a RouterOS account with only the `ssh` and `read` policies and no SSH key of its own. The
 walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
 session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9
 and [`examples/embed.rs`](examples/embed.rs).
+
+## Using it in an application
+
+Start at the crate documentation on [docs.rs](https://docs.rs/mikrotik-gate): it is the
+integration guide — the dependency line, enrollment and pin storage, the SSH policy per device,
+the policy, connecting, one code block per data point, the session's lifecycle, and every error
+with what to do. [`docs/Usage.md`](docs/Usage.md) is the longer guide, its section 9 covers
+embedding — runtime, sharing, reconnecting, offline tests — and
+[`examples/embed.rs`](examples/embed.rs) is that pattern as a program. The complete contract is
+[`docs/API.md`](docs/API.md).
+
+What an application gets back from a device it cannot see: every error's text ends with what to
+do, and an output the crate could not read is reported with its masked shape — field names and
+punctuation, never a value — so the cause can be found from the application's log alone.
 
 ## Test
 
