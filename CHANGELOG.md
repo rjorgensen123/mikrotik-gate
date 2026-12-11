@@ -58,26 +58,40 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   `AuthRejected::partial_success` says the password was accepted and more is
   required. Timeouts are tagged `"ssh-connect"`, `"request"` and `"session-ttl"`
   (`TimeoutError::CONNECT`, `REQUEST`, `SESSION_TTL`); a session-ttl refusal of a request
-  names the menu. Parsing a host key, key type or algorithm name, and `Timeouts::validate`,
-  return `ConfigError`, an `std::error::Error`.
+  names the menu. `TransportError::Io` says whether it failed while connecting (`connecting`),
+  when no session existed, and `UnusableHostKey` is a host certificate or a key of an unknown
+  type seen by the enrollment probe. A channel closed during the version read at open ends the
+  open (`Closed` with `session_ended`). Parsing a host key, key type or algorithm name,
+  `ConnectOptions::validate` and `Timeouts::validate` return `ConfigError`, an
+  `std::error::Error`.
+- `ConnectOptions::validate` checks host, port, user name and time limits without connecting,
+  as `RusshTransport::connect` does first; `with_port`, `with_ssh_policy` and `with_timeouts` set
+  the options in a chain.
+- `Menu::INVENTORY`: the twelve data menus of 0.1.0, a fixed list for an inventory policy, so a
+  policy never needs `Menu::ALL`.
 - `SshPolicy` — `Modern` (the default, for RouterOS v7: the library's set without `ssh-rsa`
   SHA-1 signatures), `Legacy` (adds `ExtraAlgorithm::LEGACY`: SHA-1 key exchanges and MACs,
   AES-CBC and `ssh-rsa` signatures, which RouterOS v6 devices commonly need) and `Custom` — set
   per device in `ConnectOptions::ssh_policy` and taken by `observe_host_key` and
   `russh_transport::algorithms`. It reads and writes as `modern`, `legacy` or `custom:<names>`;
-  `custom:` refuses a name given twice. `ssh_connect` carries `ssh_policy` and `legacy`, and a
+  `custom:` refuses an empty list and a name given twice, and an error names no part of the text
+  but an algorithm named twice. `is_legacy` covers `ssh-rsa` too. `ssh_connect` carries `ssh_policy` and `legacy`, and a
   legacy connection is logged at `warn`.
 - `TransportError::Negotiation` carries the `kind` that had no algorithm in common
   (`NegotiationKind`), every name the device offered for it, and the pin's type.
   `TransportError::suggests_legacy` says whether `SshPolicy::Legacy` would offer one of them,
-  and the text then names it. A device that offers no host key of the pinned type is reported
-  as a host-key change, not as a missing algorithm.
-- `Recovery` and `GateError::recovery`: one answer to what to do — retry, reconnect, fix the
-  configuration or the account, re-enroll, use the legacy policy, report — decided from the
-  error alone. `TransportError::Closed` carries `session_ended` for that. The table is the same
-  in the crate documentation, `docs/Usage.md` and `docs/API.md`, and a test holds it to the code.
-- Every error's `Display` ends with what to do, consistent with that table. The error types
-  implement `std::error::Error`.
+  and the text then names it — "only older algorithms" only when the offer holds nothing else.
+  A device that offers no host key of the pinned type is reported as a host-key change, not as
+  a missing algorithm; from the enrollment probe (`probe`), as a key type to fix.
+- `Recovery` and `GateError::recovery`: one answer to what to do — retry, reconnect, reconnect
+  later when the device was not reached, fix the configuration or the account, re-enroll, use
+  the legacy policy, report — decided from the error alone, with backoff guidance for
+  `ReconnectLater`; `Recovery`'s `Display` is a short text for an operator. A host certificate
+  is a configuration to fix, not a re-enrollment. `TransportError::Closed` carries
+  `session_ended` and `Io` carries `connecting` for that. The table is the same in the crate
+  documentation, `docs/Usage.md` and `docs/API.md`, and a test holds it to the code.
+- Every error's `Display` ends with what to do, after its one ` — `, consistent with that
+  table. The error types implement `std::error::Error`.
 - `ProtocolError::shape`: the shape of what could not be read — the offending line and the one
   before, each cut at 200 bytes — kept by an allow-list. Structure shows only on a line the
   parser itself accepted as a record's start or a property: its record number, the legend's flag
@@ -155,8 +169,9 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   `docs/Reviews.md`, how independent reviews are recorded and their findings followed to fixes;
   `DEVELOPMENT.md`; `THIRD_PARTY_LICENSES.md`, held to `Cargo.lock` by `tests/third_party.rs`.
   `tests/docs.rs` fails when a public item, root re-export, enum variant, public field, feature
-  or log event is missing from `docs/API.md`, or when `docs/API.md` declares an item, root
-  re-export, variant, public field or log event the code does not have.
+  or log event is missing from `docs/API.md`, when `docs/API.md` declares an item, root
+  re-export, variant, public field or log event the code does not have, or when a public
+  function's signature differs between the two.
 
 ## [0.0.0] — 2026-12-11
 

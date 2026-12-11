@@ -127,18 +127,26 @@ fn modern_and_legacy_offer_what_they_say() {
     // A name given twice is refused, not silently merged.
     assert!("custom:hmac-sha1,hmac-sha1".parse::<SshPolicy>().is_err());
     assert!("strict".parse::<SshPolicy>().is_err());
+    // An empty custom list is modern under another name: refused.
+    assert!("custom:".parse::<SshPolicy>().is_err());
+    // An error names no part of the text but algorithm names.
+    for text in ["hunter2", "custom:hunter2", "custom:hmac-sha1,hunter2"] {
+        let message = text.parse::<SshPolicy>().unwrap_err().to_string();
+        assert!(!message.contains("hunter2"), "{message}");
+    }
 }
 
 fn options() -> ConnectOptions {
-    let mut options = ConnectOptions::new(
+    // Nothing listens on port 9; a refusal before connecting comes at once.
+    ConnectOptions::new(
         "192.0.2.1",
         "reader",
         mikrotik_gate::SecretString::from_string("never-sent".into()).unwrap(),
         HostKey::new(HostKeyType::Ed25519, FINGERPRINT).unwrap(),
-    );
-    // Nothing listens there; a refusal before connecting comes at once.
-    options.port = 9;
-    options
+    )
+    .with_port(9)
+    .with_ssh_policy(SshPolicy::Modern)
+    .with_timeouts(Timeouts::default())
 }
 
 #[tokio::test]
@@ -160,9 +168,14 @@ async fn options_that_cannot_be_right_are_refused_before_connecting() {
     let mut o = options();
     o.timeouts.total = Duration::from_secs(3600);
     cases.push(o);
+    assert!(options().validate().is_ok());
     for options in cases {
+        // The same check is there before connecting, without a connection.
+        assert!(options.validate().is_err(), "{options:?}");
         match mikrotik_gate::russh_transport::RusshTransport::connect(options).await {
-            Err(GateError::Transport(TransportError::InvalidOptions(_))) => {}
+            Err(e @ GateError::Transport(TransportError::InvalidOptions(_))) => {
+                assert_eq!(e.to_string().matches(" — ").count(), 1, "{e}");
+            }
             Err(e) => panic!("expected invalid options, got {e}"),
             Ok(_) => panic!("connected"),
         }

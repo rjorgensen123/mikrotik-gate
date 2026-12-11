@@ -603,6 +603,38 @@ impl Menu {
         Menu::SystemScheduler,
     ];
 
+    /// The data menus of 0.1.0 — identity, resource, routerboard, licence, the
+    /// interfaces, Ethernet, VLANs, bridges and bridge ports, bonding, and the IPv4 and
+    /// IPv6 addresses — for a policy that reads a device's inventory. A fixed list: a
+    /// later release does not add to it, so a policy built from it allows the same menus
+    /// in every release. Name it, or the exact menus; never [`Menu::ALL`], which holds
+    /// the floor menus and grows with the catalogue.
+    ///
+    /// ```
+    /// use mikrotik_gate::{Access, Menu, Policy};
+    ///
+    /// let policy = Menu::INVENTORY
+    ///     .iter()
+    ///     .fold(Policy::builder(Access::ReadOnly), |b, menu| b.allow(*menu))
+    ///     .build()
+    ///     .expect("allowable menus");
+    /// assert!(policy.allows(Menu::IpAddress) && !policy.allows(Menu::Radius));
+    /// ```
+    pub const INVENTORY: &'static [Menu] = &[
+        Menu::SystemIdentity,
+        Menu::SystemResource,
+        Menu::SystemRouterboard,
+        Menu::SystemLicense,
+        Menu::Interface,
+        Menu::InterfaceEthernet,
+        Menu::InterfaceVlan,
+        Menu::InterfaceBridge,
+        Menu::InterfaceBridgePort,
+        Menu::InterfaceBonding,
+        Menu::IpAddress,
+        Menu::Ipv6Address,
+    ];
+
     fn entry(self) -> &'static Entry {
         // `CATALOGUE` holds one entry per menu, in the order of `ALL`; the test
         // `the_catalogue_matches_all` holds that, so the lookup always finds one.
@@ -767,6 +799,18 @@ impl fmt::Display for Branch {
 #[cfg(test)]
 mod tests {
     use super::{CATALOGUE, Menu, Shape};
+
+    /// The inventory is the twelve data menus of 0.1.0, every one allowable.
+    #[test]
+    fn the_inventory_is_the_twelve_data_menus() {
+        assert_eq!(Menu::INVENTORY.len(), 12);
+        for menu in Menu::INVENTORY {
+            assert!(!menu.is_floor(), "{menu}");
+        }
+        for menu in [Menu::Radius, Menu::SnmpCommunity, Menu::SystemNtpKey] {
+            assert!(!Menu::INVENTORY.contains(&menu), "{menu}");
+        }
+    }
 
     #[test]
     fn the_catalogue_matches_all() {

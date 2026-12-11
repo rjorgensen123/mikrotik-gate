@@ -5,12 +5,10 @@
 //! **0.1.0-rc1 is the first release candidate, and it is not ready for production.**
 //!
 //! This page is the integration guide: everything an application needs to read a device.
-//! The full contract — every type, every error, every guarantee — is
-//! [`docs/API.md`](https://github.com/rjorgensen123/mikrotik-gate/blob/main/docs/API.md);
-//! the longer guide is
-//! [`docs/Usage.md`](https://github.com/rjorgensen123/mikrotik-gate/blob/main/docs/Usage.md),
-//! and [`examples/embed.rs`](https://github.com/rjorgensen123/mikrotik-gate/blob/main/examples/embed.rs)
-//! is a service-style program built the way this page describes.
+//! The full contract — every type, every error, every guarantee — is [`docs/API.md`][api];
+//! the longer guide is [`docs/Usage.md`][usage], and [`examples/embed.rs`][embed] is a
+//! service-style program built the way this page describes. The links point to this
+//! release's tag in the repository.
 //!
 //! # What it guarantees
 //!
@@ -41,7 +39,8 @@
 //! policy, the parser and redaction alone. Any tokio runtime works: `rt-multi-thread` for
 //! `#[tokio::main]`'s default multi-thread runtime, or `rt` alone for
 //! `#[tokio::main(flavor = "current_thread")]`. [`SecretString`] and its error,
-//! [`SecretError`], are re-exported: no `krypto` line is needed.
+//! [`SecretError`], are re-exported: no `krypto` line is needed. The connect and read
+//! futures are `Send`, so a session can live in a spawned task.
 //!
 //! # 2. The steps
 //!
@@ -93,12 +92,17 @@
 //! `"legacy"`; [`SshPolicy`] parses and writes it). Start with `modern`: when a device needs
 //! more, the connection fails with [`TransportError::Negotiation`], whose
 //! [`suggests_legacy`](TransportError::suggests_legacy) is `true` and whose recovery is
-//! [`Recovery::UseLegacy`]; its text says "the device offers only older algorithms (…);
-//! connect with SshPolicy::Legacy". A legacy connection is logged at `warn`.
+//! [`Recovery::UseLegacy`]; its text ends "connect with SshPolicy::Legacy", after "the
+//! device offers only older algorithms (…)", or, when the device offers other algorithms
+//! too, "SshPolicy::Legacy meets the device's offer (older algorithms: …)". A legacy
+//! connection is logged at `warn`.
 //!
 //! # 5. The policy
 //!
-//! The policy names exactly the menus the application reads. The menus of 0.1.0:
+//! The policy names exactly the menus the application reads. The data menus of 0.1.0
+//! are [`Menu::INVENTORY`], a fixed list that no later release changes; name it, or the
+//! exact menus, never [`Menu::ALL`], which holds the floor menus and grows with the
+//! catalogue. Spelled out:
 //!
 //! ```
 //! use mikrotik_gate::{Access, Menu, Policy};
@@ -122,20 +126,29 @@
 //! ```
 //!
 //! `Access::ReadWrite`, or a floor menu (`Menu::User`, `Menu::File`, …), fails at
-//! `build()`. `/radius`, `/snmp/community` and `/system/ntp/key` are in the catalogue as
-//! well. Secret fields come back as [`Value::Redacted`] unless the policy shows secrets
-//! for that menu ([`PolicyBuilder::show_secrets`]).
+//! `build()`. Three more menus are in the catalogue and outside the inventory, for an
+//! application that needs them: `/radius` and `/snmp/community`, which hold secrets (the
+//! RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are
+//! shown as configuration. Secret fields come back as [`Value::Redacted`] unless the
+//! policy shows secrets for that menu ([`PolicyBuilder::show_secrets`]).
 //!
 //! # 6. The password, and connecting
 //!
-//! The password is taken only as a [`SecretString`]. [`SecretString::from_string`] moves the
+//! The password is taken only as a [`SecretString`], krypto's type ([its
+//! documentation][secretstring]), built with
+//! `pub fn from_string(s: String) -> Result<SecretString, SecretError>`. It moves the
 //! `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes the
 //! `String` it took — on every path, the error path included. It fails with a
-//! [`SecretError`] when that memory cannot be had or locked (`LockedMemory`, usually the
-//! locked-memory limit `RLIMIT_MEMLOCK`: the secret is then not made, and never placed in
-//! ordinary memory instead, so raise the process's limit) or the text is longer than
-//! krypto's limit (`Format`). `Display` and `Debug` of a `SecretString` never print the
-//! secret: they print `SecretString([REDACTED], len=N)`.
+//! [`SecretError`] ([krypto's `Error`][secreterror]) when that memory cannot be had or
+//! locked (`LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the secret is
+//! then not made, and never placed in ordinary memory instead) or the text is longer than
+//! krypto's limit (`Format`). Either is [`Recovery::FixConfig`]: raise the process's
+//! locked-memory limit, or store a shorter password. `Display` and `Debug` of a
+//! `SecretString` never print the secret: they print `SecretString([REDACTED], len=N)`.
+//!
+//! Take the password from the application's secret store, or from the environment — read
+//! it once into the `String` that `from_string` takes and wipes, and remove the variable —
+//! never from the command line, where the process list shows it.
 //!
 //! ```no_run
 //! # #[cfg(feature = "russh-transport")]
@@ -145,8 +158,9 @@
 //!
 //! let password: SecretString = SecretString::from_string(from_store)?; // Err: SecretError
 //! let pin: HostKey = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
-//! let mut options = ConnectOptions::new("192.0.2.1", "reader", password, pin);
-//! options.ssh_policy = "legacy".parse::<SshPolicy>()?; // as stored for this device
+//! let options = ConnectOptions::new("192.0.2.1", "reader", password, pin)
+//!     .with_ssh_policy("legacy".parse::<SshPolicy>()?); // as stored for this device
+//! options.validate()?; // the same checks connect makes, without connecting
 //! let mut session = Session::connect(options, policy).await?;
 //! println!("RouterOS {}", session.facts().version()); // "7.16.2 (stable)"
 //! // … the reads of section 7 …
@@ -157,8 +171,10 @@
 //! ```
 //!
 //! [`ConnectOptions::timeouts`] bounds connecting (30 s), each request (60 s) and the
-//! session's life (5 minutes, at most 10). The password is taken by value and wiped after
-//! the login; fetch it again for every session.
+//! session's life (5 minutes, at most 10); [`ConnectOptions::with_port`],
+//! [`with_ssh_policy`](ConnectOptions::with_ssh_policy) and
+//! [`with_timeouts`](ConnectOptions::with_timeouts) set the rest. The password is taken by
+//! value and wiped after the login; fetch it again for every session.
 //!
 //! # 7. Reading the data points
 //!
@@ -324,27 +340,38 @@
 //!
 //! A session lives for one task: no keepalive, no retry, no reconnect. It is `Send` (run
 //! it in a task of its own) and used through `&mut self`, one request at a time. Close it
-//! with [`Session::close`]; a dropped session ends its connection too. A reconnect needs the
-//! password again. [`GateError::recovery`] says from the error alone whether the session is
-//! still usable ([`Recovery::Retry`]) or a new one is needed ([`Recovery::Reconnect`]);
-//! [`Session::is_closed`] says the same of the session.
+//! with [`Session::close`] — also after an error: it is safe on a session whose connection
+//! has ended, sends a disconnect if the connection is still there, and returns `Ok(())`. A
+//! dropped session ends its connection too. A reconnect needs the password again.
+//! [`GateError::recovery`] says from the error alone whether the session is still usable
+//! ([`Recovery::Retry`]) or a new one is needed ([`Recovery::Reconnect`], or
+//! [`Recovery::ReconnectLater`] when the device was not reached). [`Session::is_closed`]
+//! says only whether the connection has ended or the lifetime passed: after
+//! `Transport(Io)` on a live connection it may still be `false` while `recovery()` says
+//! `Reconnect`. Follow `recovery()`.
 //!
 //! # 9. Errors and what to do
 //!
-//! Every error's `Display` ends with what to do, after ` — `: log `error.to_string()`.
-//! [`GateError::recovery`] gives the same answer as a value; [`ConfigError::recovery`] is
+//! Every error's `Display` ends with what to do, after its last ` — `: log
+//! `error.to_string()`. [`GateError::recovery`] gives the same answer as a value, and
+//! [`Recovery`]'s own `Display` a short text for an operator; [`ConfigError::recovery`] is
 //! always `FixConfig`. [`Recovery`], like the other error enums, is `#[non_exhaustive]`:
 //! treat a wildcard arm as [`Recovery::Report`].
 //!
 //! | Error | `recovery()` | What to do |
 //! |---|---|---|
-//! | `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
+//! | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 //! | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
 //! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
-//! | `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |
-//! | `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |
-//! | `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |
-//! | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+//! | `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
+//! | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
+//! | `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |
+//! | `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
+//! | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+//!
+//! `Retry` holds only while the session is open; once [`Session::is_closed`] is `true`,
+//! open a new one. `Reconnect` may follow at once. `ReconnectLater` waits: a first wait
+//! of seconds, longer each time up to a cap of minutes, never a tight loop.
 //!
 //! ```
 //! use mikrotik_gate::{GateError, Recovery};
@@ -353,12 +380,14 @@
 //!     match error.recovery() {
 //!         Recovery::Retry => { /* the session is usable: retry the read */ }
 //!         Recovery::Reconnect => { /* a new session, with a fresh password */ }
+//!         Recovery::ReconnectLater => { /* the same, after a wait that grows to a cap */ }
 //!         Recovery::UseLegacy => { /* store "legacy" for the device, if the operator agrees */ }
 //!         Recovery::ReEnroll => { /* stop; an operator confirms the new key first */ }
 //!         Recovery::FixConfig | Recovery::FixAccount => { /* tell the operator */ }
 //!         _ => { /* Recovery::Report, and any case a later release adds */ }
 //!     }
 //!     eprintln!("{error}"); // ends with what to do
+//!     eprintln!("{}", error.recovery()); // the short text
 //! }
 //! # let _ = act;
 //! ```
@@ -370,6 +399,14 @@
 //!   builds without either: the catalogue, the policy, the parser and redaction, and the
 //!   session over a transport of the consumer's.
 
+// The links of the crate documentation, to this release's tag in the repository.
+#![doc = concat!(
+    "\n\n[api]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/docs/API.md",
+    "\n[usage]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/docs/Usage.md",
+    "\n[embed]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/examples/embed.rs",
+    "\n[secretstring]: https://docs.rs/krypto/0.10.0-rc4/krypto/struct.SecretString.html",
+    "\n[secreterror]: https://docs.rs/krypto/0.10.0-rc4/krypto/enum.Error.html",
+)]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 

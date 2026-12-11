@@ -16,7 +16,7 @@
 //! order, one at a time.
 
 use crate::catalogue::{Menu, Shape};
-use crate::error::{DeviceError, Dropped, GateError, ProtocolError, TimeoutError};
+use crate::error::{DeviceError, Dropped, GateError, ProtocolError, TimeoutError, TransportError};
 use crate::parse::{self, RawRecord};
 use crate::policy::Policy;
 use crate::reply::{Record, Records, Reply};
@@ -215,7 +215,17 @@ impl<T: Transport> Session<T> {
     /// bind the policy. The policy is fixed for the session's life.
     pub async fn establish(mut transport: T, policy: Policy) -> Result<Session<T>, GateError> {
         let command = Command::new(VERSION_COMMAND.to_string());
-        let output = transport.run(&command).await?;
+        // No session exists until the version is read: a channel the device closed
+        // early ends the open as well as the read.
+        let output = transport.run(&command).await.map_err(|e| match e {
+            GateError::Transport(TransportError::Closed { detail, .. }) => {
+                GateError::Transport(TransportError::Closed {
+                    detail,
+                    session_ended: true,
+                })
+            }
+            other => other,
+        })?;
         let version = read_version(output)?;
         let facts = Facts {
             version,
@@ -245,7 +255,8 @@ impl<T: Transport> Session<T> {
         &self.policy
     }
 
-    /// List `menu`'s records: [`request`](Self::request) with [`Request::list`].
+    /// List `menu`'s records: [`request`](Self::request) with [`Request::list`]. The
+    /// future is `Send`, so a read can run in a spawned task.
     pub async fn read(&mut self, menu: Menu) -> Result<Reply, GateError> {
         self.request(Request::list(menu)).await
     }
@@ -276,12 +287,18 @@ impl<T: Transport> Session<T> {
     /// Whether the session can no longer send: its connection has ended, or its lifetime
     /// ([`Timeouts::total`](crate::Timeouts::total)) has passed. A closed session answers
     /// every further request with an error; the next task opens a new session, with a
-    /// fresh password. A session over a transport that cannot tell says `false`.
+    /// fresh password. A session over a transport that cannot tell says `false`. It is
+    /// not what decides after an error: after `Transport(Io)` on a live connection it may
+    /// still say `false` while [`GateError::recovery`] says `Reconnect`; follow
+    /// `recovery()`.
     pub fn is_closed(&self) -> bool {
         self.transport.is_closed()
     }
 
-    /// End the session and its connection. It returns no device text.
+    /// End the session and its connection. It returns no device text. It is safe after
+    /// any error, and on a session whose connection has ended: the SSH transport sends a
+    /// disconnect if the connection is still there, waits at most five seconds for it,
+    /// and returns `Ok(())` either way.
     pub async fn close(self) -> Result<(), GateError> {
         self.transport.close().await
     }

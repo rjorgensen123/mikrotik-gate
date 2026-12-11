@@ -154,12 +154,14 @@ What each test file covers:
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
   offer and their text form, and the refusals before connecting.
 - `tests/russh_loopback.rs` (feature) — against an in-process SSH server that does SSH only: the
-  pin checked before the password, the pinned type, enrollment, the login suffix, a
-  connection or channel that ends before the command does, and a device offering only a SHA-1
-  key exchange and MAC, refused under `Modern` and reached under `Legacy`.
+  pin checked before the password, the pinned type, enrollment and a probe key type the device
+  lacks, the login suffix, a connection or channel that ends before the command does — at open,
+  the open ends with it — and a device offering only a SHA-1 key exchange and MAC, refused under
+  `Modern` and reached under `Legacy`; the connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
-  re-exports, each enum's variants and each struct's public fields, the log events, and the
-  features; `docs/API.md` declares nothing the code lacks.
+  re-exports, each enum's variants and each struct's public fields, every public function's
+  signature with the type it belongs to, the log events, and the features; `docs/API.md`
+  declares nothing the code lacks.
 - `tests/version.rs` — `VERSION` and the changelog entry.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.

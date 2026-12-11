@@ -68,28 +68,34 @@ impl fmt::Display for PolicyError {
         match self {
             PolicyError::AccessNotImplemented(access) => write!(
                 f,
-                "the access level {access} is not implemented — only read-only is; the \
-                 policy was not built, and nothing was sent"
+                "the access level {access} is not implemented, only read-only is; the \
+                 policy was not built, and nothing was sent — build the policy with \
+                 Access::ReadOnly"
             ),
             PolicyError::FloorMenuNamed(menu) => write!(
                 f,
                 "{menu} is under the floor and no policy can name it ({}); the policy was \
-                 not built",
+                 not built — remove the menu from the policy",
                 menu.floor_reason().unwrap_or_default()
             ),
             PolicyError::SecretsForMenuNotAllowed(menu) => write!(
                 f,
                 "the policy shows secrets for {menu}, which it does not allow; secrets are \
-                 shown only for a menu the policy also allows"
+                 shown only for a menu the policy also allows — allow the menu, or do not \
+                 show its secrets"
             ),
             PolicyError::RefusedByFloor(menu) => write!(
                 f,
                 "{menu} is under the floor and refused under every policy ({}); nothing was \
-                 sent",
+                 sent — do not request it: no policy can allow it",
                 menu.floor_reason().unwrap_or_default()
             ),
             PolicyError::NotAllowed(menu) => {
-                write!(f, "the policy does not allow {menu}; nothing was sent")
+                write!(
+                    f,
+                    "the policy does not allow {menu}; nothing was sent — add the menu to the \
+                     policy, if the application should read it"
+                )
             }
         }
     }
@@ -119,8 +125,8 @@ pub enum TransportError {
     /// The options were refused before anything was sent: a host, port, user name or
     /// time limit that cannot be right.
     InvalidOptions(String),
-    /// The device's host key is not the pinned one, or it could not prove it holds it.
-    /// The password was not sent.
+    /// The device's host key is not the pinned one, or it could not prove it holds it,
+    /// or it presented a host certificate. The password was not sent.
     HostKey {
         /// The key that was pinned.
         pinned: HostKey,
@@ -142,9 +148,21 @@ pub enum TransportError {
         /// listed none, or when the SSH library did not say what it offered — then `kind`
         /// is [`NegotiationKind::Unknown`].
         offered: Vec<String>,
-        /// The pin's key type, when the pin had one: the host-key algorithms offered were
-        /// that type's alone.
+        /// The pin's key type, when the pin had one, or the key type the enrollment
+        /// probe asked for: the host-key algorithms offered were that type's alone.
         pinned_type: Option<HostKeyType>,
+        /// Whether it came from the enrollment probe,
+        /// [`observe_host_key`](crate::russh_transport::observe_host_key): nothing was
+        /// pinned, and `pinned_type` is the type it asked for.
+        probe: bool,
+        /// What happened, in words.
+        detail: String,
+    },
+    /// The enrollment probe saw a host key it cannot use: a host certificate, which is
+    /// never accepted, or a key of a type the crate does not know. Nothing was pinned.
+    UnusableHostKey {
+        /// Whether the device presented a host certificate.
+        certificate: bool,
         /// What happened, in words.
         detail: String,
     },
@@ -169,9 +187,15 @@ pub enum TransportError {
         /// command's channel closed: the session is usable.
         session_ended: bool,
     },
-    /// The network or SSH failed, on a connection that may still be open; its state is
-    /// not known.
-    Io(String),
+    /// The network or SSH failed.
+    Io {
+        /// What failed, in words.
+        detail: String,
+        /// Whether it failed while connecting — TCP, the handshake, the login, the
+        /// enrollment probe — so no session existed and the device may not be reachable.
+        /// `false` on an established connection, whose state is then not known.
+        connecting: bool,
+    },
 }
 
 impl TransportError {
@@ -202,17 +226,35 @@ impl TransportError {
         }
     }
 
-    /// Whether the device offers no host key of the pinned type: under a typed pin, a
-    /// host-key negotiation that Legacy cannot mend. Treated as a host-key change.
-    fn is_host_key_type_change(&self) -> bool {
-        matches!(
-            self,
+    /// A host-key negotiation under a key type that Legacy cannot mend: the device offers
+    /// no host key of that type. `Some(true)` from the enrollment probe, `Some(false)`
+    /// under a typed pin, where it is a host-key change.
+    fn missing_key_type(&self) -> Option<bool> {
+        match self {
             TransportError::Negotiation {
                 kind: NegotiationKind::HostKey,
                 pinned_type: Some(_),
+                probe,
                 ..
-            }
-        ) && !self.suggests_legacy()
+            } if !self.suggests_legacy() => Some(*probe),
+            _ => None,
+        }
+    }
+
+    /// The names of `offered` that Legacy adds, and whether the offer holds other
+    /// algorithms too (the key exchange's extension markers aside).
+    fn older_offered(&self) -> (Vec<&str>, bool) {
+        let TransportError::Negotiation { kind, offered, .. } = self else {
+            return (Vec::new(), false);
+        };
+        let older = |name: &str| match kind {
+            NegotiationKind::HostKey => name == "ssh-rsa",
+            _ => ExtraAlgorithm::LEGACY.iter().any(|a| a.name() == name),
+        };
+        let marker = |name: &str| name.starts_with("ext-info-") || name.starts_with("kex-strict-");
+        let names: Vec<&str> = offered.iter().map(String::as_str).collect();
+        let others = names.iter().any(|n| !older(n) && !marker(n));
+        (names.into_iter().filter(|n| older(n)).collect(), others)
     }
 }
 
@@ -220,7 +262,10 @@ impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TransportError::InvalidOptions(why) => {
-                write!(f, "invalid options: {why} — fix the connection options")
+                write!(
+                    f,
+                    "invalid options: {why}; nothing was sent — fix the connection options"
+                )
             }
             TransportError::HostKey {
                 pinned,
@@ -246,7 +291,10 @@ impl fmt::Display for TransportError {
                 }
                 write!(f, " ({detail}); the password was not sent")?;
                 if *certificate {
-                    f.write_str(" — the device must present its host key, not a certificate")
+                    f.write_str(
+                        " — the device must present its plain host key, not a certificate: fix \
+                         its SSH host-key setting",
+                    )
                 } else {
                     f.write_str(
                         " — treat it as a host-key change: re-enroll only after an operator \
@@ -259,33 +307,51 @@ impl fmt::Display for TransportError {
                 offered,
                 pinned_type,
                 detail,
+                ..
             } => {
                 let names = offered.join(", ");
-                if let (true, Some(pinned)) = (self.is_host_key_type_change(), pinned_type) {
-                    write!(
-                        f,
-                        "the device offers no host key of the pinned type {pinned} "
-                    )?;
-                    if offered.is_empty() {
-                        f.write_str("(the SSH library did not say what it offered)")?;
+                let offer = if offered.is_empty() {
+                    "the SSH library did not say what it offered".to_string()
+                } else {
+                    format!("it offered {names}")
+                };
+                if let (Some(probe), Some(pinned)) = (self.missing_key_type(), pinned_type) {
+                    return if probe {
+                        write!(
+                            f,
+                            "the device has no host key of type {pinned} ({offer}); nothing was \
+                             pinned — enroll without a key type, or with the type it offers"
+                        )
                     } else {
-                        write!(f, "(it offered {names})")?;
-                    }
-                    return f.write_str(
-                        "; the password was not sent — treat it as a host-key change: \
-                         re-enroll only after an operator has confirmed the key on the device",
-                    );
+                        write!(
+                            f,
+                            "the device offers no host key of the pinned type {pinned} \
+                             ({offer}); the password was not sent — treat it as a host-key \
+                             change: re-enroll only after an operator has confirmed the key on \
+                             the device"
+                        )
+                    };
                 }
                 write!(f, "SSH negotiation failed: {detail}")?;
                 if !offered.is_empty() {
                     write!(f, "; the device offered: {names}")?;
                 }
                 if self.suggests_legacy() {
-                    write!(
-                        f,
-                        " — the device offers only older algorithms ({names}); connect with \
-                         SshPolicy::Legacy"
-                    )
+                    let (older, others) = self.older_offered();
+                    let older = older.join(", ");
+                    if others {
+                        write!(
+                            f,
+                            " — SshPolicy::Legacy meets the device's offer (older algorithms: \
+                             {older}): connect with SshPolicy::Legacy"
+                        )
+                    } else {
+                        write!(
+                            f,
+                            " — the device offers only older algorithms ({older}); connect with \
+                             SshPolicy::Legacy"
+                        )
+                    }
                 } else if offered.is_empty() || *kind == NegotiationKind::Unknown {
                     f.write_str(" — report it with the device's version")
                 } else {
@@ -295,6 +361,20 @@ impl fmt::Display for TransportError {
                     )
                 }
             }
+            TransportError::UnusableHostKey {
+                certificate: true,
+                detail,
+            } => write!(
+                f,
+                "the device presented a host certificate, which is never accepted ({detail}); \
+                 nothing was pinned — the device must present its plain host key: fix its SSH \
+                 host-key setting"
+            ),
+            TransportError::UnusableHostKey { detail, .. } => write!(
+                f,
+                "the device presented a host key of a type this crate does not know \
+                 ({detail}); nothing was pinned — report it with the device's version"
+            ),
             TransportError::AuthRejected {
                 username,
                 remaining_methods,
@@ -344,9 +424,17 @@ impl fmt::Display for TransportError {
                 f,
                 "closed: {detail} — the session is usable: retry the read"
             ),
-            TransportError::Io(why) => write!(
+            TransportError::Io {
+                detail,
+                connecting: true,
+            } => write!(
                 f,
-                "connection failed: {why} — the connection's state is not known: close the \
+                "could not connect: {detail}; no session was opened — the device was not \
+                 reached: try again later"
+            ),
+            TransportError::Io { detail, .. } => write!(
+                f,
+                "connection failed: {detail} — the connection's state is not known: close the \
                  session and open a new one"
             ),
         }
@@ -515,7 +603,8 @@ impl fmt::Display for TimeoutError {
         }
         f.write_str(match self.op {
             TimeoutError::CONNECT => {
-                " — check that the device is reachable, or raise Timeouts::connect"
+                " — the device was not reached in time: try again later, or raise \
+                 Timeouts::connect"
             }
             TimeoutError::REQUEST if self.menu.is_some() => {
                 " — the session is still usable: retry, or raise Timeouts::per_request"
@@ -555,11 +644,17 @@ impl std::error::Error for TimeoutError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Recovery {
-    /// The session is usable: retry the read.
+    /// The session is usable: retry the read. Only while the session is open: once
+    /// [`Session::is_closed`](crate::Session::is_closed) is `true`, open a new one.
     Retry,
-    /// Open a new session, with a fresh password; later, if the device was unreachable.
+    /// Open a new session, with a fresh password: the device was reached, and the
+    /// session ended or its state is not known.
     Reconnect,
-    /// Fix the stored settings, the device's SSH service, or the policy in code.
+    /// The device was not reached: try again later, with a fresh password, backing off —
+    /// a first wait of seconds, longer each time up to a cap, never a tight loop.
+    ReconnectLater,
+    /// Fix the stored settings, the device's SSH service or host-key setting, the policy
+    /// in code, or the process's locked-memory limit.
     FixConfig,
     /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`.
     FixAccount,
@@ -570,6 +665,32 @@ pub enum Recovery {
     UseLegacy,
     /// Report the error text with the device's version.
     Report,
+}
+
+/// A short text for an operator: what to do.
+impl fmt::Display for Recovery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Recovery::Retry => "retry the read: the session is usable",
+            Recovery::Reconnect => "open a new session, with a fresh password",
+            Recovery::ReconnectLater => "the device was not reached: try again later, backing off",
+            Recovery::FixConfig => {
+                "fix the stored settings, the device's SSH service or host key, the policy, or \
+                 the locked-memory limit"
+            }
+            Recovery::FixAccount => {
+                "fix the device account: user, password, no SSH key, a group with ssh and read"
+            }
+            Recovery::ReEnroll => {
+                "re-enroll the host key only after an operator has confirmed it on the device"
+            }
+            Recovery::UseLegacy => {
+                "store SshPolicy::Legacy for the device, if the operator accepts older \
+                 algorithms"
+            }
+            Recovery::Report => "report the error text with the device's version",
+        })
+    }
 }
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
@@ -623,26 +744,37 @@ impl From<TransportError> for GateError {
 
 impl GateError {
     /// What to do about this error, decided from the error alone — no phase or
-    /// [`Session::is_closed`](crate::Session::is_closed) to track. The table in
-    /// `docs/API.md` §7 lists every case.
+    /// [`Session::is_closed`](crate::Session::is_closed) to track. [The table on the
+    /// crate page](crate#9-errors-and-what-to-do) lists every case.
     pub fn recovery(&self) -> Recovery {
         match self {
             GateError::Policy(_) => Recovery::FixConfig,
             GateError::Transport(t) => match t {
-                TransportError::InvalidOptions(_) | TransportError::Refused(_) => {
-                    Recovery::FixConfig
+                TransportError::InvalidOptions(_)
+                | TransportError::Refused(_)
+                | TransportError::HostKey {
+                    certificate: true, ..
                 }
+                | TransportError::UnusableHostKey {
+                    certificate: true, ..
+                } => Recovery::FixConfig,
                 TransportError::HostKey { .. } => Recovery::ReEnroll,
                 TransportError::Negotiation { .. } if t.suggests_legacy() => Recovery::UseLegacy,
-                TransportError::Negotiation { .. } if t.is_host_key_type_change() => {
-                    Recovery::ReEnroll
-                }
+                TransportError::Negotiation { .. } => match t.missing_key_type() {
+                    Some(true) => Recovery::FixConfig,
+                    Some(false) => Recovery::ReEnroll,
+                    None => Recovery::Report,
+                },
                 TransportError::AuthRejected { .. } => Recovery::FixAccount,
                 TransportError::Closed {
                     session_ended: false,
                     ..
                 } => Recovery::Retry,
-                TransportError::Closed { .. } | TransportError::Io(_) => Recovery::Reconnect,
+                TransportError::Closed { .. } => Recovery::Reconnect,
+                TransportError::Io {
+                    connecting: true, ..
+                } => Recovery::ReconnectLater,
+                TransportError::Io { .. } => Recovery::Reconnect,
                 _ => Recovery::Report,
             },
             GateError::Device(d) => match d.kind {
@@ -652,6 +784,7 @@ impl GateError {
             GateError::Protocol(_) => Recovery::Report,
             GateError::Timeout(t) => match t.op {
                 TimeoutError::REQUEST if t.menu.is_some() => Recovery::Retry,
+                TimeoutError::CONNECT => Recovery::ReconnectLater,
                 _ => Recovery::Reconnect,
             },
         }
@@ -678,7 +811,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |\n| `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
@@ -692,11 +825,13 @@ mod tests {
         kind: NegotiationKind,
         offered: &[&str],
         pinned: Option<HostKeyType>,
+        probe: bool,
     ) -> GateError {
         GateError::Transport(TransportError::Negotiation {
             kind,
             offered: offered.iter().map(|s| s.to_string()).collect(),
             pinned_type: pinned,
+            probe,
             detail: String::new(),
         })
     }
@@ -719,8 +854,25 @@ mod tests {
         })
     }
 
+    fn host_key(certificate: bool) -> GateError {
+        GateError::Transport(TransportError::HostKey {
+            pinned: pin(),
+            observed: None,
+            certificate,
+            detail: String::new(),
+        })
+    }
+
+    fn io(connecting: bool) -> GateError {
+        GateError::Transport(TransportError::Io {
+            detail: String::new(),
+            connecting,
+        })
+    }
+
     /// A device without a host key of the pinned type is a host-key change, whatever it
-    /// offered; an empty offer never claims a missing algorithm or points to Legacy.
+    /// offered; an empty offer never claims a missing algorithm or points to Legacy. From
+    /// the enrollment probe, it is the probe's key type to fix.
     #[test]
     fn a_host_key_type_mismatch_reads_as_a_key_change() {
         for offered in [&["ssh-rsa"][..], &[]] {
@@ -728,6 +880,7 @@ mod tests {
                 NegotiationKind::HostKey,
                 offered,
                 Some(HostKeyType::Ed25519),
+                false,
             );
             let text = e.to_string();
             assert!(
@@ -740,16 +893,60 @@ mod tests {
                 "{text}"
             );
             assert_eq!(e.recovery(), Recovery::ReEnroll);
+            let probe = negotiation(
+                NegotiationKind::HostKey,
+                offered,
+                Some(HostKeyType::Ed25519),
+                true,
+            );
+            let text = probe.to_string();
+            assert!(
+                text.contains("has no host key of type ssh-ed25519"),
+                "{text}"
+            );
+            assert!(text.contains("enroll without a key type"), "{text}");
+            assert_eq!(probe.recovery(), Recovery::FixConfig);
         }
-        let untyped = negotiation(NegotiationKind::HostKey, &[], None).to_string();
+        let untyped = negotiation(NegotiationKind::HostKey, &[], None, false).to_string();
         assert!(
             !untyped.contains("share no algorithm") && !untyped.contains("Legacy"),
             "{untyped}"
         );
     }
 
-    /// Every row of the table, walked with a representative error of each case, and the
-    /// table itself, character for character, in the three documents that show it.
+    /// "Only older algorithms" only when the offer holds nothing else.
+    #[test]
+    fn the_legacy_text_says_only_what_the_offer_holds() {
+        let only = negotiation(
+            NegotiationKind::KeyExchange,
+            &["diffie-hellman-group1-sha1", "ext-info-s"],
+            None,
+            false,
+        )
+        .to_string();
+        assert!(
+            only.contains("the device offers only older algorithms (diffie-hellman-group1-sha1)"),
+            "{only}"
+        );
+        let mixed = negotiation(
+            NegotiationKind::KeyExchange,
+            &["diffie-hellman-group1-sha1", "sntrup761x25519-sha512"],
+            None,
+            false,
+        )
+        .to_string();
+        assert!(
+            mixed.contains(
+                "SshPolicy::Legacy meets the device's offer (older algorithms: \
+                 diffie-hellman-group1-sha1)"
+            ) && !mixed.contains("only older"),
+            "{mixed}"
+        );
+    }
+
+    /// Every row of the table, walked with a representative error of each case; every
+    /// error's text holds one ` — `, with the action after it; and the table itself,
+    /// character for character, in the three documents that show it.
     #[test]
     fn the_recovery_table_holds_for_every_case_and_in_every_document() {
         use Recovery::*;
@@ -759,21 +956,20 @@ mod tests {
                 session_ended: ended,
             })
         };
+        let unusable = |certificate| {
+            GateError::Transport(TransportError::UnusableHostKey {
+                certificate,
+                detail: String::new(),
+            })
+        };
         let cases: Vec<(GateError, Recovery)> = vec![
-            (
-                GateError::Transport(TransportError::HostKey {
-                    pinned: pin(),
-                    observed: None,
-                    certificate: false,
-                    detail: String::new(),
-                }),
-                ReEnroll,
-            ),
+            (host_key(false), ReEnroll),
             (
                 negotiation(
                     NegotiationKind::HostKey,
                     &["ssh-rsa"],
                     Some(HostKeyType::Ed25519),
+                    false,
                 ),
                 ReEnroll,
             ),
@@ -782,6 +978,7 @@ mod tests {
                     NegotiationKind::KeyExchange,
                     &["diffie-hellman-group1-sha1"],
                     None,
+                    false,
                 ),
                 UseLegacy,
             ),
@@ -790,6 +987,7 @@ mod tests {
                     NegotiationKind::HostKey,
                     &["ssh-rsa"],
                     Some(HostKeyType::Rsa),
+                    true,
                 ),
                 UseLegacy,
             ),
@@ -810,16 +1008,29 @@ mod tests {
                 GateError::Transport(TransportError::Refused(String::new())),
                 FixConfig,
             ),
+            (host_key(true), FixConfig),
+            (unusable(true), FixConfig),
+            (
+                negotiation(
+                    NegotiationKind::HostKey,
+                    &["ssh-ed25519"],
+                    Some(HostKeyType::EcdsaP256),
+                    true,
+                ),
+                FixConfig,
+            ),
             (
                 GateError::Policy(PolicyError::NotAllowed(Menu::User)),
                 FixConfig,
             ),
             (
-                GateError::Transport(TransportError::Io(String::new())),
-                Reconnect,
+                GateError::Policy(PolicyError::FloorMenuNamed(Menu::User)),
+                FixConfig,
             ),
+            (io(true), ReconnectLater),
+            (timeout(TimeoutError::CONNECT, None), ReconnectLater),
+            (io(false), Reconnect),
             (closed(true), Reconnect),
-            (timeout(TimeoutError::CONNECT, None), Reconnect),
             (
                 timeout(TimeoutError::SESSION_TTL, Some(Menu::Interface)),
                 Reconnect,
@@ -829,8 +1040,9 @@ mod tests {
             (closed(false), Retry),
             (device(DeviceErrorKind::BadCommand), Report),
             (device(DeviceErrorKind::SyntaxError), Report),
+            (unusable(false), Report),
             (
-                negotiation(NegotiationKind::Cipher, &["aes128-ctr"], None),
+                negotiation(NegotiationKind::Cipher, &["aes128-ctr"], None, false),
                 Report,
             ),
             (
@@ -851,8 +1063,27 @@ mod tests {
                 TABLE.contains(&format!("| `{expected:?}` |")),
                 "{expected:?}"
             );
+            let text = error.to_string();
+            assert_eq!(text.matches(" — ").count(), 1, "{text}");
+            assert!(!text.ends_with(" — "), "{text}");
         }
         assert_eq!(ConfigError::new("x").recovery(), FixConfig);
+        for recovery in [
+            Retry,
+            Reconnect,
+            ReconnectLater,
+            FixConfig,
+            FixAccount,
+            ReEnroll,
+            UseLegacy,
+            Report,
+        ] {
+            assert!(!recovery.to_string().is_empty());
+            assert!(
+                TABLE.contains(&format!("| `{recovery:?}` |")),
+                "{recovery:?}"
+            );
+        }
 
         let root = env!("CARGO_MANIFEST_DIR");
         let read = |rel: &str| std::fs::read_to_string(format!("{root}/{rel}")).unwrap();

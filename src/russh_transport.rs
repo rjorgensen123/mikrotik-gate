@@ -37,7 +37,7 @@ use tokio::time::timeout;
 use crate::error::{GateError, NegotiationKind, TimeoutError, TransportError};
 use crate::transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
+    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport, check_host,
 };
 use crate::wire::printable;
 
@@ -46,8 +46,20 @@ fn russh_text(e: impl std::fmt::Display) -> String {
     printable(&e.to_string())
 }
 
+/// `TransportError::Io` from a failure on an established connection.
 fn io_err(e: impl std::fmt::Display) -> GateError {
-    GateError::Transport(TransportError::Io(russh_text(e)))
+    GateError::Transport(TransportError::Io {
+        detail: russh_text(e),
+        connecting: false,
+    })
+}
+
+/// `TransportError::Io` from a failure while connecting: no session existed.
+fn connect_io_err(e: impl std::fmt::Display) -> GateError {
+    GateError::Transport(TransportError::Io {
+        detail: russh_text(e),
+        connecting: true,
+    })
 }
 
 /// The algorithm lists a connection offers, each in order of preference, by SSH name.
@@ -297,13 +309,15 @@ impl russh::client::Handler for ClientHandler {
 /// Classify a russh error from the handshake: a key that was refused becomes
 /// `HostKey`, a failed negotiation `Negotiation`, anything else `Io`. By russh's types,
 /// not by the text of its messages.
-/// `restricted` is the host-key type the negotiation offered alone, when it did.
+/// `restricted` is the host-key type the negotiation offered alone, when it did; without
+/// a pin, the error is the enrollment probe's.
 fn classify_connect_err(
     e: russh::Error,
     pinned: Option<&HostKey>,
     restricted: Option<HostKeyType>,
     seen: Seen,
 ) -> GateError {
+    let probe = pinned.is_none();
     let detail = russh_text(&e);
     match (e, pinned) {
         (
@@ -328,6 +342,7 @@ fn classify_connect_err(
                 },
                 offered: theirs.iter().map(|a| printable(a)).collect(),
                 pinned_type: restricted,
+                probe,
                 detail,
             })
         }
@@ -336,10 +351,23 @@ fn classify_connect_err(
                 kind: NegotiationKind::Unknown,
                 offered: Vec::new(),
                 pinned_type: restricted,
+                probe,
                 detail,
             })
         }
-        (other, _) => io_err(other),
+        // The probe refuses only a key it cannot use: a certificate, or an unknown type.
+        (
+            russh::Error::UnknownKey
+            | russh::Error::WrongServerSig
+            | russh::Error::KeyChanged { .. },
+            None,
+        ) if seen.certificate || seen.key.is_none() => {
+            GateError::Transport(TransportError::UnusableHostKey {
+                certificate: seen.certificate,
+                detail,
+            })
+        }
+        (other, _) => connect_io_err(other),
     }
 }
 
@@ -486,6 +514,9 @@ impl RusshTransport {
     /// over. russh makes its own copy while it logs in, which is outside the crate's
     /// reach.
     pub async fn connect(options: ConnectOptions) -> Result<RusshTransport, GateError> {
+        options
+            .validate()
+            .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
         let ConnectOptions {
             host,
             port,
@@ -495,12 +526,6 @@ impl RusshTransport {
             ssh_policy,
             timeouts,
         } = options;
-        check_host(&host, port)
-            .and_then(|()| check_username(&username))
-            .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
-        timeouts
-            .validate()
-            .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
         if ssh_policy.is_legacy() {
             tracing::warn!(
                 event = "ssh_connect",
@@ -558,7 +583,7 @@ impl RusshTransport {
                 .await
         };
         drop(password);
-        let result = result?.map_err(io_err)?;
+        let result = result?.map_err(connect_io_err)?;
         if let russh::client::AuthResult::Failure {
             remaining_methods,
             partial_success,
@@ -567,9 +592,10 @@ impl RusshTransport {
             // A failure that names no method, from a connection that has ended, judged no
             // password: the connection ended during the login.
             if remaining_methods.iter().next().is_none() && !partial_success && handle.is_closed() {
-                return Err(GateError::Transport(TransportError::Io(
-                    "the connection ended during the login".to_string(),
-                )));
+                return Err(GateError::Transport(TransportError::Io {
+                    detail: "the connection ended during the login".to_string(),
+                    connecting: true,
+                }));
             }
             let methods: Vec<String> = remaining_methods
                 .iter()
@@ -743,7 +769,9 @@ impl Transport for RusshTransport {
             Ok(Err(e)) => {
                 // A failure on a connection that has ended is the end of the session.
                 let e = match e {
-                    GateError::Transport(TransportError::Io(detail)) if self.handle.is_closed() => {
+                    GateError::Transport(TransportError::Io { detail, .. })
+                        if self.handle.is_closed() =>
+                    {
                         GateError::Transport(TransportError::Closed {
                             detail,
                             session_ended: true,
@@ -841,7 +869,8 @@ pub async fn observe_host_key(
     let (handle, tether) = open(host, port, config, handler, &clock)
         .await?
         .map_err(|e| {
-            let err = classify_connect_err(e, None, key_type, Seen::default());
+            let seen = observed.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let err = classify_connect_err(e, None, key_type, seen);
             tracing::warn!(event = "ssh_host_key_probe_failed", host = %host, error = %err, "could not observe the host key");
             err
         })?;
@@ -854,9 +883,10 @@ pub async fn observe_host_key(
     drop(handle);
     drop(tether);
     let key = key.ok_or_else(|| {
-        GateError::Transport(TransportError::Io(
-            "the SSH connection yielded no host key to observe".to_string(),
-        ))
+        GateError::Transport(TransportError::Io {
+            detail: "the SSH connection yielded no host key to observe".to_string(),
+            connecting: true,
+        })
     })?;
     tracing::info!(
         event = "ssh_host_key_observed",

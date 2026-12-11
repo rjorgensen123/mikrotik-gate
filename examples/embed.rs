@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! cargo run --example embed --features russh-transport -- \
-//!     192.0.2.1 reader "ssh-ed25519 SHA256:…" [--ssh-policy modern|legacy] < password-file
+//!     192.0.2.1 reader "ssh-ed25519 SHA256:…" [--ssh-policy modern|legacy|custom:<names>] < password-file
 //! ```
 //!
 //! The device's settings — host, user, pin, SSH policy — come from the
@@ -49,23 +49,14 @@ struct Inventory {
     addresses: Vec<(String, String)>,
 }
 
-/// The policy: exactly the menus this application reads, and no secrets.
+/// The policy: the inventory menus of 0.1.0, a fixed list, and no secrets.
 fn policy() -> Result<Policy, PolicyError> {
-    [
-        Menu::SystemIdentity,
-        Menu::SystemResource,
-        Menu::SystemRouterboard,
-        Menu::Interface,
-        Menu::InterfaceBonding,
-        Menu::InterfaceVlan,
-        Menu::IpAddress,
-        Menu::Ipv6Address,
-    ]
-    .into_iter()
-    .fold(Policy::builder(Access::ReadOnly), |builder, menu| {
-        builder.allow(menu)
-    })
-    .build()
+    Menu::INVENTORY
+        .iter()
+        .fold(Policy::builder(Access::ReadOnly), |builder, menu| {
+            builder.allow(*menu)
+        })
+        .build()
 }
 
 fn text(records: &Records, at: usize, name: &str) -> Option<String> {
@@ -133,35 +124,30 @@ async fn read_all<T: Transport>(session: &mut Session<T>) -> Result<Inventory, G
 /// One session, opened and closed for this task. The password is moved in, and wiped by
 /// the crate after the login.
 async fn read_device(device: Device, password: SecretString) -> Result<Inventory, GateError> {
-    let mut options = ConnectOptions::new(&device.host, &device.user, password, device.pin);
-    options.ssh_policy = device.ssh_policy;
+    let options = ConnectOptions::new(&device.host, &device.user, password, device.pin)
+        .with_ssh_policy(device.ssh_policy);
     let mut session = Session::connect(options, policy()?).await?;
     let result = read_all(&mut session).await;
-    // Close whatever happened; a session that has ended has nothing left to close.
-    if !session.is_closed() {
-        let _ = session.close().await;
-    }
+    // Close whatever happened: safe after any error, and it returns Ok.
+    let _ = session.close().await;
     result
 }
 
-/// What an operator should do about an error: the crate decides it from the error alone.
-fn operator_action(error: &GateError) -> &'static str {
+/// What an operator should do about an error: the crate decides it from the error alone,
+/// and `Recovery`'s text says it. A service acts on the value: `ReconnectLater` schedules
+/// the next attempt with a wait that grows up to a cap, never a tight loop.
+fn operator_action(error: &GateError) -> String {
     match error.recovery() {
-        Recovery::Retry => "the session is usable: retry the read",
-        Recovery::Reconnect => "open a new session, with a fresh password; later if unreachable",
-        Recovery::FixConfig => "fix the stored settings, the device's SSH service, or the policy",
-        Recovery::FixAccount => {
-            "fix the account: user, password, no SSH key, a group with the ssh and read policies"
-        }
-        Recovery::ReEnroll => {
-            "not the pinned key: re-enroll only after an operator has confirmed it on the device"
-        }
-        Recovery::UseLegacy => {
-            "the device offers only older algorithms: store SshPolicy::Legacy for it, if the \
-             operator accepts them"
-        }
+        recovery @ (Recovery::Retry
+        | Recovery::Reconnect
+        | Recovery::ReconnectLater
+        | Recovery::FixConfig
+        | Recovery::FixAccount
+        | Recovery::ReEnroll
+        | Recovery::UseLegacy
+        | Recovery::Report) => recovery.to_string(),
         // `Recovery` is non-exhaustive: a case a later release adds is reported.
-        _ => "report the error text with the device's version",
+        _ => Recovery::Report.to_string(),
     }
 }
 
@@ -202,7 +188,8 @@ fn parse_args() -> Result<Device, String> {
     }
     let [host, user, pin] = positional[..] else {
         return Err(
-            "usage: embed HOST USER PIN [--ssh-policy modern|legacy] < password".to_string(),
+            "usage: embed HOST USER PIN [--ssh-policy modern|legacy|custom:<names>] < password"
+                .to_string(),
         );
     };
     Ok(Device {

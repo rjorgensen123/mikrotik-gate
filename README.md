@@ -127,10 +127,11 @@ embedding — runtime, sharing, reconnecting, offline tests — and
 [`docs/API.md`](docs/API.md).
 
 What an application gets back from a device it cannot see: every error's text ends with what to
-do, `GateError::recovery()` gives the same answer as a value — retry, reconnect, fix the
-configuration or the account, re-enroll, use the legacy SSH policy, or report — and an output
-the crate could not read is reported with its masked shape — catalogued field names and
-punctuation, never a value — so the cause can be found from the application's log alone.
+do, `GateError::recovery()` gives the same answer as a value — retry, reconnect, reconnect
+later, fix the configuration or the account, re-enroll, use the legacy SSH policy, or report —
+and an output the crate could not read is reported with its masked shape — catalogued field
+names and punctuation, never a value — so the cause can be found from the application's log
+alone.
 
 ## Test
 

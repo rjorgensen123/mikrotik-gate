@@ -401,7 +401,7 @@ fn variants_and_public_fields_match_the_contract() {
     // Positive controls.
     assert_eq!(
         code.get("enum Recovery").map(Vec::len),
-        Some(7),
+        Some(8),
         "the extractor did not read Recovery"
     );
     assert!(
@@ -495,4 +495,134 @@ fn every_feature_is_in_the_contract() {
         );
     }
     assert!(seen >= 1, "no feature found");
+}
+
+/// The type an `impl` block header is for: `impl<T: Transport> Session<T>` is `Session`,
+/// `impl Display for Menu` is `Menu`.
+fn impl_owner(header: &str) -> String {
+    let mut rest = header.trim_start_matches("impl").trim_start();
+    if rest.starts_with('<') {
+        let mut depth = 0;
+        let end = rest
+            .char_indices()
+            .find(|(_, c)| {
+                match c {
+                    '<' => depth += 1,
+                    '>' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(rest.len(), |(i, _)| i + 1);
+        rest = rest[end..].trim_start();
+    }
+    if let Some((_, target)) = rest.split_once(" for ") {
+        rest = target.trim_start();
+    }
+    let path: String = rest
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':')
+        .collect();
+    path.rsplit("::").next().unwrap_or("").to_string()
+}
+
+/// Every `pub fn` signature in `text`, keyed by the type whose `impl` block holds it
+/// (`Menu::pub fn path(self) -> &'static str`; a free function has no key), normalised:
+/// comments and attributes gone, one space between words, `mut` before a parameter and
+/// `const` before `fn` dropped, and module paths cut to the item's own name
+/// (`krypto::SecretString` is `SecretString`).
+fn signatures(text: &str) -> BTreeSet<String> {
+    let text = strip_comments_and_attributes(text);
+    let mut out = BTreeSet::new();
+    let mut blocks: Vec<String> = Vec::new();
+    let mut header_from = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => {
+                blocks.push(text[header_from..i].trim().to_string());
+                header_from = i + 1;
+            }
+            '}' => {
+                blocks.pop();
+                header_from = i + 1;
+            }
+            ';' => header_from = i + 1,
+            _ => {}
+        }
+        let rest = &text[i..];
+        if !["pub fn ", "pub async fn ", "pub const fn "]
+            .iter()
+            .any(|m| rest.starts_with(m))
+            || text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let owner = blocks
+            .iter()
+            .rev()
+            .find(|h| h.starts_with("impl"))
+            .map(|h| impl_owner(h))
+            .unwrap_or_default();
+        let end = rest.find(['{', ';']).unwrap_or(rest.len());
+        let mut sig = rest[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+        sig = sig
+            .replace("pub const fn ", "pub fn ")
+            .replace("(mut ", "(")
+            .replace(", mut ", ", ")
+            .replace("( ", "(")
+            .replace(" )", ")")
+            .replace(",)", ")");
+        // Cut module paths: a lowercase segment followed by `::`.
+        let mut from = 0;
+        while let Some(found) = sig[from..].find("::") {
+            let pos = from + found;
+            let start = sig[..pos]
+                .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .map_or(0, |i| i + 1);
+            if sig[start..pos].starts_with(|c: char| c.is_ascii_lowercase()) {
+                sig.replace_range(start..pos + 2, "");
+                from = start;
+            } else {
+                from = pos + 2;
+            }
+        }
+        out.insert(format!("{owner}::{}", sig.trim()));
+    }
+    out
+}
+
+/// Every public function and method: the signature in `docs/API.md` is the code's, as
+/// written — parameters, their types and the return type — both ways, so a name that is
+/// also a common word cannot pass for a documented method.
+#[test]
+fn every_signature_matches_the_contract() {
+    let mut code = BTreeSet::new();
+    for file in SOURCES {
+        let text = read(&format!("src/{file}"));
+        let text = text.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
+        code.extend(signatures(text));
+    }
+    let api = signatures(&contract_code(&read("docs/API.md")));
+    // Positive controls: the normalisation reads both sides alike.
+    for sig in [
+        "PolicyBuilder::pub fn allow(self, menu: Menu) -> Self",
+        "ConnectOptions::pub fn new(host: impl Into<String>, username: impl Into<String>, password: SecretString, host_key: HostKey) -> ConnectOptions",
+        "Timeouts::pub fn validate(&self) -> Result<(), ConfigError>",
+        "::pub fn is_sensitive(menu_path: &str, field: &str) -> bool",
+    ] {
+        assert!(
+            code.contains(sig),
+            "the extractor did not read «{sig}» in the code"
+        );
+        assert!(
+            api.contains(sig),
+            "the extractor did not read «{sig}» in docs/API.md"
+        );
+    }
+    let missing: Vec<_> = code.difference(&api).collect();
+    let extra: Vec<_> = api.difference(&code).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "signatures differ:\nin the code only {missing:#?}\nin docs/API.md only {extra:#?}"
+    );
 }

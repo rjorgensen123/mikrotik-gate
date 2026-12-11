@@ -16,7 +16,8 @@ async-trait = "0.1"
 ```
 
 Any tokio runtime works: `rt-multi-thread` for `#[tokio::main]`'s default multi-thread
-runtime, or `rt` alone for `#[tokio::main(flavor = "current_thread")]`.
+runtime, or `rt` alone for `#[tokio::main(flavor = "current_thread")]`. The futures of
+`Session::connect` and `Session::read` are `Send`, so a session can live in a spawned task.
 
 The password's type is `mikrotik_gate::SecretString`, which the crate re-exports from `krypto`
 with its error, `mikrotik_gate::SecretError`: the application needs no `krypto` line of its own,
@@ -67,8 +68,12 @@ type.
 
 ## 4. The policy
 
-The program builds its policy in its own source. The inventory example allows exactly the menus it
-reads, and shows no secrets:
+The program builds its policy in its own source. The data menus of 0.1.0 are `Menu::INVENTORY`, a
+fixed list that no later release changes: name it, or the exact menus — never `Menu::ALL`, which
+holds the floor menus and grows with the catalogue. Three catalogued menus are outside the
+inventory, for an application that needs them: `/radius` and `/snmp/community`, which hold secrets
+(the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are shown as
+configuration. The inventory example allows exactly the menus it reads, and shows no secrets:
 
 ```rust
 use mikrotik_gate::{Access, Menu, Policy};
@@ -101,7 +106,8 @@ use mikrotik_gate::{ConnectOptions, Policy, Session};
 # async fn connect(policy: Policy) -> Result<(), Box<dyn std::error::Error>> {
 let password = mikrotik_gate::SecretString::from_string(read_password_somehow())?;
 let key = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
-let options = ConnectOptions::new("192.0.2.1", "reader", password, key);
+let options = ConnectOptions::new("192.0.2.1", "reader", password, key).with_port(22);
+options.validate()?; // the checks connect makes, without connecting
 let mut session = Session::connect(options, policy).await?;
 println!("version: {}", session.facts().version());
 # Ok(())
@@ -109,21 +115,29 @@ println!("version: {}", session.facts().version());
 # fn read_password_somehow() -> String { String::new() }
 ```
 
-- The password is a `mikrotik_gate::SecretString` and nothing else. `SecretString::from_string`
-  moves the `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes
-  the `String` on every path; it fails with a `SecretError` when that memory cannot be had or
-  locked (krypto's `LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the secret
-  is then not made, and never placed in ordinary memory instead) or the text is longer than
-  krypto's limit (`Format`). `Display` and `Debug` print `SecretString([REDACTED], len=N)`, never
-  the secret. The example reads the
-  password from the terminal with echo off, or from standard input with `--password-stdin` —
-  never from the command line, where the process list would show it.
+- The password is a `mikrotik_gate::SecretString` and nothing else: krypto's type,
+  [documented on docs.rs](https://docs.rs/krypto/0.10.0-rc4/krypto/struct.SecretString.html),
+  built with `pub fn from_string(s: String) -> Result<SecretString, SecretError>`. It moves the
+  `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes the
+  `String` on every path; it fails with a
+  [`SecretError`](https://docs.rs/krypto/0.10.0-rc4/krypto/enum.Error.html) when that memory
+  cannot be had or locked (`LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the
+  secret is then not made, and never placed in ordinary memory instead) or the text is longer
+  than krypto's limit (`Format`). Either is `Recovery::FixConfig`: raise the process's
+  locked-memory limit, or store a shorter password. `Display` and `Debug` print
+  `SecretString([REDACTED], len=N)`, never the secret. The example reads the password from the
+  terminal with echo off, or from standard input with `--password-stdin`. An application may take
+  it from its secret store or from the environment — read once into the `String` that
+  `from_string` wipes, the variable removed — never from the command line, where the process list
+  would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
   presented; the password was not sent.
 - At open the session reads `/system/resource` once and keeps only `version`
   (`session.facts().version()`), channel included: `7.16.2 (stable)`.
 - `ConnectOptions::timeouts` bounds connecting, each request and the session's life; values out of
-  range are refused, not clamped.
+  range are refused, not clamped. `with_port`, `with_ssh_policy` and `with_timeouts` set the
+  options in a chain; `validate()` checks host, port, user name and time limits without
+  connecting, as `connect` does again before anything is sent.
 - **The SSH policy, per device: modern for RouterOS v7, commonly legacy for v6.** RouterOS v7
   negotiates with `SshPolicy::Modern`, the default. **RouterOS v6 devices commonly offer only older
   key exchanges, MACs and RSA signatures** (SHA-1, CBC, `ssh-rsa`): connect to them with `options.ssh_policy =
@@ -133,10 +147,12 @@ println!("version: {}", session.facts().version());
   the device as text — `"modern"`, `"legacy"`, `"custom:<names>"` — and read it back with
   `.parse::<SshPolicy>()`. Start with `modern`: a device that needs more fails with
   `Transport(Negotiation)`, whose `suggests_legacy()` is `true`, whose `recovery()` is
-  `Recovery::UseLegacy`, and whose text says "the device offers only older algorithms (…);
-  connect with SshPolicy::Legacy". A device that offers no host key of the pinned type is not a
-  case for Legacy: it is a host-key change, `Recovery::ReEnroll`. A legacy connection is logged at `warn`, and the added algorithms are
-  in `session.facts().extra_algorithms()`.
+  `Recovery::UseLegacy`, and whose text ends "connect with SshPolicy::Legacy" — after "the device
+  offers only older algorithms (…)", or, when it offers other algorithms too, "SshPolicy::Legacy
+  meets the device's offer (older algorithms: …)". A device that offers no host key of the pinned
+  type is not a case for Legacy: it is a host-key change, `Recovery::ReEnroll`. A legacy
+  connection is logged at `warn`, and the added algorithms are in
+  `session.facts().extra_algorithms()`.
 - The pin is best stored in the typed form, `ssh-ed25519 SHA256:…`, which also restricts the
   negotiation to that key type. A bare fingerprint, `SHA256:…`, is accepted for stores that hold
   only that; `"…".parse::<HostKey>()` reads both. `session.facts().host_key()` is the key the
@@ -196,13 +212,17 @@ A `Protocol` or `Timeout` error may carry the complete records the parser accept
 says how many bytes of the output it dropped and where; it never carries the text it could not
 read. A `Protocol` error carries the **masked shape** of what it could not read — the offending
 line and the one before, every byte replaced by its class (`a` letter, `9` digit, `*` other, `^`
-control), lengths kept; only `=`, `:`, quotes, backslashes, spaces, `;;;`, the due record number,
-the legend's flag letters and the catalogue's field names for the menu at a field's place stay,
-and standard error, comment text and continuation lines are masked whole — so a format mismatch
-can be fixed from the application's log without any device data in it.
+control), lengths kept. Structure shows only on a line the parser accepted as a record's start or
+a property: its record number, the legend's flag letters, `;;;`, and the catalogue's field names
+for the menu at a field's place; `=`, `:`, quotes, backslashes and spaces stay everywhere. Other
+lines — standard error, comment text, continuation lines — are masked whole. A secret's value is
+`[redacted]`, without its length, and in a secret-bearing menu so is every value and every line
+without structure. A format mismatch can so be fixed from the application's log without any
+device data in it.
 
-**Every error's text ends with what to do**, after ` — `: logging `error.to_string()` gives the
-operator the action. `error.recovery()` gives the same answer as a value; the table is in §9.
+**Every error's text ends with what to do**, after its last ` — `: logging `error.to_string()`
+gives the operator the action. `error.recovery()` gives the same answer as a value, and
+`Recovery`'s `Display` a short text for an operator; the table is in §9.
 
 ## 8. What happens before anything is sent, and reading output yourself
 
@@ -242,24 +262,34 @@ or hold a shared one in a `tokio::sync::Mutex`.
 **Lifecycle.** A session lives for one task, at most `Timeouts::total` (five minutes by default,
 within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
 `GateError::recovery()` decides from the error alone what to do — whether the session is still
-usable (`Retry`) or a new one is needed (`Reconnect`) — without the caller tracking whether it
-was connecting or reading. `ConfigError::recovery()` is always `FixConfig`. `Recovery` is
-`#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`.
+usable (`Retry`), a new one is needed (`Reconnect`), or the device was not reached
+(`ReconnectLater`) — without the caller tracking whether it was connecting or reading.
+`ConfigError::recovery()` is always `FixConfig`, and so is a `SecretError`. `Recovery` is
+`#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`. `Session::is_closed()` says only
+whether the connection has ended or the lifetime passed: after `Transport(Io)` on a live
+connection it may still be `false` while `recovery()` says `Reconnect`. Follow `recovery()`.
 
 | Error | `recovery()` | What to do |
 |---|---|---|
-| `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
+| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
-| `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |
-| `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |
-| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |
-| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
+| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
+| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |
+| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
+| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+
+`Retry` holds only while the session is open; once `is_closed()` is `true`, open a new one.
+`Reconnect` may follow at once. `ReconnectLater` waits: a first wait of seconds, longer each time
+up to a cap of minutes, never a tight loop.
 
 **Reconnecting needs the password again.** `ConnectOptions` takes the `SecretString` by value,
 the crate wipes it after the login, and it is not `Clone`: fetch it from the application's store
-for every session. Close a session with `close()`; one that is dropped ends its connection too,
-without the SSH disconnect message.
+for every session. Close a session with `close()`, also after an error: it is safe on a session
+whose connection has ended, sends the SSH disconnect if the connection is still there, waits at
+most five seconds, and returns `Ok(())`. One that is dropped ends its connection too, without the
+SSH disconnect message.
 
 **Enrollment.** Store a pin once, after a person has compared it with the device's own:
 
@@ -273,7 +303,10 @@ without the SSH disconnect message.
 A changed key then fails as `Transport(HostKey)`, with the key the device presented, and the
 password is not sent. A device that no longer offers a host key of the pinned type fails as
 `Transport(Negotiation)` of kind `HostKey`, with what it offered: a host-key change too,
-`Recovery::ReEnroll`, not a case for Legacy.
+`Recovery::ReEnroll`, not a case for Legacy. The probe itself, asked for a key type the device does
+not have, says so and is `Recovery::FixConfig`: enroll without a key type, or with the type the
+device offers. A host certificate, pinned or probed, is never accepted: `FixConfig`, the device
+must present its plain host key.
 
 **The model.** Read `/system/routerboard`. When it is `Reply::Absent` (v7 CHR, x86) or its one
 record says `routerboard: no` (v6 CHR), read `/system/resource` and take `board-name` instead.

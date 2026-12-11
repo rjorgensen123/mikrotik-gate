@@ -599,8 +599,9 @@ the crate cannot place, and that is a protocol error.
 The exact error types are the developer's choice; the requirement is that these cases are distinct
 and that each carries what the consumer needs to act — the observed host key and its type on a
 mismatch, the offered algorithms on a negotiation failure, the device's recognised error message
-on a device error. Each error also answers, by itself, what to do — retry, reconnect, fix the
-configuration or the account, re-enroll, use the legacy SSH policy, or report — so a consumer
+on a device error. Each error also answers, by itself, what to do — retry, reconnect, reconnect
+later when the device was not reached, fix the configuration or the account, re-enroll, use the
+legacy SSH policy, or report — so a consumer
 that cannot see the device need not reconstruct it from the phase it was in.
 
 ### 9.2 What an error may carry from the device

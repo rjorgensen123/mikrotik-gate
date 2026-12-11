@@ -226,7 +226,7 @@ impl FromStr for HostKeyType {
             .find(|t| t.name() == name)
             .ok_or_else(|| {
                 ConfigError::new(format!(
-                    "«{}» is not a host-key type — one of ssh-ed25519, ecdsa-sha2-nistp256, \
+                    "«{}» is not a host-key type: use one of ssh-ed25519, ecdsa-sha2-nistp256, \
                      ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, ssh-rsa",
                     printable(name)
                 ))
@@ -443,8 +443,10 @@ impl FromStr for ExtraAlgorithm {
             .find(|a| a.name() == name)
             .ok_or_else(|| {
                 ConfigError::new(format!(
-                    "«{}» is not an algorithm a consumer can allow outside the default set",
-                    printable(name)
+                    "«{}» is not an algorithm a consumer can allow outside the default set: use \
+                     one of {}",
+                    printable(name),
+                    extra_names()
                 ))
             })
     }
@@ -492,8 +494,9 @@ impl SshPolicy {
         }
     }
 
-    /// Whether the policy allows any algorithm of [`ExtraAlgorithm::LEGACY`]: SHA-1 key
-    /// exchange, CBC or a SHA-1 MAC. Such a connection is logged at `warn`.
+    /// Whether the policy allows any algorithm of [`ExtraAlgorithm::LEGACY`]: a SHA-1 key
+    /// exchange, CBC, a SHA-1 MAC or `ssh-rsa` (SHA-1) host-key signatures. Such a
+    /// connection is logged at `warn`.
     pub fn is_legacy(&self) -> bool {
         self.extra_algorithms()
             .iter()
@@ -515,6 +518,17 @@ impl fmt::Display for SshPolicy {
     }
 }
 
+/// Every name of [`ExtraAlgorithm::ALL`], comma-separated.
+fn extra_names() -> String {
+    ExtraAlgorithm::ALL
+        .iter()
+        .map(|a| a.name())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `modern`, `legacy`, or `custom:` and at least one SSH name, comma-separated, each
+/// once. An error names no part of the text but an algorithm it names twice.
 impl FromStr for SshPolicy {
     type Err = ConfigError;
 
@@ -524,16 +538,29 @@ impl FromStr for SshPolicy {
             "legacy" => Ok(SshPolicy::Legacy),
             _ => {
                 let names = text.strip_prefix("custom:").ok_or_else(|| {
-                    ConfigError::new(format!(
-                        "«{}» is not an SSH policy — modern, legacy, or custom:<names>",
-                        printable(text)
-                    ))
+                    ConfigError::new(
+                        "the text is not an SSH policy: use modern, legacy, or \
+                         custom:<name>,<name>…",
+                    )
                 })?;
                 let extra = names
                     .split(',')
                     .filter(|n| !n.is_empty())
-                    .map(str::parse)
+                    .map(|n| {
+                        n.parse::<ExtraAlgorithm>().map_err(|_| {
+                            ConfigError::new(format!(
+                                "the custom SSH policy names an algorithm a consumer cannot \
+                                 allow: use only {}",
+                                extra_names()
+                            ))
+                        })
+                    })
                     .collect::<Result<Vec<ExtraAlgorithm>, ConfigError>>()?;
+                if extra.is_empty() {
+                    return Err(ConfigError::new(
+                        "the custom SSH policy names no algorithm: use modern for the default set",
+                    ));
+                }
                 if let Some(twice) = extra
                     .iter()
                     .enumerate()
@@ -541,7 +568,7 @@ impl FromStr for SshPolicy {
                     .map(|(_, a)| a)
                 {
                     return Err(ConfigError::new(format!(
-                        "the SSH policy names {twice} twice"
+                        "the custom SSH policy names {twice} twice: name each algorithm once"
                     )));
                 }
                 Ok(SshPolicy::Custom(extra))
@@ -581,7 +608,7 @@ impl Timeouts {
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.max_total < Self::MIN_CEILING || self.max_total > Self::MAX_CEILING {
             return Err(ConfigError::new(format!(
-                "Timeouts::max_total is {:?} — the ceiling must be between {:?} and {:?}; \
+                "Timeouts::max_total is {:?}: the ceiling must be between {:?} and {:?}; \
                  nothing is clamped",
                 self.max_total,
                 Self::MIN_CEILING,
@@ -590,7 +617,7 @@ impl Timeouts {
         }
         if self.total < Duration::from_secs(1) || self.total > self.max_total {
             return Err(ConfigError::new(format!(
-                "Timeouts::total is {:?} — a session's lifetime must be at least 1s and at \
+                "Timeouts::total is {:?}: a session's lifetime must be at least 1s and at \
                  most max_total ({:?}); nothing is clamped",
                 self.total, self.max_total
             )));
@@ -598,7 +625,7 @@ impl Timeouts {
         for (name, value) in [("connect", self.connect), ("per_request", self.per_request)] {
             if value < Duration::from_secs(1) || value > Self::MAX_CEILING {
                 return Err(ConfigError::new(format!(
-                    "Timeouts::{name} is {value:?} — it must be at least 1s and at most {:?}; \
+                    "Timeouts::{name} is {value:?}: it must be at least 1s and at most {:?}; \
                      nothing is clamped",
                     Self::MAX_CEILING
                 )));
@@ -675,6 +702,40 @@ impl ConnectOptions {
             timeouts: Timeouts::default(),
         }
     }
+
+    /// The same options on `port`.
+    #[must_use]
+    pub fn with_port(mut self, port: u16) -> ConnectOptions {
+        self.port = port;
+        self
+    }
+
+    /// The same options under `ssh_policy`.
+    #[must_use]
+    pub fn with_ssh_policy(mut self, ssh_policy: SshPolicy) -> ConnectOptions {
+        self.ssh_policy = ssh_policy;
+        self
+    }
+
+    /// The same options with `timeouts`.
+    #[must_use]
+    pub fn with_timeouts(mut self, timeouts: Timeouts) -> ConnectOptions {
+        self.timeouts = timeouts;
+        self
+    }
+
+    /// Check the options without connecting: the host (not empty, no whitespace or
+    /// control character), the port (not 0), the user name (not empty, no `+` or control
+    /// character) and the time limits ([`Timeouts::validate`]). The first problem is the
+    /// error; its message echoes neither the host nor the user name. Connecting checks the
+    /// same, and refuses with [`TransportError::InvalidOptions`](crate::TransportError)
+    /// before anything is sent.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        check_host(&self.host, self.port)
+            .and_then(|()| check_username(&self.username))
+            .map_err(ConfigError::new)?;
+        self.timeouts.validate()
+    }
 }
 
 impl fmt::Debug for ConnectOptions {
@@ -693,45 +754,35 @@ impl fmt::Debug for ConnectOptions {
 
 /// Refuse a host that cannot be right, before it is logged or used: empty, or holding
 /// whitespace or a control character. The value is not echoed.
-// Used by the SSH transport.
-#[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
 pub(crate) fn check_host(host: &str, port: u16) -> Result<(), String> {
     let problem = if host.is_empty() {
-        Some("host is empty")
+        Some("the host is empty")
     } else if host.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        Some("host contains whitespace or a control character")
+        Some("the host holds whitespace or a control character")
     } else if port == 0 {
-        Some("port is 0")
+        Some("the port is 0")
     } else {
         None
     };
-    match problem {
-        Some(p) => Err(format!("{p} — refused before anything is sent")),
-        None => Ok(()),
-    }
+    problem.map_or(Ok(()), |p| Err(p.to_string()))
 }
 
 /// Refuse a user name that cannot be right: empty, or holding the suffix separator `+`
 /// or a control character. The value is not echoed.
-// Used by the SSH transport.
-#[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
-pub(crate) fn check_username(username: &str) -> Result<(), String> {
+fn check_username(username: &str) -> Result<(), String> {
     let problem = if username.is_empty() {
-        Some("username is empty")
+        Some("the user name is empty")
     } else if username.contains('+') {
         Some(
-            "username contains '+', which RouterOS reads as the start of terminal controls; \
-             the crate adds its own",
+            "the user name holds '+', which RouterOS reads as the start of terminal controls \
+             (the crate adds its own)",
         )
     } else if username.chars().any(char::is_control) {
-        Some("username contains a control character")
+        Some("the user name holds a control character")
     } else {
         None
     };
-    match problem {
-        Some(p) => Err(format!("{p} — refused before anything is sent")),
-        None => Ok(()),
-    }
+    problem.map_or(Ok(()), |p| Err(p.to_string()))
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ use std::time::Duration;
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Policy,
-    Recovery, Request, SshPolicy, Timeouts, Transport, TransportError,
+    Recovery, Request, Session, SshPolicy, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
@@ -202,6 +202,34 @@ async fn enrollment_reads_the_key_without_a_credential() {
     .unwrap();
     assert_eq!(key, server_pin());
     assert!(logins.lock().unwrap().is_empty());
+
+    // A key type the device does not have is the probe's to fix, not a host-key change.
+    let (port, _) = start().await;
+    let rsa = Some(HostKeyType::Rsa);
+    match observe_host_key(
+        "127.0.0.1",
+        port,
+        rsa,
+        &SshPolicy::Modern,
+        &Timeouts::default(),
+    )
+    .await
+    {
+        Err(
+            e @ GateError::Transport(TransportError::Negotiation {
+                kind: NegotiationKind::HostKey,
+                probe: true,
+                ..
+            }),
+        ) => {
+            assert!(
+                e.to_string().contains("has no host key of type ssh-rsa"),
+                "{e}"
+            );
+            assert_eq!(e.recovery(), Recovery::FixConfig);
+        }
+        other => panic!("expected a negotiation error, got {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -285,6 +313,40 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         }
         other => panic!("expected a closed channel, got {other:?}"),
     }
+
+    // At open no session exists yet: a channel closed during the version read ends it.
+    let (port, _) = start().await;
+    let opening = ConnectOptions {
+        username: CLOSES_THE_CHANNEL.into(),
+        ..self::options(port, server_pin(), PASSWORD)
+    };
+    match Session::connect(opening, policy).await {
+        Err(
+            e @ GateError::Transport(TransportError::Closed {
+                session_ended: true,
+                ..
+            }),
+        ) => assert_eq!(e.recovery(), Recovery::Reconnect),
+        Err(e) => panic!("expected the open to end, got {e}"),
+        Ok(_) => panic!("a session opened without the version"),
+    }
+}
+
+/// The futures of connecting and reading are `Send`: a session can live in a spawned
+/// task. This compiles, or the test does not build.
+#[allow(dead_code)]
+fn the_futures_are_send(
+    options: ConnectOptions,
+    policy: Policy,
+    transport: RusshTransport,
+    mut session: Session<RusshTransport>,
+) {
+    fn send<F: Send>(_: F) {}
+    send(Session::connect(options, policy.clone()));
+    send(Session::establish(transport, policy));
+    send(session.read(Menu::Interface));
+    send(session.request(Request::list(Menu::Interface)));
+    send(session.close());
 }
 
 /// A device that offers only a SHA-1 key exchange and a SHA-1 MAC, as an older RouterOS
