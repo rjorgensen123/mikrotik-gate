@@ -154,7 +154,7 @@ survey gives it [MI §8]:
 | E-mail, SMS, TR-069, MQTT, container, disk | passwords |
 | Certificates | passwords (under the floor as well) |
 | `/ip/cloud` | keys |
-| `/system/swos` | `password` |
+| `/system/swos/password` | `new-password`, `confirm-new-password` |
 
 MikroTik's page lists more than the survey names ("and others", MI §8), and the page is the v7
 manual. The implementation must:
@@ -169,21 +169,21 @@ The crate adds, by its own decision:
 | Where | Field | Reason |
 |---|---|---|
 | `/system/history` | `action`, `undo`, `redo` [MI §9] | They record changes, and a change can set a secret |
-| Any menu | a field that holds script source or command text | Code and commands can carry any secret |
+| The menus whose fields hold script source or command text, each field by name: `/system/script` `source`, `/system/scheduler` `on-event`, `/tool/netwatch` `up-script`, `down-script` and `test-script`, `/ip/dhcp-server` `lease-script`, `/ip/dhcp-client` `script`, `/ppp/profile` `on-up` and `on-down`, `/ip/hotspot/user/profile` `on-login` and `on-logout` | those fields | Code and commands can carry any secret. A script field of a menu not named here is added when its menu is catalogued |
 
-**Deliberately not treated as secret, by the owner's decision.** Both fields below are commonly
+**Deliberately not treated as secret, by design.** Both fields below are commonly
 treated as highly sensitive, but they must be readable. An operator must be able to see the value
 to troubleshoot when SNMP, or NTP authentication, does not answer, to put it on new devices, and
 to roll out new devices. Anyone who can log in to the device can almost always see the value
 anyway, so redacting it in what this crate returns protects nothing and only gets in the way. An
-SNMP v2c community grants read access to the device's SNMP data, not write, and the crate's SNMP
-scope is v2c; SNMP v3 is a later direction (SPEC §12.5), and its authentication and encryption
-passwords stay redacted until it is taken up.
+SNMP v2c community grants read access to the device's SNMP data, not write. The crate reads
+`/snmp/community` as SNMP v2c needs; reading the SNMP v3 configuration is a later direction
+(SPEC §12.5), and its authentication and encryption passwords stay redacted until it is taken up.
 
 | Where | Field | Reason |
 |---|---|---|
 | `/snmp/community` | `name`, the community name | It must be visible to whoever reads the SNMP configuration. The SNMP v3 passwords in the same menu, `authentication-password` and `encryption-password`, stay on the list |
-| `/system/ntp/key` | `key-val`, the NTP authentication key | It must be shown, although MikroTik's list marks it sensitive. It is classified as an ordinary field, so the name rule for unknown fields (section 6) does not catch it either |
+| `/system/ntp/key` | `key-val`, the NTP authentication key | It must be shown, although MikroTik's list of menus with sensitive parameters marks it sensitive (<https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/>). It is classified as an ordinary field, so the name rule for unknown fields (section 6) does not catch it either |
 
 **The allowable menus of the 0.1.0 catalogue, classified.** Every menu is classified on the way
 in (section 13):
@@ -270,9 +270,10 @@ Rules for building a policy:
 - **Showing secrets names single menus only** — never a subtree, never globally — and only menus
   the policy also allows. A program that needs one menu's secrets does not get another's because
   it sits nearby.
-- **Named sets** for common cases may be offered by the crate. They are named after the menus they
-  cover, never after a use case, and they are ordinary policy entries. Whether to offer them is
-  the developer's choice.
+- **Named sets** for common cases may be offered by the crate. The one it offers is the inventory
+  set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
+  meaning across releases — a later release does not add to it. The consumer allows its menus one
+  by one, as ordinary entries, so a policy built from it says exactly which menus it reads.
 
 When the crate gains read operations beyond listing records (SPEC §12.2), the policy will name the
 operations it allows per menu. In 0.1.0 there is one operation, and allowing a menu allows it.

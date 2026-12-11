@@ -119,8 +119,8 @@ through input that got too far. The protection sits below the thing that might b
 - **Any transport other than SSH.** The binary API is named as a later transport (section 5.8).
 - **Read operations other than listing a menu's records** — monitoring, statistics, export
   (section 12).
-- **Menus beyond those the first release needs** (section 11.2). The long-term direction is to read
-  everything (section 12.1).
+- **Menus beyond those section 11.2 names**: the menus of the five data points, and the three
+  catalogued outside them. The long-term direction is to read everything (section 12.1).
 
 What is out of scope altogether is listed in section 13.
 
@@ -270,12 +270,11 @@ it to.
 - **No trust on first use.** The crate never pins a key by itself.
 - **Enrollment without a credential.** A device presents its host key during the key exchange,
   before authentication. The crate offers a way to connect, read the key's type and fingerprint,
-  and disconnect without authenticating. That path takes no credential and no policy at all, so no
-  password can leak from it and nothing is read. It pins nothing: the step from "observed" to
-  "approved" belongs to the consumer, and should involve a person.
+  and disconnect without authenticating. That path takes no credential and no read policy, only
+  the SSH algorithm policy, so no password can leak from it and nothing is read. It pins nothing:
+  the step from "observed" to "approved" belongs to the consumer, and should involve a person.
 
-New installations of RouterOS get an Ed25519 host key; upgraded installations keep their RSA key
-[MI §5]. The crate must accept the host-key types the RouterOS SSH server offers [MI §5]. The
+The crate must accept the host-key types the RouterOS SSH server offers [MI §5]. The
 fingerprint format is the developer's choice; the requirement is that it is the form an operator
 sees in common SSH clients. The implementation must establish where RouterOS shows its own
 host-key fingerprint, so an operator can compare the observed one with the device's own.
@@ -308,14 +307,16 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
 - **The default set is the defaults of the SSH library the crate uses, without `ssh-rsa`
   (SHA-1) host-key signatures**: the modern policy. An algorithm outside that set — a key
   exchange, cipher, MAC or host-key signature algorithm — is allowed only as an explicit choice
-  by the consumer **per device**, never global, and is visible in the session's facts and in the
-  log. A legacy policy is that choice made once: the SHA-1 key exchanges and MACs, CBC ciphers
+  by the consumer **per device**, never global. What the policy allows is visible in the
+  session's facts and in the log; the algorithms the connection actually negotiated are not
+  reported. A legacy policy is that choice made once: the SHA-1 key exchanges and MACs, CBC ciphers
   and `ssh-rsa` signatures, which RouterOS v6 devices commonly need. The null cipher is never
   accepted.
 - **An upgraded device that keeps an RSA host key** [MI §5] is reached under the modern policy
   when it signs with SHA-2, and only through the explicit choice if its key can be used only
-  with `ssh-rsa` signatures. The implementation must establish which RSA signature algorithms v6 and v7 offer. The
-  first acceptance criterion (section 11.4) may need the choice on such a device.
+  with `ssh-rsa` signatures. The implementation must establish which RSA signature algorithms
+  v6 and v7 offer. The first acceptance criterion (section 11.4) may need the choice on such a
+  device.
 - When negotiation fails, the error says what the device offered. A device that offers no host
   key of the pinned type is a host-key change, not a missing algorithm: the error says so, and
   does not point to the legacy policy.
@@ -332,8 +333,9 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   before any request, the crate reads `/system/resource` [DP §2, MI §14] with one fixed command
   that must work identically on v6 and v7; the implementation must establish which. Of that read,
   only the `version` field is kept, as a fact of the session, as the device wrote it, channel
-  included [DP §2]. The rest is discarded: not returned, not logged. This is the one read the
-  crate makes that the consumer did not request. It is needed because the commands the crate
+  included [DP §2]. The rest is discarded: none of its values is returned or logged; a failed
+  version read carries only the masked shape of the output (section 9.2). This is the one read
+  the crate makes that the consumer did not request. It is needed because the commands the crate
   builds may differ between versions (section 6.3). If it fails, the session does not open.
 - **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
   for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
@@ -353,8 +355,8 @@ Two constraints apply when it is built:
 
 - **Only over TLS.** The API on port 8728 sends the password in clear text [MI §3], and the crate
   will not offer it. API-SSL on 8729 needs a certificate on every device [MI §3, §13]; that cost
-  falls on the operator, and the crate's documentation must state it. The TLS client may be
-  `nettls`. The certificate must be verified, with the same no-trust-on-first-use rule as the SSH
+  falls on the operator, and the crate's documentation must state it. The certificate must be
+  verified, with the same no-trust-on-first-use rule as the SSH
   host key.
 - **The same records.** A reply over the API has the same shape as a reply over SSH, so a consumer
   can change transport without changing anything else. Where the two give different values for
@@ -449,8 +451,8 @@ gave them.
 - **Record identity is kept where the device gives one.** The API identifies records with an
   internal id [MI §3]. The implementation must establish whether the chosen output form carries
   it, and keep it if it does. A position in a printed list is not an identity.
-- **A menu with one record** (`/system/identity`, `/system/resource`) gives a reply with one
-  record.
+- **A menu with one record** (`/system/identity`, `/system/resource`, `/system/routerboard`,
+  `/system/license`) gives a reply with one record.
 - **Redaction applies before the reply leaves the crate** (section 8).
 
 ### 6.6 Absent menus
@@ -511,10 +513,12 @@ The full model is in [FILTER.md](FILTER.md). In short:
   read-only, never as a generic refusal. The floor and default-deny apply on top of the level.
 - **Default-deny.** A session is opened with a policy; an empty policy refuses every request. A
   menu is readable only if the policy names it, alone or as part of a subtree the consumer allowed.
-- **The floor is absolute.** The crate refuses, under every policy: the device's accounts and the
-  keys that authenticate them; credential stores; certificates; files and backups; scripts and the
-  scheduler. Operations other than the read — anything that writes, executes or makes the device
-  act — cannot be expressed in a request at all. A policy that names a floor menu fails to build.
+- **The floor is absolute.** The floor refuses, under every policy, the floor menus the catalogue
+  lists: the device's accounts and the keys that authenticate them, files and backups, scripts
+  and the scheduler (FILTER §4.2). A menu that is not catalogued — a credential store or the
+  certificates among them — cannot be named at all (section 6.1). Operations other than the
+  read — anything that writes, executes or makes the device act — cannot be expressed in a
+  request at all. A policy that names a floor menu fails to build.
 - **No "all free" switch.** The model has no way to turn the policy off. FILTER §7 records this
   decision and why.
 - **Secrets are redacted unless the policy shows them for that menu.** Showing secrets names
@@ -574,7 +578,8 @@ whatever the device did. The requirements:
   (section 9.2), and is made printable first: control characters and terminal escape sequences
   never reach a log unescaped.
 - Connecting, host-key verification and mismatch, negotiation, authentication failure, policy
-  refusals and the use of an algorithm outside the default set are events the consumer can see.
+  refusals and an SSH policy that allows algorithms outside the default set are events the
+  consumer can see.
 
 ## 9. Errors and failing closed
 
@@ -585,7 +590,7 @@ Without parsing text, the consumer must be able to tell:
 | Case | Meaning | What the device saw |
 |---|---|---|
 | **Policy** | The consumer's policy refused the request, or a policy could not be built (a floor menu named, an access level that is not implemented) | Nothing |
-| **Transport** | The network, SSH, negotiation, authentication or the host key failed | Possibly a connection, never a command |
+| **Transport** | The network, SSH, negotiation, authentication or the host key failed | A connection, and the command only when the failure came while it ran (the device refused the command's channel, the channel or connection closed, or a network failure on an established connection) |
 | **Device** | The device refused or failed the command, in an error form the implementation has established | The command |
 | **Protocol** | The device's output could not be placed: a form the crate does not know, or text it cannot read with certainty | The command |
 | **Timeout** | A time limit ran out; says which | Possibly the command |
@@ -608,8 +613,8 @@ that cannot see the device need not reconstruct it from the phase it was in.
 
 Device text reaches the consumer only through the strict parser.
 
-- **A timeout, protocol or device error may carry complete records the parser accepted**, redacted
-  under the session's policy as a reply is.
+- **A timeout or protocol error may carry complete records the parser accepted**, redacted under
+  the session's policy as a reply is.
 - **A device error may carry the device's error message** only where the parser recognised it as
   an error in an established form. It is made printable.
 - **Anything else is dropped** — an incomplete tail, text the parser could not place, output past
@@ -632,7 +637,7 @@ Device text reaches the consumer only through the strict parser.
   whole, never skips a line it does not understand, and never guesses.
 - **Device input never panics the crate.** Malformed, truncated, oversized or hostile output gives
   an error.
-- **`#![forbid(unsafe_code)]`** holds for the whole crate.
+- **No unsafe code** in the whole crate.
 
 ## 10. Testing frame
 
@@ -671,9 +676,13 @@ tests call the crate's own code directly, as production calls it, on constructed
 
 Everything that needs a session — the host-key check against a device, the login, the version
 read at open, the absent-menu outcome end to end, and the example program — is verified on real
-devices by the owner, outside the automated suite. The acceptance criteria in section 11.4 are
-what those runs must show. The SSH transport's negotiation, host-key handling, the output form
-and every "must establish" in this document are established on real devices, not assumed.
+devices, outside the automated suite. The acceptance criteria in section 11.4 are what those runs
+must show. The SSH transport's negotiation, host-key handling, the output form and every "must
+establish" in this document are established on real devices, not assumed.
+
+DEVELOPMENT.md, section "Assumptions about device behaviour", lists each assumption the
+implementation makes about the device, where the code depends on it, and what an application
+sees if it is wrong.
 
 ## 11. The first release, 0.1.0
 
@@ -700,9 +709,20 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | Bridge ports | `/interface/bridge/port` | `bridge`, `interface`, `pvid`, `hw` | v6 and v7 | DP §4 |
 | Licence | `/system/license` | `software-id`, `nlevel` (hardware, x86); `system-id`, `level` (CHR) | One record. Secret-bearing: `password` | DP §2 |
 
-The catalogue for 0.1.0 holds at least these menus as allowable, and the floor menus listed in
-FILTER §4.2. The VLAN, bridge, bridge-port and licence menus are read beside the five data points,
-for the relations between interfaces and the platform's licence. The crate returns every field each menu gives, not only those in the table.
+The catalogue for 0.1.0 holds these menus as allowable, and the floor menus listed in FILTER §4.2.
+The VLAN, bridge, bridge-port and licence menus are read beside the five data points, for the
+relations between interfaces and the platform's licence. The crate returns every field each menu
+gives, not only those in the table.
+
+Three more menus are catalogued as allowable, outside the inventory set (FILTER §8), each
+classified in FILTER §5:
+
+- `/radius`, the RADIUS servers the device uses: a list menu whose shared `secret` is on
+  MikroTik's list of sensitive parameters, read with that field redacted.
+- `/snmp/community`: the SNMP v2c community name an operator needs to troubleshoot SNMP and to
+  roll out new devices; the SNMP v3 passwords in it stay redacted.
+- `/system/ntp/key` (may be absent: `key`): the NTP authentication keys an operator needs for the
+  same reasons.
 
 What the surveys leave open, the implementation must establish on real devices: the form of
 `slaves` in the chosen output [DP §5, §8]; whether and how v6 gives `type` in `/interface`, for
@@ -714,7 +734,9 @@ which the v6 sources list no such field [DP §3]; and the character set of ident
   appears on the command line or in the process list.
 - Offers the credential-free enrollment path: given only a host, it prints the device's host-key
   type and fingerprint and does nothing else.
-- Opens the session with a policy that allows exactly the menus in section 11.2, and no secrets.
+- Opens the session with a policy that allows exactly the menus of the five data points —
+  `/system/identity`, `/system/resource`, `/system/routerboard`, `/interface`,
+  `/interface/ethernet`, `/interface/bonding`, `/ip/address` and `/ipv6/address` — and no secrets.
 - Prints the five data points. The program, not the crate, decides how to present them: it marks
   the Ethernet ports by combining `/interface` with `/interface/ethernet`, and takes the model from
   `/system/resource` where `/system/routerboard` is absent or reports no routerboard. That logic
@@ -731,8 +753,9 @@ or long-term release:
 1. The example program prints the identity, the model, every interface listed by `/interface`
    with its type and state, every bonding interface with its member ports and mode, and every IPv4
    and IPv6 address with its interface — matching what the device's own console shows for the
-   same menus. A device that keeps an RSA host key may need the explicit per-device algorithm
-   choice (section 5.6).
+   same menus. A v6 device commonly needs the legacy SSH policy (older key exchanges, MACs and
+   RSA signatures), and a device that keeps an RSA host key may need the explicit per-device
+   algorithm choice (section 5.6).
 2. On a v7 device without `/system/routerboard` (CHR or x86), the routerboard request gives the
    absent-menu outcome; on a v6 CHR it gives a record that says no routerboard. In both cases the
    example takes the model from `board-name`.
@@ -744,14 +767,16 @@ or long-term release:
 5. In a list menu, values with spaces, quotes and non-ASCII characters — an interface name or a
    field value set for the purpose — come back as the bytes that were set, after the output form's
    escaping is undone. The single-record form (`/system/identity`, `/system/resource`,
-   `/system/routerboard`) and `;;;` comments are returned as printed, without unescaping.
+   `/system/routerboard`, `/system/license`) and `;;;` comments are returned as printed, without
+   unescaping.
 
 **Without hardware**, in the automated suite:
 
 6. An empty policy authorizes no request, so a session opened with it sends nothing beyond the
    fixed version read at open, whatever is requested.
-7. Every floor menu listed in FILTER §4.2 is refused under every policy the public surface can
-   build, and a policy that names one fails to build. The request type cannot express any
+7. Every floor menu the catalogue lists (FILTER §4.2, the first table) is refused under every
+   policy the public surface can build, and a policy that names one fails to build; a menu that
+   is not catalogued cannot be named at all. The request type cannot express any
    operation other than the read.
 8. A request for a menu the policy does not allow is refused by the policy, which the session
    asks before it touches the transport, and gets no command to send.
@@ -819,9 +844,9 @@ from reading.
 
 ### 12.5 SNMP v3 configuration
 
-Reading the SNMP v3 configuration in full. Its authentication and encryption passwords
-(`authentication-password`, `encryption-password` in `/snmp/community`) stay redacted until SNMP v3
-is taken up; the crate's SNMP scope is v2c, whose community name is shown (FILTER §5).
+Reading the SNMP v3 configuration in full. The crate reads `/snmp/community` as SNMP v2c needs:
+the community name is shown (FILTER §5). The SNMP v3 `authentication-password` and
+`encryption-password` stay redacted until reading the v3 configuration is taken up.
 
 ## 13. Non-goals
 
@@ -846,9 +871,10 @@ These are not gaps. They keep the crate small enough to reason about.
 - **crates.io only.** No git or path dependencies in a published release.
 - **`krypto`** for the password's secret type.
 - **`russh`** for real SSH, behind a cargo feature.
-- **`nettls`** for TLS, if a TLS client is needed (the later API transport).
+- **TLS**, for the later API transport (section 5.8), with a client chosen when that transport is
+  built.
 - **Asynchronous.** The public surface is async.
-- **`#![forbid(unsafe_code)]`.**
+- **No unsafe code.**
 - Other dependencies are the developer's choice, under the repository's dependency policy.
 
 ## 15. Versioning and compatibility

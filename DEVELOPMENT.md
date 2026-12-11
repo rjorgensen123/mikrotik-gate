@@ -33,8 +33,9 @@ spec/                 the specification, the policy model and the surveys (not p
   (allowable or floor, with the reason), its shape (`List` or `Single`), the path word that may be
   missing, and its known ordinary fields. Secret fields are not kept here: they come from
   `redact::SENSITIVE_FIELDS` by path, so the list is the single source. `Menu::command` builds the
-  command line from the path and the shape. Adding a menu: an enum variant, a `CATALOGUE` entry in
-  the same position as in `Menu::ALL`, its ordinary fields, and a CHANGELOG line naming it.
+  command line from the path and the shape. Adding a menu: an enum variant, its place in `Menu::ALL`,
+  a `CATALOGUE` entry in the same position, its ordinary fields, its classification in FILTER §5,
+  its row in the menu table of `docs/API.md`, and a CHANGELOG line naming it.
 - **`policy`** holds the rules of FILTER §1, §2 and §8. A `Policy` can only come from
   `PolicyBuilder::build` or `Policy::deny_all`, so every value has passed the rules. The floor is
   checked in `decide` before anything else, for every policy. `authorize` is the only place a
@@ -49,8 +50,8 @@ spec/                 the specification, the policy model and the surveys (not p
 - **`session`** is where the pieces meet. `Session::request` calls `Policy::authorize` before it
   touches the transport, runs the authorized command, and hands the output to
   `Authorized::read`: the choice between the console error, the list form and the properties
-  form, redaction, and the errors that carry only what the parser accepted. `Authorized::read` is
-  a pure function of the output, which is what the tests call. The version read at open is here
+  form, redaction, and the errors that carry only what the parser accepted. `Authorized::read`
+  depends only on the output (it also emits log events), which is what the tests call. The version read at open is here
   too.
 - **`transport`** is the boundary below the session. A transport gets a `Command`, which only the
   crate can build, and returns an `Output`. It keeps the time limits. Its one implementation is
@@ -104,8 +105,8 @@ How the list form is read (`parse::parse_list`):
   sequences included; output must end with a line end.
 
 How errors are read (`parse::device_message`): the whole output, one line, is
-`bad command name <word>`, `syntax error`, `expected end of command` or `not enough permissions`,
-each with an optional ` (line <n> column <n>)`. `bad command name <word>` with exactly the menu's
+`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions` or
+`not enough permissions (<n>)`, each with an optional ` (line <n> column <n>)`. `bad command name <word>` with exactly the menu's
 `may_be_absent` word is the absent outcome; every other recognised line is a device error, and
 anything else a protocol error.
 
@@ -123,6 +124,38 @@ whether the forms hold on a given version:
   `name: value` per line;
 - several exec channels may be opened in turn on one SSH connection;
 - `<user>+ct` is accepted as the login of `<user>`.
+
+## Assumptions about device behaviour
+
+What the crate assumes about RouterOS where the specification says it must be established on real
+devices (SPEC §10.2), where the code depends on it, and what an application sees if the assumption
+is wrong. Output captured from a device decides each one; the list above of points that decide the
+forms is the parser's side of the same assumptions.
+
+| # | The crate assumes | Where it depends on it | If it is wrong |
+|---|---|---|---|
+| 1 | Both consoles take a path written with spaces (`/interface bridge port`) | `Menu::command` | `Device` of kind `BadCommand` or `SyntaxError`: `Report` |
+| 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
+| 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
+| 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig` |
+| 5 | A command has ended once the device has sent its exit status and end-of-file | `russh_transport`: the command loop | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended |
+| 6 | Records come on standard output; standard error carries only a console error | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
+| 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
+| 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
+| 9 | RouterOS v7 negotiates under `SshPolicy::Modern`; v6 commonly needs `Legacy` | `SshPolicy`, `ExtraAlgorithm::LEGACY` | `Transport(Negotiation)`: `UseLegacy`, or `Report` when the legacy set does not meet the offer |
+| 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
+| 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
+| 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
+| 13 | The list form quotes every string value, escapes `"`, `\` and non-ASCII bytes, and wraps only between fields; the properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged | `parse::parse_list`, `parse::parse_single` | `Protocol` with a masked shape: `Report` |
+| 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
+| 15 | A missing menu answers `bad command name <word>` with the catalogue's word, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
+| 16 | Quoted values write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
+| 17 | `slaves` in `/interface/bonding` holds the member names separated by commas, empty for none | the guidance and the examples only | the crate returns the value as printed; an application's split gives the wrong members |
+| 18 | `/interface` gives `type` on v6 as on v7 | the guidance and the examples only | `Record::text("type")` is `None` |
+| 19 | Identity on v6 may hold any bytes | nothing: values are bytes | `Record::text` is `None` for a value that is not UTF-8; `Value::as_bytes` gives it |
+| 20 | Certificates, PPP secrets, User Manager and the Dude are reachable only through menus the catalogue does not hold | the catalogue | nothing: a menu not catalogued cannot be named |
+| 21 | `SENSITIVE_FIELDS` holds every secret field of the catalogued menus on v6 and v7 | `redact` | in a secret-bearing menu an unlisted field is redacted; elsewhere a secret whose name holds no hint word is returned, and listed in `Records::unknown_fields` |
+| 22 | `<user>+ct` is accepted as the login of `<user>` | `TERMINAL_SUFFIX`, the login | `Transport(AuthRejected)`: `FixAccount` |
 
 ## Build forms
 
