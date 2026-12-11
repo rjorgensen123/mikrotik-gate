@@ -190,7 +190,13 @@ pub enum TransportError {
         partial_success: bool,
     },
     /// The device refused to run the command over SSH, or to open a channel for it.
-    Refused(String),
+    Refused {
+        /// What was refused, in words.
+        detail: String,
+        /// Whether the device gave a resource shortage as the reason it opened no channel:
+        /// a transient refusal. `false` for every other refusal.
+        resource_shortage: bool,
+    },
     /// A command did not complete: its connection ended, the device closed its channel
     /// before end-of-file, or the command ended on a signal.
     Closed {
@@ -421,9 +427,17 @@ impl fmt::Display for TransportError {
                     )
                 }
             }
-            TransportError::Refused(why) => write!(
+            TransportError::Refused {
+                detail,
+                resource_shortage: true,
+            } => write!(
                 f,
-                "the device refused the command: {why} — check the device's SSH service and \
+                "the device refused the command: {detail} — the device is short of resources: \
+                 try again later, backing off"
+            ),
+            TransportError::Refused { detail, .. } => write!(
+                f,
+                "the device refused the command: {detail} — check the device's SSH service and \
                  that the account's group has the ssh policy"
             ),
             TransportError::Closed {
@@ -673,7 +687,8 @@ pub enum Recovery {
     /// Open a new session, with a fresh password: the device was reached, and the
     /// session ended or its state is not known.
     Reconnect,
-    /// The device was not reached: try again later, with a fresh password, backing off —
+    /// The device was not reached, or was short of resources: try again later, with a fresh
+    /// password, backing off —
     /// a first wait of seconds, longer each time up to a cap, never a tight loop.
     ReconnectLater,
     /// Fix the stored settings, the device's SSH service or host-key setting, the policy
@@ -696,7 +711,9 @@ impl fmt::Display for Recovery {
         f.write_str(match self {
             Recovery::Retry => "retry the read: the session is usable",
             Recovery::Reconnect => "open a new session, with a fresh password",
-            Recovery::ReconnectLater => "the device was not reached: try again later, backing off",
+            Recovery::ReconnectLater => {
+                "the device was not reached or is short of resources: try again later, backing off"
+            }
             Recovery::FixConfig => {
                 "fix the stored settings, the device's SSH service or host key, the policy, or \
                  the locked-memory limit"
@@ -774,7 +791,10 @@ impl GateError {
             GateError::Policy(_) => Recovery::FixConfig,
             GateError::Transport(t) => match t {
                 TransportError::InvalidOptions(_)
-                | TransportError::Refused(_)
+                | TransportError::Refused {
+                    resource_shortage: false,
+                    ..
+                }
                 | TransportError::HostKey {
                     certificate: true, ..
                 }
@@ -788,6 +808,7 @@ impl GateError {
                     Some(false) => Recovery::ReEnroll,
                     None => Recovery::Report,
                 },
+                TransportError::Refused { .. } => Recovery::ReconnectLater,
                 TransportError::AuthRejected { .. } => Recovery::FixAccount,
                 // A channel the device closes early may close the same way at every
                 // attempt: a retry is never the answer.
@@ -845,7 +866,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
@@ -991,6 +1012,12 @@ mod tests {
                 session_ended: ended,
             })
         };
+        let refused = |resource_shortage| {
+            GateError::Transport(TransportError::Refused {
+                detail: String::new(),
+                resource_shortage,
+            })
+        };
         let unusable = |certificate| {
             GateError::Transport(TransportError::UnusableHostKey {
                 certificate,
@@ -1039,10 +1066,8 @@ mod tests {
                 GateError::Transport(TransportError::InvalidOptions(String::new())),
                 FixConfig,
             ),
-            (
-                GateError::Transport(TransportError::Refused(String::new())),
-                FixConfig,
-            ),
+            (refused(false), FixConfig),
+            (refused(true), ReconnectLater),
             (host_key(true), FixConfig),
             (unusable(true), FixConfig),
             (

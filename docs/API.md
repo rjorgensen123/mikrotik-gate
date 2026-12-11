@@ -451,7 +451,7 @@ connecting (`connect`, 30 s), each request (`per_request`, 60 s) and the session
 to 10 minutes, so a `total` above 5 minutes needs `max_total` raised with it. It has no
 keepalive, no retry and no reconnect. Whether it is still usable after an error is said by the
 error itself, `GateError::recovery()` (§7): `Retry` when it is, `Reconnect` when a new session is
-needed, `ReconnectLater` when the device was not reached. Opening — `connect` or `establish` —
+needed, `ReconnectLater` when the device was not reached or is short of resources. Opening — `connect` or `establish` —
 fails, and no session exists, with `Transport(InvalidOptions | HostKey | Negotiation |
 AuthRejected)`, `Transport(Io)` with `connecting`, or `Timeout(op: "ssh-connect")` while
 connecting, `Timeout(op: "session-ttl")` when `total` runs out before the connection is made,
@@ -707,7 +707,7 @@ pub enum TransportError {
     },
     UnusableHostKey { certificate: bool, detail: String }, // a host key that cannot be used
     AuthRejected { username: String, remaining_methods: Vec<String>, partial_success: bool },
-    Refused(String),
+    Refused { detail: String, resource_shortage: bool }, // resource_shortage: a transient refusal
     Closed { detail: String, session_ended: bool }, // false: only the command's channel closed
     Io { detail: String, connecting: bool },        // connecting: no session existed
 }
@@ -758,7 +758,7 @@ impl GateError {
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, the policy refused a request, or a read was handed the output of another command (`OutputOfAnotherCommand`) | Nothing; for the output of another command, that command |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
@@ -776,8 +776,8 @@ crate documentation and `docs/Usage.md`, and a test holds it to the code:
 | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
-| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
-| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
+| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
+| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
 | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
@@ -809,7 +809,8 @@ with SshPolicy::Legacy", after "the device offers only older algorithms (<names>
 holds nothing else, or "SshPolicy::Legacy meets the device's offer (older algorithms: <names>)"
 when it holds other algorithms too; otherwise it says to report it — with an empty `offered` it
 claims no missing algorithm. `InvalidOptions` says what is wrong, that nothing was sent, and to
-fix the connection options; `Refused` to check the SSH service and the `ssh` policy; `Closed`
+fix the connection options; `Refused` to check the SSH service and the `ssh` policy, or, with
+`resource_shortage`, that the device is short of resources and to try again later, backing off; `Closed`
 that the session has ended, or that the command did not complete, and that a new session is
 needed; `Io` while connecting that the device was not reached and to try again
 later, and otherwise that the connection's state is unknown and a new session is needed; `Device`
@@ -905,7 +906,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   when time runs out the channel is closed and the output so far ends `TimedOut`. The channel
   of a `run` that is cancelled — its future dropped — is closed before the next command's
   channel is opened, or at `close`. An exec the
-  device refuses, or a channel open it refuses, is `Refused`; a channel that cannot be opened
+  device refuses, or a channel open it refuses, is `Refused` — with `resource_shortage` when the
+  device gives a resource shortage as the reason, which is transient (`ReconnectLater`); a channel that cannot be opened
   because the connection is gone is `Closed`. Another failure on a live connection is `Io` with
   `connecting: false`. Output past `MAX_OUTPUT_BYTES` is dropped and the channel closed
   (`Overflow`).

@@ -698,11 +698,14 @@ async fn exchange(
     slot: &mut Option<russh::Channel<russh::client::Msg>>,
 ) -> Result<(), GateError> {
     let opened = handle.channel_open_session().await.map_err(|e| match e {
-        russh::Error::ChannelOpenFailure(_) => {
-            GateError::Transport(TransportError::Refused(format!(
-                "the device opened no channel for the command: {}",
-                russh_text(&e)
-            )))
+        russh::Error::ChannelOpenFailure(ref reason) => {
+            GateError::Transport(TransportError::Refused {
+                resource_shortage: *reason == russh::ChannelOpenFailure::ResourceShortage,
+                detail: format!(
+                    "the device opened no channel for the command: {}",
+                    russh_text(&e)
+                ),
+            })
         }
         other => io_err(other),
     })?;
@@ -722,9 +725,10 @@ async fn exchange(
             russh::ChannelMsg::ExitStatus { exit_status } => out.exit_status = Some(exit_status),
             russh::ChannelMsg::Eof => eof = true,
             russh::ChannelMsg::Failure => {
-                return Err(GateError::Transport(TransportError::Refused(
-                    "the device refused to run a command over SSH".to_string(),
-                )));
+                return Err(GateError::Transport(TransportError::Refused {
+                    detail: "the device refused to run a command over SSH".to_string(),
+                    resource_shortage: false,
+                }));
             }
             // After end-of-file the device sends no more data: a close then ends the
             // command, with or without an exit status.

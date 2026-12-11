@@ -42,6 +42,8 @@ Every notable change to this crate is recorded here. The format follows
   `Retry`, since the device may fail the same way at every attempt.
 - A cancelled read no longer leaves its SSH channel open on the device: the transport closes it
   before the next command's channel is opened, or at `close`.
+- `TransportError::Refused` is a struct variant with `detail` and `resource_shortage`; a channel
+  the device refuses for want of resources is transient, `ReconnectLater`, no longer `FixConfig`.
 - A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
   and flags are checked against the legend in constant time: a hostile legend no longer makes
   one reply cost minutes of CPU.
