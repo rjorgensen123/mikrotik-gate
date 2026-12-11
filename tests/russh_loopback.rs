@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The real SSH transport against russh's own SSH server on the loopback interface.
 //!
-//! The server does SSH only — the key exchange, the password login and, for one test,
-//! an exec channel it drops with the connection — and writes no RouterOS output: what a
-//! RouterOS device answers needs a real device; the automated suite does not cover it. Its host key is
-//! made in memory from a fixed seed. These tests show what only a connection can: that
+//! The server does SSH only — the key exchange, the password login and exec channels it
+//! ends in the ways the tests name — and writes no RouterOS output but one CONSTRUCTED
+//! `name:` line: what a RouterOS device answers needs a real device; the automated suite
+//! does not cover it. Its host key is made in memory from a fixed seed. These tests show what only a connection can: that
 //! the host key is checked, by type and fingerprint, before the password is sent; that
 //! enrollment reads the key with no credential; and that the crate logs in with its own
 //! terminal suffix.
@@ -37,6 +37,13 @@ struct Server {
 /// The user for whom the server closes an exec channel without an exit status, rather
 /// than ending the connection.
 const CLOSES_THE_CHANNEL: &str = "closes-the-channel";
+
+/// The user for whom the server answers an exec with `ANSWER`, end-of-file and the
+/// channel's close, and no exit status.
+const ENDS_WITHOUT_STATUS: &str = "ends-without-status";
+
+/// CONSTRUCTED: `/system identity print`.
+const ANSWER: &str = "  name: router-1\r\n";
 
 impl russh::server::Handler for Server {
     type Error = russh::Error;
@@ -78,6 +85,11 @@ impl russh::server::Handler for Server {
         session.channel_success(channel)?;
         if self.user.starts_with(CLOSES_THE_CHANNEL) {
             // A close with neither an exit status nor end-of-file.
+            return session.close(channel);
+        }
+        if self.user.starts_with(ENDS_WITHOUT_STATUS) {
+            session.data(channel, ANSWER.as_bytes().to_vec())?;
+            session.eof(channel)?;
             return session.close(channel);
         }
         // An error from the handler ends the session, and the connection with it.
@@ -307,12 +319,34 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
                 ..
             }),
         ) => {
-            assert_eq!(e.recovery(), Recovery::Retry);
+            // It may close the same way at every attempt: no retry.
+            assert_eq!(e.recovery(), Recovery::Reconnect);
             let detail = e.to_string();
             assert!(detail.contains("channel"), "{detail}");
         }
         other => panic!("expected a closed channel, got {other:?}"),
     }
+
+    // End-of-file and the channel's close, with no exit status, complete the command.
+    let (port, _) = start().await;
+    let ends = ConnectOptions {
+        username: ENDS_WITHOUT_STATUS.into(),
+        ..self::options(port, server_pin(), PASSWORD)
+    };
+    let mut transport = RusshTransport::connect(ends)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    let output = transport
+        .run(authorized.command())
+        .await
+        .expect("a command that ends without an exit status completes");
+    assert!(format!("{output:?}").contains("exit_status: None"));
+    let reply = authorized.clone().read(output).unwrap();
+    assert_eq!(
+        reply.single().and_then(|r| r.text("name")),
+        Some("router-1")
+    );
 
     // At open no session exists yet: a channel closed during the version read ends it.
     let (port, _) = start().await;

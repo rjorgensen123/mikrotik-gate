@@ -191,13 +191,13 @@ pub enum TransportError {
     },
     /// The device refused to run the command over SSH, or to open a channel for it.
     Refused(String),
-    /// A command ended before it should have: its connection ended, or the device closed
-    /// its channel before the command ended.
+    /// A command did not complete: its connection ended, the device closed its channel
+    /// before end-of-file, or the command ended on a signal.
     Closed {
         /// What ended, in words.
         detail: String,
         /// Whether the connection, and so the session, has ended. `false` when only the
-        /// command's channel closed: the session is usable.
+        /// command's channel closed.
         session_ended: bool,
     },
     /// The network or SSH failed.
@@ -435,7 +435,7 @@ impl fmt::Display for TransportError {
             ),
             TransportError::Closed { detail, .. } => write!(
                 f,
-                "closed: {detail} — the session is usable: retry the read"
+                "closed: {detail}; the command did not complete — open a new session"
             ),
             TransportError::Io {
                 detail,
@@ -789,10 +789,8 @@ impl GateError {
                     None => Recovery::Report,
                 },
                 TransportError::AuthRejected { .. } => Recovery::FixAccount,
-                TransportError::Closed {
-                    session_ended: false,
-                    ..
-                } => Recovery::Retry,
+                // A channel the device closes early may close the same way at every
+                // attempt: a retry is never the answer.
                 TransportError::Closed { .. } => Recovery::Reconnect,
                 TransportError::Io {
                     connecting: true, ..
@@ -847,7 +845,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
@@ -1083,7 +1081,7 @@ mod tests {
             (timeout(TimeoutError::REQUEST, None), Reconnect),
             (timeout("consumer-op", Some(Menu::Interface)), Reconnect),
             (timeout(TimeoutError::REQUEST, Some(Menu::Interface)), Retry),
-            (closed(false), Retry),
+            (closed(false), Reconnect),
             (device(DeviceErrorKind::BadCommand), Report),
             (device(DeviceErrorKind::SyntaxError), Report),
             (unusable(false), Report),

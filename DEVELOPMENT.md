@@ -143,7 +143,7 @@ forms is the parser's side of the same assumptions.
 | 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
 | 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
 | 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig` |
-| 5 | A command has ended once the device has sent its exit status and end-of-file. MikroTik's manual and forum give the status as always 0, with errors written as output | `russh_transport`: the command loop; `Authorized::read` | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended; a status other than 0 with output that is not a console error is `Protocol`: `Report` |
+| 5 | A command has completed once the device has sent end-of-file and either its exit status or the channel's close; whether the status always comes before the close is not relied on. MikroTik's manual and forum give the status as always 0, with errors written as output | `russh_transport`: the command loop; `Authorized::read` | a channel closed before end-of-file is `Transport(Closed)`: `Reconnect`; a status other than 0 with output that is not a console error is `Protocol`: `Report` |
 | 6 | Records come on standard output; standard error carries only a console error. Published sources give console errors as ordinary output, which the crate reads from either stream | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
 | 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
 | 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
@@ -202,7 +202,8 @@ What each test file covers:
 - `tests/russh_loopback.rs` (feature) — against an in-process SSH server that does SSH only: the
   pin checked before the password, the pinned type, enrollment and a probe key type the device
   lacks, the login suffix, a connection or channel that ends before the command does — at open,
-  the open ends with it — and a device offering only a SHA-1 key exchange and MAC, refused under
+  the open ends with it — a command that completes with end-of-file and the channel's close and
+  no exit status, and a device offering only a SHA-1 key exchange and MAC, refused under
   `Modern` and reached under `Legacy`; the connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
   re-exports, each enum's variants and each struct's public fields, every public function's

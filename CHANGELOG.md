@@ -36,6 +36,10 @@ Every notable change to this crate is recorded here. The format follows
 - An exit status other than 0, with output that is not a console error the crate recognises, is
   a protocol error that names the status: empty output with status 1 was read as a menu without
   records.
+- A command over SSH has completed once end-of-file has come and either the exit status or the
+  channel's close: a device that sends no exit status could not be read. A channel closed before
+  end-of-file, and an exit signal, are `Transport(Closed)` with recovery `Reconnect`, no longer
+  `Retry`, since the device may fail the same way at every attempt.
 - A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
   and flags are checked against the legend in constant time: a hostile legend no longer makes
   one reply cost minutes of CPU.

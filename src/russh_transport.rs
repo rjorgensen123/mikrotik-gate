@@ -675,14 +675,15 @@ impl Collected {
     }
 }
 
-/// Run `command` on a channel of its own, and collect what it writes until the device
-/// ends the command — or the output passes the bound. The channel is put in `slot` as
-/// soon as it is open, so the caller can close it when time runs out.
+/// Run `command` on a channel of its own, and collect what it writes until the command
+/// has completed — or the output passes the bound. The channel is put in `slot` as soon
+/// as it is open, so the caller can close it when time runs out.
 ///
-/// The command has ended as soon as the device has sent both its exit status and
-/// end-of-file; the transport does not wait for the channel's close after that. A channel
-/// the device closes before both have arrived, and a connection that ends, are
-/// `TransportError::Closed`, never a complete output.
+/// The command has completed at the first of: end-of-file and an exit status have both
+/// arrived; or the channel has closed after end-of-file. The exit status is kept when it
+/// came, and is `None` otherwise: the transport does not depend on the device sending one.
+/// A channel the device closes before end-of-file, an exit signal, and a connection that
+/// ends are `TransportError::Closed`, never a complete output.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
@@ -718,19 +719,29 @@ async fn exchange(
                     "the device refused to run a command over SSH".to_string(),
                 )));
             }
+            // After end-of-file the device sends no more data: a close then ends the
+            // command, with or without an exit status.
+            russh::ChannelMsg::Close if eof => return Ok(()),
             russh::ChannelMsg::Close => {
-                // A close before the exit status and end-of-file have both arrived: the
-                // command did not end, and what came may be cut short.
+                // A close before end-of-file: the command did not complete, and what came
+                // may be cut short.
                 return Err(GateError::Transport(TransportError::Closed {
-                    detail: "the device closed the command's channel before the command ended"
+                    detail: "the device closed the command's channel before its end-of-file"
                         .to_string(),
+                    session_ended: false,
+                }));
+            }
+            russh::ChannelMsg::ExitSignal { .. } => {
+                // The signal's name and message are the device's text, and are not kept.
+                return Err(GateError::Transport(TransportError::Closed {
+                    detail: "the command ended on a signal".to_string(),
                     session_ended: false,
                 }));
             }
             _ => {}
         }
-        // After end-of-file the device sends no more data: with the exit status as well,
-        // the command has ended, without waiting for the channel to close.
+        // With end-of-file and the exit status, the command has completed, without
+        // waiting for the channel to close.
         if eof && out.exit_status.is_some() {
             let _ = channel.close().await;
             return Ok(());
