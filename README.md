@@ -26,8 +26,9 @@ trusted to do it responsibly.**
 
 ## Status
 
-Pre-release. A read-only proof of concept for MikroTik RouterOS v6 and v7; not ready for
-unattended production use.
+**0.1.0-rc1 is the first release candidate, and it is not ready for production.** It reads
+configuration and state from MikroTik RouterOS v6 and v7 over SSH, read-only, through the policy.
+Its output forms are built from MikroTik's documentation; real devices decide them.
 
 ## Why this crate exists
 
@@ -81,12 +82,12 @@ configuration, log in with SSH keys, pool or retry connections, or interpret wha
 
 ## Getting started
 
-The SSH transport is the `russh-transport` feature; the password is a `krypto::SecretString`.
+The SSH transport is the `russh-transport` feature; the password is a `krypto::SecretString`,
+which the crate re-exports as `mikrotik_gate::krypto::SecretString`.
 
 ```toml
 [dependencies]
-mikrotik-gate = { version = "…", features = ["russh-transport"] }
-krypto = "0.10.0-rc4"
+mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
 ```
 
 Learn the device's host key — no credential is sent — and have a person compare it with the
@@ -105,7 +106,9 @@ cargo run --example inventory --features russh-transport -- \
 ```
 
 Use a RouterOS account with only the `ssh` and `read` policies and no SSH key of its own. The
-walkthrough is [`docs/Usage.md`](docs/Usage.md).
+walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
+session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9
+and [`examples/embed.rs`](examples/embed.rs).
 
 ## Test
 

@@ -9,10 +9,12 @@ the policy rules in prose are in [`Filter.md`](Filter.md).
 
 ```toml
 [dependencies]
-mikrotik-gate = { version = "…", features = ["russh-transport"] }
-krypto = "0.10.0-rc4"   # the password's secret type
+mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
+
+The password's type is `mikrotik_gate::krypto::SecretString`: the crate re-exports `krypto`, so
+the application needs no `krypto` line of its own, and the two can never be different versions.
 
 Without `russh-transport` the crate builds without russh and tokio: the catalogue, the policy,
 the parser and redaction, and a `Session` over a transport of your own.
@@ -90,7 +92,7 @@ wrote them.
 use mikrotik_gate::{ConnectOptions, Policy, Session};
 
 # async fn connect(policy: Policy) -> Result<(), Box<dyn std::error::Error>> {
-let password = krypto::SecretString::from_string(read_password_somehow())?;
+let password = mikrotik_gate::krypto::SecretString::from_string(read_password_somehow())?;
 let key = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
 let options = ConnectOptions::new("192.0.2.1", "reader", password, key);
 let mut session = Session::connect(options, policy).await?;
@@ -100,7 +102,7 @@ println!("version: {}", session.facts().version());
 # fn read_password_somehow() -> String { String::new() }
 ```
 
-- The password is a `krypto::SecretString` and nothing else. The example reads it from the
+- The password is a `mikrotik_gate::krypto::SecretString` and nothing else. The example reads it from the
   terminal with echo off, or from standard input with `--password-stdin` — never from the command
   line, where the process list would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
@@ -110,8 +112,13 @@ println!("version: {}", session.facts().version());
 - `ConnectOptions::timeouts` bounds connecting, each request and the session's life; values out of
   range are refused, not clamped.
 - An older device may need an algorithm outside the SSH library's defaults: allow it for that
-  device only, `options.extra_algorithms.push(ExtraAlgorithm::KexDhGroup14Sha1)`. The use is logged
-  at `warn` and is in `session.facts().extra_algorithms()`.
+  device only, `options.extra_algorithms.push(ExtraAlgorithm::KexDhGroup14Sha1)`, or the whole
+  SHA-1 and CBC set for a device an application flags as legacy,
+  `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec()`. The use is logged at `warn` and is
+  in `session.facts().extra_algorithms()`.
+- The pin may be the typed form, `ssh-ed25519 SHA256:…`, or the bare fingerprint, `SHA256:…`;
+  `"…".parse::<HostKey>()` reads both. The typed form also restricts the negotiation to that key
+  type.
 
 ## 6. Reading
 
@@ -192,7 +199,84 @@ assert_eq!(reply.records().unwrap().records()[0].text("name"), Some("router-1"))
 The crate has no mock transport and no test mode. What needs a device — the login, the version
 read, absent menus end to end — needs a real device; the automated suite does not cover it.
 
-## 9. Logging
+## 9. Embedding in an application
+
+`examples/embed.rs` is the pattern this section describes: one device read as a task of its own,
+every error turned into an operator action.
+
+**Runtime.** The SSH transport runs on tokio: the application calls it from a tokio runtime,
+current-thread or multi-thread. A `Session<RusshTransport>` is `Send`, so it can move into a
+spawned task; it is used through `&mut self`, one request at a time. Open one session per task,
+or hold a shared one in a `tokio::sync::Mutex`.
+
+**Lifecycle.** A session lives for one task, at most `Timeouts::total` (five minutes by default,
+within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
+
+| What came back | The session after it | Operator action |
+|---|---|---|
+| `Transport(HostKey)` | none was opened | wrong device or someone in between: do not retry; compare the key with the device's own |
+| `Transport(AuthRejected)` | none was opened | wrong user or password, or the user has an SSH key on the device (`partial_success`: the device wants more than a password) |
+| `Transport(Negotiation)` | none was opened | no common algorithm: set the device's legacy flag (`ExtraAlgorithm::LEGACY`) or upgrade it |
+| `Transport(InvalidOptions)`, `ConfigError` | none was opened | fix the stored settings |
+| `Transport(Io)`, `Timeout(op: "ssh-connect")` | none was opened | unreachable: retry later |
+| `Policy(_)` | usable; nothing was sent | a programming error: the policy does not allow the read |
+| `Device(_)` | usable | `kind == NotEnoughPermissions`: give the account the `read` policy |
+| `Protocol(_)` | usable | the output was not in a known form: report it with the device's version |
+| `Timeout(op: "request")` | usable | slow device or large menu: retry later, or raise `per_request` |
+| `Timeout(op: "session-ttl")`, `Transport(Closed)` | ended; `is_closed()` is `true` | open a new session |
+
+**Reconnecting needs the password again.** `ConnectOptions` takes the `SecretString` by value,
+the crate wipes it after the login, and it is not `Clone`: fetch it from the application's store
+for every session. Close a session with `close()`; one that is dropped ends its connection too,
+without the SSH disconnect message.
+
+**Enrollment.** Store a pin once, after a person has compared it with the device's own:
+
+1. `observe_host_key(host, 22, None, &[], &Timeouts::default())` — no credential is sent;
+2. show `key.to_string()` (`ssh-ed25519 SHA256:…`) to an operator, who compares it with what the
+   device shows of its own host key;
+3. store the string — typed, or `key.fingerprint()` alone — with the device;
+4. at each session, `stored.parse::<HostKey>()` and pass it in `ConnectOptions`.
+
+A changed key then fails as `Transport(HostKey)`, with the key the device presented, and the
+password is not sent.
+
+**The model.** Read `/system/routerboard`. When it is `Reply::Absent` (v7 CHR, x86) or its one
+record says `routerboard: no` (v6 CHR), read `/system/resource` and take `board-name` instead.
+
+**Bonding members** are in `slaves`, as the device prints them: names separated by commas,
+`ether2,ether3`. Splitting them is the application's: `text("slaves").map(|s| s.split(','))`.
+
+**VLANs and bridges.** `/interface/vlan` gives each VLAN's `vlan-id` and its parent in
+`interface`; `/interface/bridge/port` each port's `bridge`, `interface`, `pvid` and `hw`, with
+flags such as `I` (inactive) and `H` (hardware-offloaded) as the device's legend names them.
+
+**Testing the application without a device.** The crate ships no mock. An application that wants
+offline tests writes its own `Transport` — a few lines that answer `run` with captured output
+through `Output::new` — and opens a session over it with `Session::establish`:
+
+```rust
+use async_trait::async_trait;
+use mikrotik_gate::{Command, GateError, Output, OutputEnd, Transport};
+
+struct Captured(Vec<&'static str>);
+
+#[async_trait]
+impl Transport for Captured {
+    async fn run(&mut self, _command: &Command) -> Result<Output, GateError> {
+        let text = self.0.remove(0);
+        Ok(Output::new(text.as_bytes().to_vec(), Vec::new(), Some(0), OutputEnd::Complete))
+    }
+    async fn close(self) -> Result<(), GateError> {
+        Ok(())
+    }
+}
+```
+
+The output goes through the same parser and redaction as a device's; the policy is asked before
+`run` is called, so a refused request never reaches it.
+
+## 10. Logging
 
 The crate emits `tracing` events and never decides where they go; attach a subscriber to see
 them. No event carries the password, a field's value or device text the parser did not accept.

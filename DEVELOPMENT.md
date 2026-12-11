@@ -20,6 +20,7 @@ src/
   russh_transport.rs  (feature russh-transport) RusshTransport, observe_host_key
   wire.rs             (private) making text printable
 examples/inventory.rs the example program of the first release
+examples/embed.rs     how an application embeds the crate
 tests/                integration tests; tests/common/mod.rs holds the constructed replies
 docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
 .github/, .gitea/     the CI workflows, one per segment, the same on both
@@ -127,7 +128,7 @@ whether the forms hold on a given version:
 | Without the transport | `cargo build` | catalogue, policy, redaction, parser, session over a consumer's transport; no russh, no tokio |
 | With the transport | `cargo build --features russh-transport` | adds `russh_transport` and `Session::connect` |
 
-The example needs the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
+The examples need the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
 feature.
 
 ## Tests
@@ -171,7 +172,7 @@ where the two disagree, the capture is right.
 No key file is created: the loopback server's host key is made in memory from a fixed seed.
 
 **Needs a real device; the automated suite does not cover it:** the login and host-key check
-against RouterOS, the version read, the absent menus end to end, and `examples/inventory.rs`
+against RouterOS, the version read, the absent menus end to end, and the examples
 (SPEC §10.2, §11.4).
 
 ## Gates

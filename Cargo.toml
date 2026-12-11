@@ -1,12 +1,12 @@
 [package]
 name = "mikrotik-gate"
-version = "0.0.0"
+version = "0.1.0-rc1"
 edition = "2024"
 # The crate follows the newest stable Rust it is built with and asks for it: 1.100.0, with
 # edition 2024. CI installs exactly this version.
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-description = "Pre-release. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
+description = "First release candidate, not ready for production. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
 repository = "https://github.com/rjorgensen123/mikrotik-gate"
 documentation = "https://docs.rs/mikrotik-gate"
 authors = ["Roger Jørgensen <rogerj@gmail.com>"]
@@ -62,7 +62,11 @@ all-features = true
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
 
-# The example reads a real device, so it needs the SSH transport.
+# The examples read a real device, so they need the SSH transport.
 [[example]]
 name = "inventory"
+required-features = ["russh-transport"]
+
+[[example]]
+name = "embed"
 required-features = ["russh-transport"]

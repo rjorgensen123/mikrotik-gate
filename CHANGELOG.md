@@ -6,7 +6,9 @@ Every notable change to this crate is recorded here. The format follows
 
 > **Note:** before 1.0 the API can change between minor versions.
 
-## [Unreleased]
+## [0.1.0-rc1] — 2026-12-11
+
+The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready for production.
 
 ### Added
 
@@ -85,6 +87,9 @@ Every notable change to this crate is recorded here. The format follows
   secrets. The password is read from the terminal with echo off or from standard input,
   never from the command line, without buffering, into a buffer allocated once and wiped;
   `--enroll` prints the host key and does nothing else.
+- `examples/embed.rs` (needs `russh-transport`): a service-style read of every data point as a
+  task of its own, with each error mapped to an operator action, the legacy flag and the
+  password fetched for each session.
 
 ### Changed
 
@@ -100,6 +105,10 @@ Every notable change to this crate is recorded here. The format follows
 
 ### Added (documentation)
 
+- `docs/Usage.md` §9, embedding in an application: the runtime, `Send`, the session's
+  lifecycle, errors as operator actions, reconnecting with a fresh password, the enrollment
+  flow, the model recipe, bonding members, VLANs and bridges, and an application's own
+  `Transport` for offline tests.
 - `docs/API.md`, the public contract, held to the code by `tests/docs.rs`; `docs/Usage.md`, the
   guide, walking through the inventory example; `docs/Filter.md`, the policy for consumers;
   `docs/Reviews.md`, how independent reviews are recorded and their findings followed to fixes;
