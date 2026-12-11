@@ -45,6 +45,12 @@ pub enum Menu {
     InterfaceEthernet,
     /// `/interface/bonding` — bonding interfaces, their member ports and mode.
     InterfaceBonding,
+    /// `/interface/vlan` — VLAN interfaces: `vlan-id` and the parent `interface`.
+    InterfaceVlan,
+    /// `/interface/bridge` — the bridges.
+    InterfaceBridge,
+    /// `/interface/bridge/port` — the bridge ports: `bridge`, `interface`, `pvid`, `hw`.
+    InterfaceBridgePort,
     /// `/ip/address` — the IPv4 addresses and the interface each is on.
     IpAddress,
     /// `/ipv6/address` — the IPv6 addresses and the interface each is on. Absent on v6
@@ -60,6 +66,9 @@ pub enum Menu {
     /// by the owner's decision (FILTER §5), although MikroTik's list marks it sensitive.
     /// May be absent (path word `key`): v6 may not have the menu.
     SystemNtpKey,
+    /// `/system/license` — the licence: `software-id` and `nlevel` on hardware and x86,
+    /// `system-id` and `level` on CHR. One record. Secret-bearing: `password`.
+    SystemLicense,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -299,6 +308,117 @@ const SNMP_COMMUNITY_FIELDS: &[&str] = &[
 /// decision (FILTER §5), so neither the sensitive list nor the name rule hides it.
 const NTP_KEY_FIELDS: &[&str] = &["key-id", "key-type", "key-val"];
 
+const VLAN_FIELDS: &[&str] = &[
+    "name",
+    "mtu",
+    "actual-mtu",
+    "l2mtu",
+    "mac-address",
+    "arp",
+    "arp-timeout",
+    "vlan-id",
+    "interface",
+    "use-service-tag",
+    "loop-protect",
+    "loop-protect-status",
+    "loop-protect-send-interval",
+    "loop-protect-disable-time",
+    "mvrp",
+    "l3-hw-offloading",
+];
+
+const BRIDGE_FIELDS: &[&str] = &[
+    "name",
+    "mtu",
+    "actual-mtu",
+    "l2mtu",
+    "arp",
+    "arp-timeout",
+    "mac-address",
+    "admin-mac",
+    "auto-mac",
+    "protocol-mode",
+    "priority",
+    "max-message-age",
+    "forward-delay",
+    "transmit-hold-count",
+    "ageing-time",
+    "max-hops",
+    "region-name",
+    "region-revision",
+    "fast-forward",
+    "igmp-snooping",
+    "igmp-version",
+    "mld-version",
+    "multicast-router",
+    "multicast-querier",
+    "dhcp-snooping",
+    "add-dhcp-option82",
+    "vlan-filtering",
+    "ether-type",
+    "pvid",
+    "frame-types",
+    "ingress-filtering",
+    "mvrp",
+    "port-cost-mode",
+];
+
+const BRIDGE_PORT_FIELDS: &[&str] = &[
+    "interface",
+    "bridge",
+    "priority",
+    "path-cost",
+    "internal-path-cost",
+    "horizon",
+    "learn",
+    "edge",
+    "point-to-point",
+    "auto-isolate",
+    "restricted-role",
+    "restricted-tcn",
+    "bpdu-guard",
+    "trusted",
+    "hw",
+    "pvid",
+    "frame-types",
+    "ingress-filtering",
+    "tag-stacking",
+    "multicast-router",
+    "fast-leave",
+    "broadcast-flood",
+    "unknown-unicast-flood",
+    "unknown-multicast-flood",
+    "status",
+    "role",
+    "port-number",
+    "root-path-cost",
+    "designated-bridge",
+    "designated-cost",
+    "designated-port-number",
+    "edge-port",
+    "edge-port-discovery",
+    "external-fdb-status",
+    "point-to-point-port",
+    "sending-rstp",
+    "learning",
+    "forwarding",
+    "debug-info",
+];
+
+/// The licence's fields: those of hardware and x86 (v6 and v7) and those of CHR (v7).
+/// `password` is on the sensitive list.
+const LICENSE_FIELDS: &[&str] = &[
+    "software-id",
+    "nlevel",
+    "features",
+    "upgradable-to",
+    "system-id",
+    "level",
+    "limited-upgrades",
+    "next-renewal-at",
+    "deadline-at",
+];
+
 const fn allowable(
     menu: Menu,
     path: &'static str,
@@ -372,6 +492,27 @@ const CATALOGUE: &[Entry] = &[
         BONDING_FIELDS,
     ),
     allowable(
+        Menu::InterfaceVlan,
+        "/interface/vlan",
+        Shape::List,
+        None,
+        VLAN_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceBridge,
+        "/interface/bridge",
+        Shape::List,
+        None,
+        BRIDGE_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceBridgePort,
+        "/interface/bridge/port",
+        Shape::List,
+        None,
+        BRIDGE_PORT_FIELDS,
+    ),
+    allowable(
         Menu::IpAddress,
         "/ip/address",
         Shape::List,
@@ -399,6 +540,13 @@ const CATALOGUE: &[Entry] = &[
         Shape::List,
         Some("key"),
         NTP_KEY_FIELDS,
+    ),
+    allowable(
+        Menu::SystemLicense,
+        "/system/license",
+        Shape::Single,
+        None,
+        LICENSE_FIELDS,
     ),
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
@@ -436,11 +584,15 @@ impl Menu {
         Menu::Interface,
         Menu::InterfaceEthernet,
         Menu::InterfaceBonding,
+        Menu::InterfaceVlan,
+        Menu::InterfaceBridge,
+        Menu::InterfaceBridgePort,
         Menu::IpAddress,
         Menu::Ipv6Address,
         Menu::Radius,
         Menu::SnmpCommunity,
         Menu::SystemNtpKey,
+        Menu::SystemLicense,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,

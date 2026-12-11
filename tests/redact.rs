@@ -29,6 +29,18 @@ fn a_listed_field_is_redacted_in_place_unless_shown() {
     assert_eq!(record.text("address"), Some("192.0.2.10"));
     assert!(!format!("{reply:?}").contains("s3cr3t"));
 
+    // The licence is secret-bearing by its `password`, in the single-record form too.
+    let license = read(
+        &allowing(&[Menu::SystemLicense]),
+        Menu::SystemLicense,
+        out(CHR_LICENSE),
+    );
+    let license = license.unwrap();
+    let record = &license.records().unwrap().records()[0];
+    assert_eq!(record.text("level"), Some("free"));
+    assert!(record.get("password").unwrap().is_redacted());
+    assert!(Menu::SystemLicense.is_secret_bearing());
+
     let shown = read(&radius(true), Menu::Radius, out(RADIUS)).unwrap();
     let record = &shown.records().unwrap().records()[0];
     assert_eq!(record.text("secret"), Some("s3cr3t-radius"));

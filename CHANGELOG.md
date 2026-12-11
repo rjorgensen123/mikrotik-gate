@@ -13,7 +13,10 @@ Every notable change to this crate is recorded here. The format follows
 - The catalogue (`Menu`, `Branch`, `MenuClass`, `Shape`). Allowable: `/system/identity`,
   `/system/resource`, `/system/routerboard` (may be absent: `routerboard`), `/interface`,
   `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address` (may be absent:
-  `ipv6`), `/radius`, `/snmp/community` and `/system/ntp/key` (may be absent: `key`). Under the floor, refused under every policy:
+  `ipv6`), `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port`, `/radius`,
+  `/snmp/community`, `/system/ntp/key` (may be absent: `key`) and `/system/license` (one record,
+  secret-bearing: `password`). `Branch::Interface` covers the VLAN, bridge and bridge-port menus,
+  and `Branch::System` the licence and the NTP keys (SPEC §15). Under the floor, refused under every policy:
   `/user`, `/user/group`, `/user/ssh-keys`, `/file`, `/system/backup`, `/system/script`,
   `/system/script/environment` and `/system/scheduler`. Each menu gives the exact command the
   crate sends for it.

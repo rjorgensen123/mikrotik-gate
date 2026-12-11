@@ -95,6 +95,15 @@ fn the_data_points_read_on_v6_and_v7() {
     assert!(records(&v4)[1].has_flag('D'));
     let v6 = read(&policy, Menu::Ipv6Address, out(V7_IPV6_ADDRESSES)).unwrap();
     assert_eq!(records(&v6)[1].flags(), "DL");
+    // VLANs and bridge ports: the relations between interfaces.
+    let l2 = allowing(&[Menu::InterfaceVlan, Menu::InterfaceBridgePort]);
+    let vlans = read(&l2, Menu::InterfaceVlan, out(VLANS)).unwrap();
+    assert_eq!(records(&vlans)[0].text("vlan-id"), Some("10"));
+    assert_eq!(records(&vlans)[0].text("interface"), Some("bridge"));
+    let ports = read(&l2, Menu::InterfaceBridgePort, out(BRIDGE_PORTS)).unwrap();
+    assert_eq!(records(&ports)[1].flags(), "IH");
+    assert_eq!(records(&ports)[1].text("pvid"), Some("20"));
+    assert!(ports.records().unwrap().unknown_fields().is_empty());
     assert_eq!(records(&v6)[0].text("from-pool"), Some(""));
 }
 

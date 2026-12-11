@@ -41,7 +41,7 @@ let policy = Policy::builder(Access::ReadOnly)
 - **Default-deny.** `Policy::deny_all()` reads nothing; a session opened with it sends only the
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
-  `/system/routerboard` and `/system/ntp/key`, and never `/system/backup`, `/system/script` or
+  `/system/routerboard`, `/system/ntp/key` and `/system/license`, and never `/system/backup`, `/system/script` or
   `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
@@ -73,7 +73,7 @@ sensitive parameters, and the crate's additions (the change history's `action`, 
 - A redacted field keeps its **name and place**; its value is `Value::Redacted`, which prints as
   a marker saying the crate hid it and how to see it.
 - **Unknown fields** — not in the catalogue for that menu — are redacted in a secret-bearing menu
-  (`/radius`, `/snmp/community`), and elsewhere when the name holds `password`, `pass`, `secret`,
+  (`/radius`, `/snmp/community`, `/system/license`), and elsewhere when the name holds `password`, `pass`, `secret`,
   `key`, `passphrase`, `psk`, `pin`, `token` or `credential`. `Records::unknown_fields()` lists
   them.
 - **Shown by decision:** the SNMP community `name` and the NTP key `key-val` in `/system/ntp/key`

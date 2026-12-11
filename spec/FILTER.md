@@ -185,6 +185,21 @@ passwords stay redacted until it is taken up.
 | `/snmp/community` | `name`, the community name | It must be visible to whoever reads the SNMP configuration. The SNMP v3 passwords in the same menu, `authentication-password` and `encryption-password`, stay on the list |
 | `/system/ntp/key` | `key-val`, the NTP authentication key | It must be shown, although MikroTik's list marks it sensitive. It is classified as an ordinary field, so the name rule for unknown fields (section 6) does not catch it either |
 
+**The allowable menus of the 0.1.0 catalogue, classified.** Every menu is classified on the way
+in (section 13):
+
+| Menu | Secret-bearing | May be absent | Notes |
+|---|---|---|---|
+| `/system/identity`, `/system/resource`, `/system/routerboard` | no | `/system/routerboard` (`routerboard`) | |
+| `/system/license` | yes: `password` | no | |
+| `/system/ntp/key` | no | `key` | `key-val` is shown (above) |
+| `/interface`, `/interface/ethernet`, `/interface/bonding` | no | no | `lacp-user-key` is ordinary |
+| `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port` | no | no | |
+| `/ip/address` | no | no | |
+| `/ipv6/address` | no | `ipv6` | |
+| `/radius` | yes: `secret` | no | |
+| `/snmp/community` | yes: the SNMP v3 passwords | no | `name` is shown (above) |
+
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
 `/interface/bonding` (`lacp-user-key`) and in `monitor-slaves` (`key`, `partner-key`) [DP §5].

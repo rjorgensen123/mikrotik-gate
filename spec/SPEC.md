@@ -675,9 +675,14 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | Bonding and members | `/interface/bonding` | `name`, `slaves`, `mode` | Members also carry the slave state in `/interface` | DP §5 |
 | IPv4 addresses | `/ip/address` | `address`, `network`, `interface`, `actual-interface`, state | `actual-interface` is the bridge when the configured interface is a bridge port | DP §6 |
 | IPv6 addresses | `/ipv6/address` | `address`, `interface`, `actual-interface`, state | Absent on v6 without the IPv6 package. May be absent (`ipv6`) | DP §6 |
+| VLANs | `/interface/vlan` | `name`, `vlan-id`, `interface` (the parent) | v6 and v7 | DP §4 |
+| Bridges | `/interface/bridge` | `name`, `vlan-filtering`, `protocol-mode` | v6 and v7 | DP §4 |
+| Bridge ports | `/interface/bridge/port` | `bridge`, `interface`, `pvid`, `hw` | v6 and v7 | DP §4 |
+| Licence | `/system/license` | `software-id`, `nlevel` (hardware, x86); `system-id`, `level` (CHR) | One record. Secret-bearing: `password` | DP §2 |
 
-The catalogue for 0.1.0 holds at least these eight menus as allowable, and the floor menus listed
-in FILTER §4.2. The crate returns every field each menu gives, not only those in the table.
+The catalogue for 0.1.0 holds at least these menus as allowable, and the floor menus listed in
+FILTER §4.2. The VLAN, bridge, bridge-port and licence menus are read beside the five data points,
+for the relations between interfaces and the platform's licence. The crate returns every field each menu gives, not only those in the table.
 
 What the surveys leave open, the implementation must establish on real devices: the form of
 `slaves` in the chosen output [DP §5, §8]; whether and how v6 gives `type` in `/interface`, for

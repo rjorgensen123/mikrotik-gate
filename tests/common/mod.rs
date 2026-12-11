@@ -248,6 +248,29 @@ pub const NTP_KEYS: &str = "\
  0   key-id=1 key-type=sha1 key-val=\"ntp-shared-value\" \r
 ";
 
+/// CONSTRUCTED: `/interface vlan print detail without-paging` (DP §4): a VLAN on a bridge.
+pub const VLANS: &str = "\
+Flags: X - disabled, R - running \r
+ 0 R  name=\"vlan10\" mtu=1500 l2mtu=1588 mac-address=48:A9:8A:00:00:10 arp=enabled \r
+      arp-timeout=auto loop-protect=default vlan-id=10 interface=bridge use-service-tag=no \r
+";
+
+/// CONSTRUCTED: `/interface bridge port print detail without-paging` (DP §4): two ports,
+/// hardware-offloaded.
+pub const BRIDGE_PORTS: &str = "\
+Flags: I - INACTIVE; H - HW-OFFLOAD \r
+ 0   H interface=ether2 bridge=bridge priority=0x80 path-cost=10 pvid=1 hw=yes \r
+ 1 I H interface=ether5 bridge=bridge priority=0x80 path-cost=10 pvid=20 hw=yes \r
+";
+
+/// CONSTRUCTED: `/system license print` on a v7 CHR (DP §2), with a `password` field.
+pub const CHR_LICENSE: &str = "\
+        system-id: AbCdEf12345\r
+            level: free\r
+  next-renewal-at: 2026-12-31 00:00:00\r
+         password: chr-account-secret\r
+";
+
 /// A complete output: `text` on standard output, exit status 0.
 pub fn out(text: &str) -> Output {
     Output::new(

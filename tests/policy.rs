@@ -139,7 +139,8 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemIdentity,
             Menu::SystemResource,
             Menu::SystemRouterboard,
-            Menu::SystemNtpKey
+            Menu::SystemNtpKey,
+            Menu::SystemLicense
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.

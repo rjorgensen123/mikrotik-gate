@@ -65,7 +65,8 @@ It does:
 
 - read RouterOS menus — `/system/identity`, `/system/resource`, `/system/routerboard`,
   `/interface`, `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address`,
-  `/radius`, `/snmp/community`, `/system/ntp/key` — through a policy the program builds in its own
+  `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port`, `/radius`, `/snmp/community`,
+  `/system/ntp/key`, `/system/license` — through a policy the program builds in its own
   source;
 - refuse the floor under every policy: `/user` and below, `/file`, `/system/backup`,
   `/system/script` and below, `/system/scheduler`;

@@ -95,7 +95,8 @@ only `Debug`, which prints lengths, never the device's text: it has no `Clone`, 
 pub enum Menu {
     SystemIdentity, SystemResource, SystemRouterboard,
     Interface, InterfaceEthernet, InterfaceBonding,
-    IpAddress, Ipv6Address, Radius, SnmpCommunity, SystemNtpKey,
+    InterfaceVlan, InterfaceBridge, InterfaceBridgePort,
+    IpAddress, Ipv6Address, Radius, SnmpCommunity, SystemNtpKey, SystemLicense,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -153,6 +154,10 @@ impl Display for Branch;
 | `Radius` | `/radius` | allowable | `List` | — | yes |
 | `SnmpCommunity` | `/snmp/community` | allowable | `List` | — | yes (the v3 passwords; `name` is shown) |
 | `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | `key` | no (`key-val` is shown) |
+| `InterfaceVlan` | `/interface/vlan` | allowable | `List` | — | no |
+| `InterfaceBridge` | `/interface/bridge` | allowable | `List` | — | no |
+| `InterfaceBridgePort` | `/interface/bridge/port` | allowable | `List` | — | no |
+| `SystemLicense` | `/system/license` | allowable | `Single` | — | yes (`password`) |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | — | — | — |
 | `File` | `/file` | floor | — | — | — |
 | `SystemBackup` | `/system/backup` | floor | — | — | — |
