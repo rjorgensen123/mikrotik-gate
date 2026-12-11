@@ -19,7 +19,8 @@
 //!   value continues that value, joined by one space: dates print as
 //!   `last-link-up-time=jan/02/2024 10:11:12`. A quoted value never continues.
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
-//!   per line, the value to the end of the line, trailing spaces removed.
+//!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
+//!   before the first property is the record's comment.
 //!
 //! And it recognises a small set of the console's own error lines
 //! ([`device_message`]).
@@ -607,6 +608,16 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
             continue;
         }
         let trimmed = trim_start(text);
+        // A `;;;` line before the first property is the record's comment, as in the list
+        // form: `/system routerboard print` begins with one after a firmware upgrade.
+        if let Some(comment) = trimmed.strip_prefix(b";;;")
+            && record.fields.is_empty()
+            && record.comment.is_none()
+        {
+            let comment = trim_end(comment);
+            record.comment = Some(comment.strip_prefix(b" ").unwrap_or(comment).to_vec());
+            continue;
+        }
         let name_len = trimmed.iter().take_while(|b| is_name_char(**b)).count();
         if name_len == 0 || !is_name_start(trimmed[0]) || trimmed.get(name_len) != Some(&b':') {
             return Err(fail("a line that is not a name: value property", at, at));

@@ -163,8 +163,8 @@ impl Authorized {
     ///    [`GateError::Protocol`] with everything dropped;
     /// 3. output on both standard output and standard error is a `Protocol` error;
     /// 4. one of the console's error lines is [`Reply::Absent`] when it is
-    ///    `bad command name <word>` and `<word>` is exactly the menu's
-    ///    [`may_be_absent`](Menu::may_be_absent) word, and a [`GateError::Device`]
+    ///    `bad command name <word>` and `<word>` is exactly one of the menu's
+    ///    [`may_be_absent`](Menu::may_be_absent) words, and a [`GateError::Device`]
     ///    otherwise;
     /// 5. anything else on standard error is a `Protocol` error;
     /// 6. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
@@ -486,8 +486,10 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
         ));
     };
     if let Some(message) = parse::device_message(text) {
-        let absent = menu.may_be_absent().is_some()
-            && message.bad_command.as_deref() == menu.may_be_absent();
+        let absent = message
+            .bad_command
+            .as_deref()
+            .is_some_and(|word| menu.may_be_absent().contains(&word));
         if absent {
             return Ok(Reply::Absent(menu));
         }

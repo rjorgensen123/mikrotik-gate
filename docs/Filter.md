@@ -38,6 +38,10 @@ let policy = Policy::builder(Access::ReadOnly)
 | No floor menu is named | `PolicyError::FloorMenuNamed`, at build |
 | Secrets are shown only for a menu the policy allows | `PolicyError::SecretsForMenuNotAllowed`, at build |
 
+RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
+([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
+receive none from a v7 device.
+
 - **Default-deny.** `Policy::deny_all()` reads nothing; a session opened with it sends only the
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,

@@ -135,7 +135,7 @@ impl Menu {
     pub fn is_floor(self) -> bool;
     pub fn floor_reason(self) -> Option<&'static str>;
     pub fn shape(self) -> Shape;
-    pub fn may_be_absent(self) -> Option<&'static str>; // the path word that may be missing
+    pub fn may_be_absent(self) -> &'static [&'static str]; // the path words an absent menu's error names
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
@@ -179,7 +179,7 @@ impl Display for Branch;
 | `InterfaceBridge` | `/interface/bridge` | allowable | `List` | — | no |
 | `InterfaceBridgePort` | `/interface/bridge/port` | allowable | `List` | — | no |
 | `IpAddress` | `/ip/address` | allowable | `List` | — | no |
-| `Ipv6Address` | `/ipv6/address` | allowable | `List` | `ipv6` | no |
+| `Ipv6Address` | `/ipv6/address` | allowable | `List` | `ipv6`, `address` | no |
 | `Radius` | `/radius` | allowable | `List` | — | yes |
 | `SnmpCommunity` | `/snmp/community` | allowable | `List` | — | yes (the v3 passwords; `name` is shown) |
 | `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | `key` | no (`key-val` is shown) |
@@ -277,7 +277,9 @@ shows secrets for the menu, when it is (1) on `SENSITIVE_FIELDS` for that menu, 
 (2) unknown — on neither that list nor `Menu::ordinary_fields` — in a secret-bearing menu; or
 (3) unknown, with a name that holds one of `SECRET_HINTS`. Redaction holds whatever the device
 did — omitted, masked or sent the field. It applies to replies and to the records an error
-carries. A comment is never redacted: free text is a documented limit.
+carries. A comment is never redacted: free text is a documented limit. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
+([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
+receive none from a v7 device.
 
 Two fields are deliberately shown (FILTER §5): the SNMP community `name` in `/snmp/community`
 and `key-val` in `/system/ntp/key`. Neither is on `SENSITIVE_FIELDS`, both are ordinary fields of
@@ -345,9 +347,10 @@ impl Flag {
 
 A value is the device's bytes once the output form's quoting and escaping is undone, with no
 other conversion. A field the device did not give is absent from the record; an empty value is
-`Value::Bytes(vec![])`. A `Single` menu gives exactly one record, with no flags. `Absent` is
-returned only for a menu whose `may_be_absent` word the device's `bad command name` error names
-exactly.
+`Value::Bytes(vec![])`. A `Single` menu gives exactly one record, with no flags; a `;;;` line
+before its first property is the record's comment (`/system routerboard print` after a firmware
+upgrade). `Absent` is returned only when the whole output is the device's `bad command name`
+error and it names exactly one of the menu's `may_be_absent` words.
 
 ---
 
@@ -413,7 +416,7 @@ impl Facts {
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
   3. output on both standard output and standard error → `Protocol`;
   4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` when it is
-     `bad command name <word>` and `<word>` is exactly the menu's `may_be_absent`; otherwise
+     `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words; otherwise
      `Device` with the line;
   5. anything else on standard error → `Protocol`;
   6. the menu's form, parsed → `Reply::Records`, redacted; or `Protocol` with the records that
@@ -633,7 +636,8 @@ The parser is crate-internal. It reads:
   with the console's escapes (`\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX`, two upper-case
   hex digits), or unquoted to the next space; a word with no `=` after an unquoted value
   continues it with one space;
-- **the properties form** — one `name: value` per line, trailing spaces removed;
+- **the properties form** — one `name: value` per line, trailing spaces removed, after an
+  optional `;;;` comment line;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.

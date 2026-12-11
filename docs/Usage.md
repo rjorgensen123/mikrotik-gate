@@ -98,7 +98,9 @@ print!("{}", policy.describe());
 level but read-only: `Access::ReadWrite` is `PolicyError::AccessNotImplemented`, before any
 connection. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
 except floor menus. `show_secrets(menu)` returns one allowed menu's secret fields as the device
-wrote them.
+wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
+([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
+receive none from a v7 device.
 
 ## 5. Connecting
 

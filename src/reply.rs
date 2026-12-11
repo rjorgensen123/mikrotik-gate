@@ -127,8 +127,9 @@ impl Record {
         self.flags.contains(letter)
     }
 
-    /// The record's comment, which the list form prints on a line of its own after
-    /// `;;;`. It is free text, returned as the device wrote it, with trailing spaces
+    /// The record's comment, which the device prints after `;;;`: in the list form on the
+    /// record's first line, in the properties form on a line before the first property
+    /// (`/system routerboard print` after a firmware upgrade). It is free text, returned as the device wrote it, with trailing spaces
     /// removed; it is never redacted (see [`crate::redact`]).
     pub fn comment(&self) -> Option<&Value> {
         self.comment.as_ref()
@@ -266,8 +267,8 @@ impl Records {
 pub enum Reply {
     /// The menu's records.
     Records(Records),
-    /// The menu is absent on this device: the device's error named exactly the path
-    /// word the catalogue allows to be missing ([`Menu::may_be_absent`]).
+    /// The menu is absent on this device: the device's error named exactly a path word
+    /// the catalogue allows to be missing for that menu ([`Menu::may_be_absent`]).
     Absent(Menu),
 }
 

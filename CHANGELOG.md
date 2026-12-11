@@ -18,6 +18,11 @@ Every notable change to this crate is recorded here. The format follows
 - `deny.toml` also bans `openssl-sys` and wildcard requirements and denies unsoundness advisories.
 - CI runs each workflow when its own files change, runs the feature doctests and `cargo doc`, and
   audits dependencies weekly.
+- `Menu::may_be_absent` returns the list of path words an absent menu's error may name
+  (`&'static [&'static str]`, empty for most menus), no longer one optional word.
+- Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,
+  `denied-oids` in `/snmp/community` (both secret-bearing, so they were redacted as unknown),
+  eleven `/interface/bridge` fields and `external-fdb` in `/interface/bridge/port`.
 - A bad host-key signature in the key exchange is `UnusableHostKey` (`Report`), no longer
   `HostKey` with "re-enroll": it does not show which key the device has.
 - The documentation and the specification state device behaviour the crate relies on as
@@ -28,6 +33,10 @@ Every notable change to this crate is recorded here. The format follows
 - A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
   and flags are checked against the legend in constant time: a hostile legend no longer makes
   one reply cost minutes of CPU.
+- `/ipv6/address` is `Reply::Absent` when a v6 device without the IPv6 package answers
+  `bad command name address`, as published output shows, not only `… ipv6`.
+- A `;;;` line before the properties of a single-record menu is the record's comment, no
+  longer a protocol error: `/system routerboard print` prints one after a firmware upgrade.
 - `Dropped` begins where the unaccepted output begins: at the line of a control character, and
   at the start of a properties-form output.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.

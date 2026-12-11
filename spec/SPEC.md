@@ -466,7 +466,8 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   failed".
 - **It is allowed only where the catalogue allows it.** A catalogue entry marked as possibly
   absent names the path word that may be missing. In 0.1.0 these are `/system/routerboard`
-  (`routerboard`), `/ipv6/address` (`ipv6`) and `/system/ntp/key` (`key`, which v6 may lack).
+  (`routerboard`), `/ipv6/address` (`ipv6`, or `address`, which output published from a v6
+  device without the IPv6 package names) and `/system/ntp/key` (`key`, which v6 may lack).
   No other menu can give the absent outcome.
 - **It is given only when the device's error names exactly that path word**, in the error form
   the implementation has established. The implementation must establish the exact error text on
@@ -703,7 +704,7 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | Ethernet ports | `/interface/ethernet` | `default-name`, `switch`, `orig-mac-address` | The Ethernet ports | DP §3, §4 |
 | Bonding and members | `/interface/bonding` | `name`, `slaves`, `mode` | Members also carry the slave state in `/interface` | DP §5 |
 | IPv4 addresses | `/ip/address` | `address`, `network`, `interface`, `actual-interface`, state | `actual-interface` is the bridge when the configured interface is a bridge port | DP §6 |
-| IPv6 addresses | `/ipv6/address` | `address`, `interface`, `actual-interface`, state | Absent on v6 without the IPv6 package. May be absent (`ipv6`) | DP §6 |
+| IPv6 addresses | `/ipv6/address` | `address`, `interface`, `actual-interface`, state | Absent on v6 without the IPv6 package. May be absent (`ipv6`, `address`) | DP §6 |
 | VLANs | `/interface/vlan` | `name`, `vlan-id`, `interface` (the parent) | v6 and v7 | DP §4 |
 | Bridges | `/interface/bridge` | `name`, `vlan-filtering`, `protocol-mode` | v6 and v7 | DP §4 |
 | Bridge ports | `/interface/bridge/port` | `bridge`, `interface`, `pvid`, `hw` | v6 and v7 | DP §4 |

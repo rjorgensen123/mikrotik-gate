@@ -13,8 +13,8 @@
 //!   secret-bearing ([`Menu::is_secret_bearing`]);
 //! - which of its fields are known and ordinary ([`Menu::ordinary_fields`]): a field in
 //!   neither list is unknown, and is treated with suspicion (see [`crate::redact`]);
-//! - whether it may be absent on some versions or platforms, and which path word is the
-//!   one that may be missing ([`Menu::may_be_absent`]);
+//! - whether it may be absent on some versions or platforms, and which path words the
+//!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]).
 //!
 //! [`Branch`] names a part of the menu tree a policy can allow as a whole.
@@ -54,7 +54,7 @@ pub enum Menu {
     /// `/ip/address` — the IPv4 addresses and the interface each is on.
     IpAddress,
     /// `/ipv6/address` — the IPv6 addresses and the interface each is on. Absent on v6
-    /// without the IPv6 package (path word `ipv6`).
+    /// without the IPv6 package (path word `address`, or `ipv6`).
     Ipv6Address,
     /// `/radius` — the RADIUS servers. Secret-bearing: `secret`.
     Radius,
@@ -115,7 +115,7 @@ struct Entry {
     path: &'static str,
     class: MenuClass,
     shape: Shape,
-    may_be_absent: Option<&'static str>,
+    may_be_absent: &'static [&'static str],
     ordinary: &'static [&'static str],
 }
 
@@ -291,6 +291,8 @@ const RADIUS_FIELDS: &[&str] = &[
     "src-address",
     "certificate",
     "require-message-auth",
+    "radsec-timeout",
+    "status",
 ];
 
 /// The community `name` is listed here, as ordinary, by design (FILTER §5).
@@ -303,6 +305,7 @@ const SNMP_COMMUNITY_FIELDS: &[&str] = &[
     "authentication-protocol",
     "encryption-protocol",
     "default",
+    "denied-oids",
 ];
 
 /// The fields of `/system/ntp/key`, all ordinary — `key-val` included, by design
@@ -362,6 +365,17 @@ const BRIDGE_FIELDS: &[&str] = &[
     "ingress-filtering",
     "mvrp",
     "port-cost-mode",
+    "dhcpv6-snooping",
+    "ra-guard",
+    "max-learned-entries",
+    "mlag-heartbeat",
+    "mlag-init-delay",
+    "mlag-lacp-fallback",
+    "mlag-peer-port",
+    "mlag-priority",
+    "current-mac",
+    "current-mac-src",
+    "forward-reserved-addresses",
 ];
 
 const BRIDGE_PORT_FIELDS: &[&str] = &[
@@ -404,6 +418,7 @@ const BRIDGE_PORT_FIELDS: &[&str] = &[
     "learning",
     "forwarding",
     "debug-info",
+    "external-fdb",
 ];
 
 /// The licence's fields: those of hardware and x86 (v6 and v7) and those of CHR (v7).
@@ -424,7 +439,7 @@ const fn allowable(
     menu: Menu,
     path: &'static str,
     shape: Shape,
-    may_be_absent: Option<&'static str>,
+    may_be_absent: &'static [&'static str],
     ordinary: &'static [&'static str],
 ) -> Entry {
     Entry {
@@ -443,7 +458,7 @@ const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
         path,
         class: MenuClass::Floor(reason),
         shape: Shape::List,
-        may_be_absent: None,
+        may_be_absent: &[],
         ordinary: &[],
     }
 }
@@ -454,99 +469,99 @@ const CATALOGUE: &[Entry] = &[
         Menu::SystemIdentity,
         "/system/identity",
         Shape::Single,
-        None,
+        &[],
         &["name"],
     ),
     allowable(
         Menu::SystemResource,
         "/system/resource",
         Shape::Single,
-        None,
+        &[],
         RESOURCE_FIELDS,
     ),
     allowable(
         Menu::SystemRouterboard,
         "/system/routerboard",
         Shape::Single,
-        Some("routerboard"),
+        &["routerboard"],
         ROUTERBOARD_FIELDS,
     ),
     allowable(
         Menu::Interface,
         "/interface",
         Shape::List,
-        None,
+        &[],
         INTERFACE_FIELDS,
     ),
     allowable(
         Menu::InterfaceEthernet,
         "/interface/ethernet",
         Shape::List,
-        None,
+        &[],
         ETHERNET_FIELDS,
     ),
     allowable(
         Menu::InterfaceBonding,
         "/interface/bonding",
         Shape::List,
-        None,
+        &[],
         BONDING_FIELDS,
     ),
     allowable(
         Menu::InterfaceVlan,
         "/interface/vlan",
         Shape::List,
-        None,
+        &[],
         VLAN_FIELDS,
     ),
     allowable(
         Menu::InterfaceBridge,
         "/interface/bridge",
         Shape::List,
-        None,
+        &[],
         BRIDGE_FIELDS,
     ),
     allowable(
         Menu::InterfaceBridgePort,
         "/interface/bridge/port",
         Shape::List,
-        None,
+        &[],
         BRIDGE_PORT_FIELDS,
     ),
     allowable(
         Menu::IpAddress,
         "/ip/address",
         Shape::List,
-        None,
+        &[],
         IP_ADDRESS_FIELDS,
     ),
     allowable(
         Menu::Ipv6Address,
         "/ipv6/address",
         Shape::List,
-        Some("ipv6"),
+        &["ipv6", "address"],
         IPV6_ADDRESS_FIELDS,
     ),
-    allowable(Menu::Radius, "/radius", Shape::List, None, RADIUS_FIELDS),
+    allowable(Menu::Radius, "/radius", Shape::List, &[], RADIUS_FIELDS),
     allowable(
         Menu::SnmpCommunity,
         "/snmp/community",
         Shape::List,
-        None,
+        &[],
         SNMP_COMMUNITY_FIELDS,
     ),
     allowable(
         Menu::SystemNtpKey,
         "/system/ntp/key",
         Shape::List,
-        Some("key"),
+        &["key"],
         NTP_KEY_FIELDS,
     ),
     allowable(
         Menu::SystemLicense,
         "/system/license",
         Shape::Single,
-        None,
+        &[],
         LICENSE_FIELDS,
     ),
     floor(Menu::User, "/user", ACCOUNTS),
@@ -675,11 +690,12 @@ impl Menu {
         self.entry().shape
     }
 
-    /// The path word that may be missing on some versions or platforms, for a menu that
-    /// may be absent: `routerboard` for `/system/routerboard`, `ipv6` for
-    /// `/ipv6/address`, `key` for `/system/ntp/key`. `None` for every other menu: no
-    /// other menu can give the absent outcome.
-    pub fn may_be_absent(self) -> Option<&'static str> {
+    /// The path words whose `bad command name <word>` error means the menu is missing on
+    /// that version or platform: `routerboard` for `/system/routerboard`; `ipv6` and
+    /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
+    /// `key` for `/system/ntp/key`. Empty for every other menu: no other menu can give the
+    /// absent outcome.
+    pub fn may_be_absent(self) -> &'static [&'static str] {
         self.entry().may_be_absent
     }
 

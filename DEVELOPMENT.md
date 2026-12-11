@@ -117,9 +117,10 @@ whether the forms hold on a given version:
 
 - `print detail` quotes every string value, on v6 and v7, and escapes `"`, `\` and non-ASCII
   bytes in the console's escapes;
-- the console wraps detail lines only between fields;
-- the absent menus answer `bad command name routerboard` / `bad command name ipv6` /
-  `bad command name key`, on standard output or standard error, as the whole output;
+- the console wraps detail lines only between fields (assumptions 13, 23 and 24 below say what
+  published output shows);
+- the absent menus answer `bad command name routerboard`, `bad command name address` (or
+  `ipv6`) and `bad command name key`, on standard output or standard error, as the whole output;
 - `/system routerboard print`, `/system identity print` and `/system resource print` print one
   `name: value` per line;
 - several exec channels may be opened in turn on one SSH connection;
@@ -138,24 +139,26 @@ forms is the parser's side of the same assumptions.
 | 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
 | 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
 | 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig` |
-| 5 | A command has ended once the device has sent its exit status and end-of-file | `russh_transport`: the command loop | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended |
-| 6 | Records come on standard output; standard error carries only a console error | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
+| 5 | A command has ended once the device has sent its exit status and end-of-file. The status's value is not read: MikroTik's manual and forum give it as always 0 | `russh_transport`: the command loop | a channel closed without both is `Transport(Closed)`: `Retry`, or `Reconnect` when the connection ended |
+| 6 | Records come on standard output; standard error carries only a console error. Published sources give console errors as ordinary output, which the crate reads from either stream | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
 | 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
 | 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
 | 9 | RouterOS v7 negotiates under `SshPolicy::Modern`; v6 commonly needs `Legacy` | `SshPolicy`, `ExtraAlgorithm::LEGACY` | `Transport(Negotiation)`: `UseLegacy`, or `Report` when the legacy set does not meet the offer |
 | 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
 | 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
 | 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
-| 13 | The list form quotes every string value, escapes `"`, `\` and non-ASCII bytes, and wraps only between fields; the properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged | `parse::parse_list`, `parse::parse_single` | `Protocol` with a masked shape: `Report` |
+| 13 | The list form quotes every string value and wraps only between fields; the properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | an unquoted value cut mid-token comes back joined with a space: a wrong value, no error; a quoted value cut mid-token is `Protocol`: `Report` |
 | 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
 | 15 | A missing menu answers `bad command name <word>` with the catalogue's word, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
-| 16 | Quoted values write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
+| 16 | Quoted values escape `"` and `\`, and write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
 | 17 | `slaves` in `/interface/bonding` holds the member names separated by commas, empty for none | the guidance and the examples only | the crate returns the value as printed; an application's split gives the wrong members |
 | 18 | `/interface` gives `type` on v6 as on v7 | the guidance and the examples only | `Record::text("type")` is `None` |
 | 19 | Identity on v6 may hold any bytes | nothing: values are bytes | `Record::text` is `None` for a value that is not UTF-8; `Value::as_bytes` gives it |
 | 20 | Certificates, PPP secrets, User Manager and the Dude are reachable only through menus the catalogue does not hold | the catalogue | nothing: a menu not catalogued cannot be named |
 | 21 | `SENSITIVE_FIELDS` holds every secret field of the catalogued menus on v6 and v7 | `redact` | in a secret-bearing menu an unlisted field is redacted; elsewhere a secret whose name holds no hint word is returned, and listed in `Records::unknown_fields` |
 | 22 | `<user>+ct` is accepted as the login of `<user>` | `TERMINAL_SUFFIX`, the login | `Transport(AuthRejected)`: `FixAccount` |
+| 23 | `print detail` escapes `"` inside a quoted value. Published v7 output does not | `parse::parse_list` | a value holding `"` is in most cases `Protocol`: `Report`; a value shaped `x" name="y` reads as two fields unless that name appears again in the record, which the duplicate check refuses |
+| 24 | A `;;;` comment stays on its line. Published v7 output wraps a long comment onto a continuation line | `parse::parse_list` | `Protocol`: `Report` |
 
 ## Build forms
 

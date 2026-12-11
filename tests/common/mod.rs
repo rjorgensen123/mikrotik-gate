@@ -4,7 +4,8 @@
 //! (`spec/SURVEY-routeros-data-points.md`, DP §1–§6), written in the output forms the
 //! crate reads — the list form of `print detail without-paging` and the properties form
 //! of `print`. Where a capture from a real device disagrees with one of these, the
-//! capture is right and the constructed reply is corrected.
+//! capture is right and the constructed reply is corrected. Some are modelled on the
+//! layout of output published from real devices, as each says; none is a copy of it.
 
 #![allow(dead_code)]
 
@@ -87,6 +88,20 @@ pub const V7_ROUTERBOARD: &str = "\
   upgrade-firmware: 7.25.3\r
 ";
 
+/// CONSTRUCTED: `/system routerboard print` on v7 after a firmware upgrade, before the
+/// reboot, modelled on the layout of published output: a `;;;` line before the
+/// properties, and each line right-padded with spaces to a common width.
+pub const UPGRADED_ROUTERBOARD: &str = "\
+                ;;; Firmware upgraded successfully, please reboot for changes to take effect!\r
+       routerboard: yes                \r
+             model: C52iG-5HaxD2HaxD   \r
+          revision: r2                 \r
+     serial-number: HE0123456789       \r
+     firmware-type: ipq5000            \r
+  current-firmware: 7.24.3             \r
+  upgrade-firmware: 7.25.3\r
+";
+
 /// CONSTRUCTED: `/system routerboard print` on a v6 CHR: only `routerboard: no` (DP §2).
 pub const V6_CHR_ROUTERBOARD: &str = "  routerboard: no\r\n";
 
@@ -94,21 +109,22 @@ pub const V6_CHR_ROUTERBOARD: &str = "  routerboard: no\r\n";
 /// (DP §2, from a weak forum source).
 pub const NO_ROUTERBOARD: &str = "bad command name routerboard (line 1 column 9)\r\n";
 
-/// CONSTRUCTED: the v6 answer where the IPv6 package is not installed (DP §6), in the
-/// same form.
-pub const NO_IPV6: &str = "bad command name ipv6 (line 1 column 2)\r\n";
+/// CONSTRUCTED: the v6 answer where the IPv6 package is not installed (DP §6), modelled
+/// on published v6 output: the console names `address`, the word after `/ipv6`.
+pub const NO_IPV6: &str = "bad command name address (line 1 column 7)\r\n";
 
 /// CONSTRUCTED: `/interface print detail without-paging` on v7: Ethernet ports, two of
 /// them bonding members (S), a bond with a comment, a port renamed from its
 /// `default-name` and disabled (X), a dynamic PPPoE session (D), and the loopback and a
 /// VRF that v7 shows from 7.14 (DP §3, §5, §7). The `Flags:` legend wraps onto a second
-/// line.
+/// line, its meanings in lower case as published 7.1x output has them; the first record
+/// carries `ifname`, `ifindex` and `id`, as published v7 output does.
 pub const V7_INTERFACES: &str = "\
 Flags: D - dynamic; X - disabled, R - running; S - slave; \r
   P - passthrough \r
  0  R  name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 \r
        l2mtu=1568 max-l2mtu=9214 mac-address=48:A9:8A:00:00:01 \r
-       last-link-up-time=2026-12-01 10:11:12 link-downs=0 \r
+       ifname=\"eth0\" ifindex=5 id=1 last-link-up-time=2026-12-01 10:11:12 link-downs=0 \r
 \r
  1  RS name=\"ether2\" default-name=\"ether2\" type=\"ether\" mtu=1500 actual-mtu=1500 \r
        mac-address=48:A9:8A:00:00:02 link-downs=1 \r
@@ -127,6 +143,14 @@ Flags: D - dynamic; X - disabled, R - running; S - slave; \r
  6  R  name=\"lo\" type=\"loopback\" mtu=65536 actual-mtu=65536 mac-address=00:00:00:00:00:00 \r
 \r
  7  R  name=\"vrf-mgmt\" type=\"vrf\" mtu=65536 actual-mtu=65536 \r
+";
+
+/// CONSTRUCTED: `/interface print detail without-paging` on an early v7 (before about
+/// 7.10), modelled on published output: dates still in the v6 form.
+pub const V7_EARLY_INTERFACE: &str = "\
+Flags: D - dynamic; X - disabled, R - running; S - slave \r
+ 0  R  name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 \r
+       mac-address=48:A9:8A:00:00:01 last-link-up-time=jun/18/2023 05:56:20 link-downs=0 \r
 ";
 
 /// CONSTRUCTED: `/interface print detail without-paging` on v6: no loopback, no VRF,
@@ -149,7 +173,7 @@ Flags: D - dynamic, X - disabled, R - running, S - slave \r
 
 /// CONSTRUCTED: `/interface ethernet print detail without-paging` on v7 (DP §3, §4).
 pub const V7_ETHERNET: &str = "\
-Flags: X - disabled, R - running, S - slave \r
+Flags: X - DISABLED, R - RUNNING; S - SLAVE \r
  0 R  name=\"ether1\" default-name=\"ether1\" mtu=1500 l2mtu=1568 mac-address=48:A9:8A:00:00:01 \r
       orig-mac-address=48:A9:8A:00:00:01 arp=enabled arp-timeout=auto loop-protect=default \r
       auto-negotiation=yes advertise=10M-baseT-half,10M-baseT-full,100M-baseT-full \r
@@ -179,7 +203,7 @@ Flags: X - disabled, R - running \r
 /// CONSTRUCTED: `/interface bonding print detail without-paging` on v7: the v7 fields
 /// and transmit hash policies (DP §5, §7).
 pub const V7_BONDING: &str = "\
-Flags: X - disabled, R - running \r
+Flags: X - DISABLED, R - RUNNING \r
  0  R name=\"bond1\" mtu=1500 mac-address=48:A9:8A:00:00:02 arp=enabled arp-timeout=auto \r
       slaves=ether2,ether3 mode=802.3ad primary=none link-monitoring=mii mii-interval=100ms \r
       down-delay=0ms up-delay=0ms lacp-rate=30secs lacp-mode=active lacp-user-key=0 \r
@@ -189,7 +213,7 @@ Flags: X - disabled, R - running \r
 /// CONSTRUCTED: `/ip address print detail without-paging` on v7: a static address on a
 /// bridge port, whose `actual-interface` is the bridge, and a dynamic one (DP §6).
 pub const V7_IP_ADDRESSES: &str = "\
-Flags: X - disabled, I - invalid; D - dynamic; S - slave \r
+Flags: X - DISABLED, I - INVALID; D - DYNAMIC; S - SLAVE \r
  0   ;;; defconf\r
      address=192.168.88.1/24 network=192.168.88.0 interface=ether2 actual-interface=bridge \r
 \r
@@ -213,7 +237,7 @@ Flags: X - disabled, I - invalid, D - dynamic \r
 /// console right-aligns the record numbers, ` 9` above `10`, and the flag column follows
 /// them (DP §6).
 pub const V7_IP_ADDRESSES_TWELVE: &str = "\
-Flags: X - disabled, I - invalid; D - dynamic; S - slave \r
+Flags: X - DISABLED, I - INVALID; D - DYNAMIC; S - SLAVE \r
  0   address=10.0.0.1/24 network=10.0.0.0 interface=vlan100 \r
       actual-interface=vlan100 \r
 \r
@@ -254,7 +278,7 @@ Flags: X - disabled, I - invalid; D - dynamic; S - slave \r
 /// CONSTRUCTED: `/ipv6 address print detail without-paging` on v7: a global address and
 /// a dynamic link-local one (DP §6).
 pub const V7_IPV6_ADDRESSES: &str = "\
-Flags: X - disabled, I - invalid; D - dynamic; G - global, L - link-local; S - slave; d - deprecated \r
+Flags: X - DISABLED, I - INVALID; D - DYNAMIC; G - GLOBAL, L - LINK-LOCAL; S - SLAVE; d - DEPRECATED \r
  0  G address=2001:db8::1/64 from-pool=\"\" interface=bridge actual-interface=bridge eui-64=no \r
       advertise=yes no-dad=no \r
 \r
@@ -265,7 +289,7 @@ Flags: X - disabled, I - invalid; D - dynamic; G - global, L - link-local; S - s
 /// CONSTRUCTED: `/ipv6 address print detail without-paging` on v7 with
 /// `disable-ipv6=yes`: the menu exists, and holds no address.
 pub const V7_IPV6_DISABLED: &str =
-    "Flags: X - disabled, I - invalid; D - dynamic; G - global, L - link-local; S - slave \r\n";
+    "Flags: X - DISABLED, I - INVALID; D - DYNAMIC; G - GLOBAL, L - LINK-LOCAL; S - SLAVE \r\n";
 
 /// CONSTRUCTED: `/radius print detail without-paging` with a shared secret sent in
 /// clear: `/radius` is secret-bearing, `secret` is on the sensitive list.
@@ -298,9 +322,9 @@ Flags: X - disabled, R - running \r
 ";
 
 /// CONSTRUCTED: `/interface bridge port print detail without-paging` (DP §4): two ports,
-/// hardware-offloaded.
+/// hardware-offloaded, under the legend published v7 detail output prints.
 pub const BRIDGE_PORTS: &str = "\
-Flags: I - INACTIVE; H - HW-OFFLOAD \r
+Flags: X - disabled, I - inactive; D - dynamic; H - hw-offload \r
  0   H interface=ether2 bridge=bridge priority=0x80 path-cost=10 pvid=1 hw=yes \r
  1 I H interface=ether5 bridge=bridge priority=0x80 path-cost=10 pvid=20 hw=yes \r
 ";

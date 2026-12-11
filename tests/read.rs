@@ -116,6 +116,11 @@ fn the_data_points_read_on_v6_and_v7() {
         records(&v6)[0].text("last-link-up-time"),
         Some("jan/02/2024 10:11:12")
     );
+    let early = read(&policy, Menu::Interface, out(V7_EARLY_INTERFACE)).unwrap();
+    assert_eq!(
+        records(&early)[0].text("last-link-up-time"),
+        Some("jun/18/2023 05:56:20")
+    );
     for bonding in [V6_BONDING, V7_BONDING] {
         let reply = read(&policy, Menu::InterfaceBonding, out(bonding)).unwrap();
         assert_eq!(records(&reply)[0].text("slaves"), Some("ether2,ether3"));
@@ -137,6 +142,9 @@ fn the_data_points_read_on_v6_and_v7() {
     assert_eq!(records(&ports)[1].flags(), "IH");
     assert_eq!(records(&ports)[1].text("pvid"), Some("20"));
     assert!(ports.records().unwrap().unknown_fields().is_empty());
+    let interfaces = read(&policy, Menu::Interface, out(V7_INTERFACES)).unwrap();
+    assert_eq!(records(&interfaces)[0].text("ifname"), Some("eth0"));
+    assert!(interfaces.records().unwrap().unknown_fields().is_empty());
     assert_eq!(records(&v6)[0].text("from-pool"), Some(""));
 }
 
@@ -148,6 +156,26 @@ fn the_properties_form_gives_one_record() {
     assert_eq!(records(&identity)[0].text("name"), Some("core switch 1"));
     let board = read(&policy, Menu::SystemRouterboard, out(V7_ROUTERBOARD)).unwrap();
     assert_eq!(records(&board)[0].text("model"), Some("C52iG-5HaxD2HaxD"));
+    // A `;;;` line before the properties is the record's comment; padded lines are
+    // trimmed.
+    let upgraded = read(&policy, Menu::SystemRouterboard, out(UPGRADED_ROUTERBOARD)).unwrap();
+    let record = &records(&upgraded)[0];
+    assert_eq!(
+        record.comment().and_then(|c| c.as_str()),
+        Some("Firmware upgraded successfully, please reboot for changes to take effect!")
+    );
+    assert_eq!(record.text("routerboard"), Some("yes"));
+    assert_eq!(record.text("current-firmware"), Some("7.24.3"));
+    // A second comment, or one after a property, is not the form.
+    for text in [
+        "  ;;; one\r\n  ;;; HOSTILE\r\n  routerboard: yes\r\n",
+        "  routerboard: yes\r\n  ;;; HOSTILE\r\n",
+    ] {
+        match read(&policy, Menu::SystemRouterboard, out(text)) {
+            Err(e @ GateError::Protocol(_)) => assert!(!format!("{e:?}").contains("HOSTILE")),
+            other => panic!("{text:?}: expected a protocol error, got {other:?}"),
+        }
+    }
     let chr = read(&policy, Menu::SystemRouterboard, out(V6_CHR_ROUTERBOARD)).unwrap();
     assert_eq!(records(&chr)[0].text("routerboard"), Some("no"));
     // A property twice, and no property at all, are refused.
@@ -184,10 +212,13 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
         read(&policy, Menu::SystemRouterboard, out(NO_ROUTERBOARD)).unwrap(),
         Reply::Absent(Menu::SystemRouterboard)
     );
-    assert_eq!(
-        read(&policy, Menu::Ipv6Address, out(NO_IPV6)).unwrap(),
-        Reply::Absent(Menu::Ipv6Address)
-    );
+    // `/ipv6/address` has two words: `address` as v6 names it, and `ipv6`.
+    for absent in [NO_IPV6, "bad command name ipv6 (line 1 column 2)\r\n"] {
+        assert_eq!(
+            read(&policy, Menu::Ipv6Address, out(absent)).unwrap(),
+            Reply::Absent(Menu::Ipv6Address)
+        );
+    }
     let ntp = allowing(&[Menu::SystemNtpKey]);
     assert_eq!(
         read(
@@ -215,6 +246,8 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
             NO_IPV6,
             DeviceErrorKind::BadCommand,
         ),
+        // `address` is an absent word of `/ipv6/address` only.
+        (Menu::IpAddress, NO_IPV6, DeviceErrorKind::BadCommand),
         (
             Menu::Interface,
             "bad command name interface (line 1 column 2)\r\n",
