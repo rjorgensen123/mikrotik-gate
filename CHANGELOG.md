@@ -30,6 +30,7 @@ Every notable change to this crate is recorded here. The format follows
   one reply cost minutes of CPU.
 - `Dropped` begins where the unaccepted output begins: at the line of a control character, and
   at the start of a properties-form output.
+- `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
 
 ## [0.1.0-rc1] — 2026-12-11
 

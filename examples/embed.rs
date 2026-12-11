@@ -9,15 +9,16 @@
 //!
 //! The device's settings — host, user, pin, SSH policy — come from the
 //! application's own store; here, from the command line. The password comes from the
-//! first line of standard input and is fetched again for every session: the crate takes
-//! it by value and wipes it after the login.
+//! first line of standard input, read once for the one session this program opens. An
+//! application fetches it again for every session: the crate takes it by value and wipes
+//! it after the login.
 
 use std::io::Read;
 use std::process::ExitCode;
 
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, Menu, Policy, PolicyError, Records, Recovery,
-    Reply, SecretString, Session, SshPolicy, Transport,
+    Access, ConnectOptions, GateError, HostKey, Menu, Policy, PolicyError, Records, Reply,
+    SecretString, Session, SshPolicy, Transport,
 };
 use zeroize::Zeroizing;
 
@@ -137,18 +138,7 @@ async fn read_device(device: Device, password: SecretString) -> Result<Inventory
 /// and `Recovery`'s text says it. A service acts on the value: `ReconnectLater` schedules
 /// the next attempt with a wait that grows up to a cap, never a tight loop.
 fn operator_action(error: &GateError) -> String {
-    match error.recovery() {
-        recovery @ (Recovery::Retry
-        | Recovery::Reconnect
-        | Recovery::ReconnectLater
-        | Recovery::FixConfig
-        | Recovery::FixAccount
-        | Recovery::ReEnroll
-        | Recovery::UseLegacy
-        | Recovery::Report) => recovery.to_string(),
-        // `Recovery` is non-exhaustive: a case a later release adds is reported.
-        _ => Recovery::Report.to_string(),
-    }
+    error.recovery().to_string()
 }
 
 fn print(inventory: &Inventory) {

@@ -90,10 +90,15 @@ fn parse_args() -> Result<Args, String> {
             "--ssh-policy" => {
                 ssh_policy = value("--ssh-policy")?.parse().map_err(|e| format!("{e}"))?;
             }
-            "--password" => {
+            // `--password=…` too: the value is never echoed, not even in an error.
+            other if other == "--password" || other.starts_with("--password=") => {
                 return Err("the password is never taken on the command line".to_string());
             }
-            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
+            // Only the option's name is shown, never a value given with `=`.
+            other if other.starts_with("--") => {
+                let name = other.split('=').next().unwrap_or(other);
+                return Err(format!("unknown option {name}"));
+            }
             _ => positional.push(arg),
         }
     }
