@@ -66,14 +66,16 @@ Every notable change to this crate is recorded here. The format follows
   interfaces with type and state, bonding with members and mode, IPv4 and IPv6 addresses
   with their interfaces, and its version, under a policy of exactly those menus and no
   secrets. The password is read from the terminal with echo off or from standard input,
-  never from the command line; `--enroll` prints the host key and does nothing else.
+  never from the command line, without buffering, into a buffer allocated once and wiped;
+  `--enroll` prints the host key and does nothing else.
 
 ### Changed
 
 - CI runs in small segments with path filters, the same on GitHub and Gitea: the default build
-  (fmt, clippy, tests) when code changes, the `russh-transport` build when the SSH transport or
-  the manifest changes, `cargo deny` when dependencies change, and the contract guard alone when
-  `docs/API.md` changes; documents alone run no Rust job. Each installs the Rust version
+  (fmt, clippy, tests) when code, tests, the manifest or a file a test reads changes; the
+  `russh-transport` build when the SSH transport, the modules it builds on or the manifest
+  change; `cargo deny` when dependencies change; and the contract guard alone when
+  `docs/API.md` changes. Documents no test reads run no Rust job. Each installs the Rust version
   `rust-version` names, and `deny.yml` checks the `cargo-deny` archive against its SHA-256.
   `deny.toml` bans aws-lc and fails on an unmaintained crate anywhere in the tree.
 - `docs/Home.md` and `README.md` describe what the crate does and does not do, how to start and

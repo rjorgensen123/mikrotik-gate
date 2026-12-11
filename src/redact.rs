@@ -241,32 +241,3 @@ pub(crate) fn classify(menu: crate::Menu, field: &str) -> Class {
         Class::UnknownPassed
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Class, classify};
-    use crate::Menu;
-
-    #[test]
-    fn fields_are_classified_by_name_in_their_menu() {
-        assert_eq!(classify(Menu::Radius, "secret"), Class::Secret);
-        assert_eq!(classify(Menu::Radius, "address"), Class::Ordinary);
-        assert_eq!(classify(Menu::Radius, "new-field"), Class::UnknownSuspect);
-        assert_eq!(classify(Menu::IpAddress, "new-field"), Class::UnknownPassed);
-        assert_eq!(classify(Menu::IpAddress, "new-key"), Class::UnknownSuspect);
-        assert_eq!(
-            classify(Menu::InterfaceBonding, "lacp-user-key"),
-            Class::Ordinary
-        );
-        // `secret` is on the list for `/radius`, not for `/ip/address`: there it is an
-        // unknown field whose name suggests a secret.
-        assert_eq!(classify(Menu::IpAddress, "secret"), Class::UnknownSuspect);
-        // The owner's exceptions (FILTER §5): ordinary, not caught by the name rule.
-        assert_eq!(classify(Menu::SnmpCommunity, "name"), Class::Ordinary);
-        assert_eq!(classify(Menu::SystemNtpKey, "key-val"), Class::Ordinary);
-        assert_eq!(
-            classify(Menu::SnmpCommunity, "authentication-password"),
-            Class::Secret
-        );
-    }
-}

@@ -2,8 +2,9 @@
 #
 # The build with the `russh-transport` feature: clippy, the SSH algorithm tests and
 # the loopback tests against an in-process SSH server. It runs when the SSH
-# transport, the transport abstraction, their tests, the example or the manifest
-# change.
+# transport, the modules it builds on (the transport abstraction, the session, the
+# errors, the crate root and its text helpers), their tests, the example or the
+# manifest change.
 #
 # The same steps as .gitea/workflows/ssh.yml, in the same rust:1-trixie container;
 # only the checkout differs, and the `permissions` block, which only GitHub has.
@@ -15,6 +16,10 @@ on:
     paths:
       - "src/russh_transport.rs"
       - "src/transport.rs"
+      - "src/session.rs"
+      - "src/error.rs"
+      - "src/wire.rs"
+      - "src/lib.rs"
       - "tests/russh_loopback.rs"
       - "tests/ssh_policy.rs"
       - "examples/**"
@@ -24,6 +29,10 @@ on:
     paths:
       - "src/russh_transport.rs"
       - "src/transport.rs"
+      - "src/session.rs"
+      - "src/error.rs"
+      - "src/wire.rs"
+      - "src/lib.rs"
       - "tests/russh_loopback.rs"
       - "tests/ssh_policy.rs"
       - "examples/**"

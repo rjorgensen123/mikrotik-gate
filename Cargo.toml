@@ -6,7 +6,7 @@ edition = "2024"
 # edition 2024. CI installs exactly this version.
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-description = "Reserved name for a Rust client that reads configuration and state from MikroTik RouterOS v6 and v7, behind a default-deny policy filter. Version 0.0.0 contains no functionality."
+description = "Pre-release. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
 repository = "https://github.com/rjorgensen123/mikrotik-gate"
 documentation = "https://docs.rs/mikrotik-gate"
 authors = ["Roger Jørgensen <rogerj@gmail.com>"]

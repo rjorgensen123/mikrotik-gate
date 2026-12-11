@@ -5,8 +5,6 @@ what came of each finding. A review here is a reading of the code and its docume
 or some model, other than the author of the change. It is not an audit by a security firm unless
 the entry says so.
 
-No independent review of this crate has been recorded.
-
 ## How a review is done
 
 - **One version, named.** A review is of a commit or a released version, and says which. Findings

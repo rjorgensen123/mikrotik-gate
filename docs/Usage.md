@@ -190,7 +190,7 @@ assert_eq!(reply.records().unwrap().records()[0].text("name"), Some("router-1"))
 ```
 
 The crate has no mock transport and no test mode. What needs a device — the login, the version
-read, absent menus end to end — is verified against real devices.
+read, absent menus end to end — needs a real device; the automated suite does not cover it.
 
 ## 9. Logging
 

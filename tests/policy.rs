@@ -142,6 +142,8 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemNtpKey
         ]
     );
+    // A branch is a path prefix of whole words: /ip does not hold /ipv6.
+    assert!(!Branch::Ip.contains(Menu::Ipv6Address));
     let text = policy.describe();
     assert!(text.starts_with("access: read-only\n"));
     assert!(text.contains("allows branch: /system"));

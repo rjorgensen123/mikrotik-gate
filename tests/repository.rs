@@ -182,6 +182,12 @@ const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
             "examples/**",
             "Cargo.toml",
             "Cargo.lock",
+            "CHANGELOG.md",
+            "SECURITY.md",
+            "THIRD_PARTY_LICENSES.md",
+            "docs/API.md",
+            ".github/workflows/**",
+            ".gitea/workflows/**",
         ],
         &[
             "cargo fmt --all --check",
@@ -192,7 +198,16 @@ const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "ssh.yml",
-        &["src/russh_transport.rs", "Cargo.toml", "Cargo.lock"],
+        &[
+            "src/russh_transport.rs",
+            "src/transport.rs",
+            "src/session.rs",
+            "src/error.rs",
+            "src/wire.rs",
+            "src/lib.rs",
+            "Cargo.toml",
+            "Cargo.lock",
+        ],
         &[
             "cargo clippy --all-targets --locked --features russh-transport -- -D warnings",
             "cargo test --locked --all-targets --features russh-transport",

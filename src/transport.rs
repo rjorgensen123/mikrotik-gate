@@ -532,7 +532,7 @@ impl fmt::Debug for ConnectOptions {
 
 /// Refuse a host that cannot be right, before it is logged or used: empty, or holding
 /// whitespace or a control character. The value is not echoed.
-// Used by the SSH transport, and by the tests without it.
+// Used by the SSH transport.
 #[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
 pub(crate) fn check_host(host: &str, port: u16) -> Result<(), String> {
     let problem = if host.is_empty() {
@@ -552,7 +552,7 @@ pub(crate) fn check_host(host: &str, port: u16) -> Result<(), String> {
 
 /// Refuse a user name that cannot be right: empty, or holding the suffix separator `+`
 /// or a control character. The value is not echoed.
-// Used by the SSH transport, and by the tests without it.
+// Used by the SSH transport.
 #[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
 pub(crate) fn check_username(username: &str) -> Result<(), String> {
     let problem = if username.is_empty() {
@@ -575,7 +575,7 @@ pub(crate) fn check_username(username: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostKey, HostKeyType, Timeouts, check_host, check_username};
+    use super::{HostKey, HostKeyType, Timeouts};
     use std::time::Duration;
 
     const FP: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
@@ -588,17 +588,6 @@ mod tests {
         assert!("ssh-ed25519 SHA256:short".parse::<HostKey>().is_err());
         assert!(format!("ssh-dss {FP}").parse::<HostKey>().is_err());
         assert!(FP.parse::<HostKey>().is_err());
-    }
-
-    #[test]
-    fn user_names_with_a_suffix_or_a_control_character_are_refused() {
-        assert!(check_username("reader").is_ok());
-        assert!(check_username("reader+ct").is_err());
-        assert!(check_username("read\ner").is_err());
-        assert!(check_username("").is_err());
-        assert!(check_host("192.0.2.1", 22).is_ok());
-        assert!(check_host("192.0.2.1\n", 22).is_err());
-        assert!(check_host("192.0.2.1", 0).is_err());
     }
 
     #[test]

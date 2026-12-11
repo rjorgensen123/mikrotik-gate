@@ -134,24 +134,35 @@ feature.
 
 **There is no mock, fake device or test mode** — not in the crate and not in `tests/`. Nothing
 ships that production does not use. The tests call the crate's own code directly, on constructed
-samples; what needs a session against RouterOS is verified on real devices.
+samples; what needs a session against RouterOS needs a real device, and the automated suite does
+not cover it.
 
-| File | Tests | What it shows |
-|---|---|---|
-| `tests/read.rs` | 7 | the list and properties forms, quoting and escapes, wrapped lines, the absent-menu rule, hostile and truncated output as errors without device text — through `Policy::authorize` and `Authorized::read` |
-| `tests/policy.rs` | 5 | default-deny, the floor never opens, read-only as the only level, secrets per single allowed menu, branches and `describe` |
-| `tests/redact.rs` | 4 | a listed field, the name rule and unknown fields, the SNMP community and NTP key exceptions, the records an error carries |
-| `tests/log.rs` | 1 | no event carries a secret or unparsed device text |
-| `tests/ssh_policy.rs` | 3 | the algorithm lists; refusals before connecting (feature) |
-| `tests/russh_loopback.rs` | 4 | against an in-process SSH server that does the key exchange and the login only: the pin before the password, the pinned type, enrollment, the login suffix (feature) |
-| `tests/docs.rs` | 2 | `docs/API.md` names every public item, and declares nothing the code lacks |
-| `tests/version.rs` | 2 | `VERSION` and the changelog entry |
-| `tests/repository.rs` | 4 | SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments |
-| `tests/third_party.rs` | 1 | `THIRD_PARTY_LICENSES.md` matches `Cargo.lock` |
-| unit tests in `src/` | 16 | the parser's forms, the version read, field classification, the catalogue, host keys and limits |
+What each test file covers:
+
+- `tests/read.rs` — the list and properties forms, quoting and escapes, wrapped lines and a
+  wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
+  text; through `Policy::authorize` and `Authorized::read`, as the session calls them.
+- `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
+  per single allowed menu, branches and `describe`.
+- `tests/redact.rs` — a listed field, the name rule and unknown fields, the SNMP community and NTP
+  key exceptions, the records an error carries.
+- `tests/log.rs` — no event carries a secret or unparsed device text.
+- `tests/ssh_policy.rs` (feature) — the algorithm lists, and the refusals before connecting.
+- `tests/russh_loopback.rs` (feature) — against an in-process SSH server that does SSH only: the
+  pin checked before the password, the pinned type, enrollment, the login suffix, and a
+  connection that ends before the command does.
+- `tests/docs.rs` — `docs/API.md` names every public item, and declares nothing the code lacks.
+- `tests/version.rs` — `VERSION` and the changelog entry.
+- `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.
+- `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
+- Unit tests in `src/` — what the files above cannot reach from outside: the parser's prefix
+  rule for a timeout and its console-error recognition, the version read, the catalogue, host
+  keys and time limits, and the output bound.
 
 The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
-name an operation other than the read, and that a menu the catalogue lacks cannot be named.
+name an operation other than the read, that a menu the catalogue lacks cannot be named, that an
+`Output` cannot be read and that neither a `Command` nor an `Authorized` can be built outside the
+crate.
 
 **Constructed samples are marked as constructed** in `tests/common/mod.rs`; they are built from
 the data-point survey. Captured output, when added, sits beside them and says where it came from;
@@ -159,8 +170,9 @@ where the two disagree, the capture is right.
 
 No key file is created: the loopback server's host key is made in memory from a fixed seed.
 
-**Verified on real devices**, outside the suite: the login and host-key check against RouterOS,
-the version read, the absent menus end to end, and `examples/inventory.rs` (SPEC §10.2, §11.4).
+**Needs a real device; the automated suite does not cover it:** the login and host-key check
+against RouterOS, the version read, the absent menus end to end, and `examples/inventory.rs`
+(SPEC §10.2, §11.4).
 
 ## Gates
 
@@ -185,14 +197,13 @@ version `rust-version` in `Cargo.toml` names. `tests/repository.rs` holds the tw
 
 | Workflow | Runs when these change | Steps |
 |---|---|---|
-| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock` | fmt, clippy, tests and doctests — default build |
-| `ssh.yml` | `src/russh_transport.rs`, `src/transport.rs`, `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
+| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, the workflows | fmt, clippy, tests and doctests — default build |
+| `ssh.yml` | `src/russh_transport.rs` and what it builds on — `src/transport.rs`, `src/session.rs`, `src/error.rs`, `src/wire.rs`, `src/lib.rs` — `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
 | `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml` | `cargo deny check`, the archive checked against its SHA-256 |
 | `api.yml` | `docs/API.md` | `cargo test --test docs`, the contract guard alone |
 
-A change to documents, the specification or other Markdown runs no Rust job. A change to a
-module the SSH transport uses but that is not in `ssh.yml`'s paths runs only `rust.yml`; the
-local gates above build both forms. `cargo doc` is a local gate.
+A change to documents, the specification or other Markdown that no test reads runs no Rust
+job. The local gates above build both forms. `cargo doc` is a local gate.
 
 ## Dependencies
 

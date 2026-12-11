@@ -614,7 +614,7 @@ impl fmt::Display for Branch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Branch, CATALOGUE, Menu, Shape};
+    use super::{CATALOGUE, Menu, Shape};
 
     #[test]
     fn the_catalogue_matches_all() {
@@ -641,21 +641,5 @@ mod tests {
             }
         }
         assert_eq!(Menu::SystemResource.shape(), Shape::Single);
-    }
-
-    #[test]
-    fn a_branch_covers_its_menus_and_not_a_sibling_with_the_same_prefix() {
-        assert!(Branch::Ip.contains(Menu::IpAddress));
-        assert!(!Branch::Ip.contains(Menu::Ipv6Address));
-        assert!(Branch::Interface.contains(Menu::Interface));
-        assert_eq!(
-            Branch::System.floor_menus(),
-            vec![
-                Menu::SystemBackup,
-                Menu::SystemScript,
-                Menu::SystemScriptEnvironment,
-                Menu::SystemScheduler
-            ]
-        );
     }
 }

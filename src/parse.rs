@@ -592,46 +592,7 @@ fn strip_position(line: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{device_message, parse_list, parse_list_prefix, parse_single};
-
-    fn fields(out: &[u8]) -> Vec<Vec<(String, Vec<u8>)>> {
-        parse_list(out)
-            .map_err(|f| f.reason)
-            .unwrap()
-            .records
-            .into_iter()
-            .map(|r| r.fields)
-            .collect()
-    }
-
-    #[test]
-    fn a_record_spans_lines_and_keeps_flags_and_comment() {
-        let out = b"Flags: X - disabled, I - invalid, D - dynamic \r\n \
-                    0   ;;; defconf\r\n     address=192.168.88.1/24 network=192.168.88.0 \r\n     \
-                    interface=bridge actual-interface=bridge \r\n\r\n 1 D address=10.0.0.5/24 \r\n";
-        let parsed = parse_list(out).map_err(|f| f.reason).unwrap();
-        assert_eq!(parsed.legend.len(), 3);
-        assert_eq!(parsed.records.len(), 2);
-        assert_eq!(parsed.records[0].comment.as_deref(), Some(&b"defconf"[..]));
-        assert_eq!(parsed.records[0].fields.len(), 4);
-        assert_eq!(parsed.records[1].flags, "D");
-    }
-
-    #[test]
-    fn quoting_and_escapes_are_undone() {
-        let out = b" 0  R name=\"a \\\"b\\\" c=d,e\" comment=\"caf\\C3\\A9\" mtu=1500\n";
-        let records = fields(out);
-        assert_eq!(records[0][0].1, b"a \"b\" c=d,e");
-        assert_eq!(records[0][1].1, "caf\u{e9}".as_bytes());
-        assert_eq!(records[0][2].1, b"1500");
-    }
-
-    #[test]
-    fn a_word_without_equals_continues_an_unquoted_value() {
-        let out = b" 0 last-link-up-time=jan/02/2024 10:11:12 link-downs=0\n";
-        assert_eq!(fields(out)[0][0].1, b"jan/02/2024 10:11:12");
-        assert!(parse_list(b" 0 name=\"x\" 10:11:12\n").is_err());
-    }
+    use super::{device_message, parse_list, parse_list_prefix};
 
     #[test]
     fn a_failure_hands_back_only_complete_records() {
@@ -648,17 +609,6 @@ mod tests {
         // Digits alone may begin a word that continues the last value.
         let (records, _) = parse_list_prefix(b" 0 t=jan/02\n 1");
         assert!(records.is_empty());
-    }
-
-    #[test]
-    fn the_properties_form_reads_name_and_value() {
-        let out =
-            b"                   uptime: 1d2h\r\n                  version: 6.49.7 (long-term)\r\n";
-        let parsed = parse_single(out).map_err(|f| f.reason).unwrap();
-        assert_eq!(parsed.records[0].fields[1].1, b"6.49.7 (long-term)");
-        assert!(parse_single(b"  name: a\n  name: b\n").is_err());
-        assert!(parse_single(b"  name: a\n    wrapped\n").is_err());
-        assert!(parse_single(b"").is_err());
     }
 
     #[test]

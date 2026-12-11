@@ -28,7 +28,7 @@
 //! model from `/system/resource` where `/system/routerboard` is absent or says there is
 //! no routerboard.
 
-use std::io::{BufRead, Write};
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use mikrotik_gate::russh_transport::observe_host_key;
@@ -36,6 +36,7 @@ use mikrotik_gate::{
     Access, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, Menu, Policy, Record, Records,
     Reply, Session, Timeouts, Transport,
 };
+use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 usage: inventory --enroll HOST [--port N] [--key-type TYPE]
@@ -104,24 +105,57 @@ fn parse_args() -> Result<Args, String> {
     Ok(Args { mode, port, extra })
 }
 
+/// The most bytes a password may have here: the buffer is allocated once at this size
+/// and never grows, so no copy of a part of the password is left behind by a reallocation.
+const MAX_PASSWORD: usize = 1024;
+
+/// One line from `reader`, a byte at a time, into a buffer of `MAX_PASSWORD` bytes
+/// allocated once, without the line end. The buffer and the one-byte read slot are wiped
+/// when they are dropped, on every path.
+fn read_line(reader: &mut impl Read) -> Result<Zeroizing<Vec<u8>>, String> {
+    let mut line = Zeroizing::new(Vec::with_capacity(MAX_PASSWORD));
+    let mut byte = Zeroizing::new([0u8; 1]);
+    loop {
+        match reader.read(&mut byte[..]) {
+            Ok(0) => break,
+            Ok(_) if byte[0] == b'\n' => break,
+            Ok(_) if line.len() == MAX_PASSWORD => {
+                return Err(format!("the password is longer than {MAX_PASSWORD} bytes"));
+            }
+            Ok(_) => line.push(byte[0]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("cannot read the password: {e}")),
+        }
+    }
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    Ok(line)
+}
+
 /// The password, from the terminal with echo off, or from the first line of standard
-/// input. It goes straight into the secret type, which wipes the buffer it was read into.
+/// input — never from the command line.
+///
+/// What is wiped: the line is read without buffering — straight from `/dev/tty`, or from
+/// `/dev/stdin` rather than through the standard library's buffered stdin — into the
+/// fixed buffer of [`read_line`], which is wiped on every error path; on success its bytes
+/// move, without a copy, into a `String` and then into the secret type, which wipes that
+/// `String` as it takes it. What is not: the terminal's and the kernel's own buffers, the
+/// pipe that fed standard input, and the copy the SSH library makes when it logs in.
 fn read_password(from_stdin: bool) -> Result<krypto::SecretString, String> {
-    let mut line = String::new();
-    if from_stdin {
-        std::io::stdin()
-            .lock()
-            .read_line(&mut line)
-            .map_err(|e| format!("cannot read the password: {e}"))?;
+    let line = if from_stdin {
+        let mut stdin = std::fs::File::open("/dev/stdin")
+            .map_err(|e| format!("cannot open standard input: {e}"))?;
+        read_line(&mut stdin)?
     } else {
-        let tty = std::fs::OpenOptions::new()
+        let mut tty = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open("/dev/tty")
             .map_err(|e| {
                 format!("no terminal to read the password from ({e}); use --password-stdin")
             })?;
-        let stty = |arg: &str| {
+        let stty = |tty: &std::fs::File, arg: &str| {
             std::process::Command::new("stty")
                 .arg(arg)
                 .stdin(tty.try_clone().map_err(|e| e.to_string())?)
@@ -131,17 +165,21 @@ fn read_password(from_stdin: bool) -> Result<krypto::SecretString, String> {
         };
         eprint!("password: ");
         let _ = std::io::stderr().flush();
-        stty("-echo").map_err(|e| format!("cannot turn the terminal's echo off: {e}"))?;
-        let read = std::io::BufReader::new(&tty).read_line(&mut line);
-        let restored = stty("echo");
+        stty(&tty, "-echo").map_err(|e| format!("cannot turn the terminal's echo off: {e}"))?;
+        let read = read_line(&mut tty);
+        let restored = stty(&tty, "echo");
         eprintln!();
-        read.map_err(|e| format!("cannot read the password: {e}"))?;
+        let line = read?;
         restored.map_err(|e| format!("cannot turn the terminal's echo back on: {e}"))?;
-    }
-    while line.ends_with(['\n', '\r']) {
-        line.pop();
-    }
-    krypto::SecretString::from_string(line).map_err(|e| format!("cannot hold the password: {e}"))
+        line
+    };
+    let mut line = line;
+    let bytes = std::mem::take(&mut *line);
+    let text = String::from_utf8(bytes).map_err(|e| {
+        drop(Zeroizing::new(e.into_bytes()));
+        "the password is not valid UTF-8".to_string()
+    })?;
+    krypto::SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
 }
 
 /// The policy: exactly the menus of the five data points, and no secrets.

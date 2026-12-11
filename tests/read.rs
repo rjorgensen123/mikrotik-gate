@@ -183,6 +183,7 @@ fn hostile_output_is_an_error_without_the_unparsed_text() {
             out(" 0  R name=\"a\" name=\"HOSTILE\"\r\n"),
         ),
         (Menu::Interface, out("[admin@MikroTik] > HOSTILE\r\n")),
+        (Menu::Interface, out(" 0  R name=\"ether1\" HOSTILE\r\n")),
         (
             Menu::SystemIdentity,
             out("  name: router\r\n    wrapped HOSTILE\r\n"),

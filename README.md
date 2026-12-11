@@ -26,9 +26,8 @@ trusted to do it responsibly.**
 
 ## Status
 
-Version 0.0.0 reserves the name on crates.io and contains no functionality. The next release,
-0.1.0, is a read-only proof of concept: it reads a device's hostname, model, interfaces, bonding
-and IPv4 and IPv6 addresses over SSH, through the policy.
+Pre-release. A read-only proof of concept for MikroTik RouterOS v6 and v7; not ready for
+unattended production use.
 
 ## Why this crate exists
 
@@ -119,13 +118,14 @@ The suite needs no device. It tests the parser, the policy, redaction and the ca
 on constructed v6 and v7 output marked as constructed, and the SSH transport against an SSH server
 in the same process that does the key exchange and the login and nothing else. There is no mock
 and no test mode in the crate. What needs a RouterOS device — the login, the version read, the
-absent menus end to end, the example program — is verified on real devices.
+absent menus end to end, the example program — needs a real device; the automated suite does not
+cover it.
 [`DEVELOPMENT.md`](DEVELOPMENT.md) lists every gate.
 
 ## Reviews
 
 Independent reviews, and what came of their findings, are recorded in
-[`docs/Reviews.md`](docs/Reviews.md). No independent review of this crate has been recorded.
+[`docs/Reviews.md`](docs/Reviews.md).
 
 
 ## Author
