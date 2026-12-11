@@ -1,0 +1,66 @@
+# GitHub Actions: SSH transport.
+#
+# The build with the `russh-transport` feature: clippy, the SSH algorithm tests and
+# the loopback tests against an in-process SSH server. It runs when the SSH
+# transport, the transport abstraction, their tests, the example or the manifest
+# change.
+#
+# The same steps as .gitea/workflows/ssh.yml, in the same rust:1-trixie container;
+# only the checkout differs, and the `permissions` block, which only GitHub has.
+name: SSH transport
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/russh_transport.rs"
+      - "src/transport.rs"
+      - "tests/russh_loopback.rs"
+      - "tests/ssh_policy.rs"
+      - "examples/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - "src/russh_transport.rs"
+      - "src/transport.rs"
+      - "tests/russh_loopback.rs"
+      - "tests/ssh_policy.rs"
+      - "examples/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+# Read the repository and nothing else.
+permissions:
+  contents: read
+
+jobs:
+  ssh:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1-trixie
+    steps:
+      # Pinned to a commit, not a tag; the job token is not left in .git/config.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Rust the crate asks for: `rust-version` in Cargo.toml, read, checked for
+      # its form, installed, and checked again once it is the default.
+      - name: Use the Rust the crate asks for
+        run: |
+          RUST=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "$RUST" | grep -Eqx '[0-9]+\.[0-9]+(\.[0-9]+)?'
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST"
+          case "$(rustc --version)" in
+            "rustc $RUST "*|"rustc $RUST."*) ;;
+            *) echo "the default is not Rust $RUST: $(rustc --version)"; exit 1 ;;
+          esac
+
+      - name: Clippy with russh-transport (warnings are errors)
+        run: cargo clippy --all-targets --locked --features russh-transport -- -D warnings
+
+      - name: Test with russh-transport
+        run: cargo test --locked --all-targets --features russh-transport

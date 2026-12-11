@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Repository guard: rules about the files around the code. They cover the SPDX line of
 //! every source file, the version SECURITY.md states by hand, the comment on
-//! `rust-version` in the manifest, and the two CI files.
+//! `rust-version` in the manifest, and the CI workflows.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const SPDX_LINE: &str = "// SPDX-License-Identifier: MIT OR Apache-2.0";
-const GITEA_CI: &str = ".gitea/workflows/ci.yml";
-const GITHUB_CI: &str = ".github/workflows/ci.yml";
 
 fn read(rel: &str) -> String {
     fs::read_to_string(format!("{}/{rel}", env!("CARGO_MANIFEST_DIR")))
@@ -173,61 +171,90 @@ fn shared_lines(text: &str) -> Vec<(usize, &str)> {
     kept
 }
 
-#[test]
-fn both_ci_files_run_the_same_steps() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    match (root.join(GITEA_CI).exists(), root.join(GITHUB_CI).exists()) {
-        (true, true) => {}
-        (false, false) => {
-            eprintln!("the published crate does not carry the CI files: nothing to compare");
-            return;
-        }
-        (gitea, _) => {
-            let (present, absent) = if gitea {
-                (GITEA_CI, GITHUB_CI)
-            } else {
-                (GITHUB_CI, GITEA_CI)
-            };
-            panic!("{present} exists and {absent} does not");
-        }
-    }
-    let (gitea_text, github_text) = (read(GITEA_CI), read(GITHUB_CI));
-    let (gitea, github) = (shared_lines(&gitea_text), shared_lines(&github_text));
-    let show = |file: &str, lines: &[(usize, &str)], at: usize| match lines.get(at) {
-        Some((number, line)) => format!("{file}:{number}: {line}"),
-        None => format!("{file}: no more lines"),
-    };
-    if let Some(at) = (0..gitea.len().max(github.len()))
-        .find(|&at| gitea.get(at).map(|l| l.1) != github.get(at).map(|l| l.1))
-    {
-        panic!(
-            "the CI files differ with blank lines, comments, the checkout steps and the \
-             top-level `permissions:` block left out; the first difference:\n{}\n{}",
-            show(GITEA_CI, &gitea, at),
-            show(GITHUB_CI, &github, at)
-        );
-    }
-}
-
-#[test]
-fn both_ci_files_build_and_test_both_forms() {
-    for file in [GITEA_CI, GITHUB_CI] {
-        if !Path::new(env!("CARGO_MANIFEST_DIR")).join(file).exists() {
-            continue;
-        }
-        let text = read(file);
-        for step in [
+/// The workflows, the same set on GitHub and Gitea, each with the paths that run it and
+/// the steps it must hold.
+const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
+    (
+        "rust.yml",
+        &[
+            "src/**",
+            "tests/**",
+            "examples/**",
+            "Cargo.toml",
+            "Cargo.lock",
+        ],
+        &[
+            "cargo fmt --all --check",
             "cargo clippy --all-targets --locked -- -D warnings",
-            "cargo clippy --all-targets --locked --features russh-transport -- -D warnings",
             "cargo test --locked --all-targets",
-            "cargo test --locked --all-targets --features russh-transport",
             "cargo test --locked --doc",
-            "cargo deny check",
-        ] {
-            assert!(
-                text.lines()
-                    .any(|line| line.trim() == format!("run: {step}")),
-                "{file} has no step `run: {step}`"
+        ],
+    ),
+    (
+        "ssh.yml",
+        &["src/russh_transport.rs", "Cargo.toml", "Cargo.lock"],
+        &[
+            "cargo clippy --all-targets --locked --features russh-transport -- -D warnings",
+            "cargo test --locked --all-targets --features russh-transport",
+        ],
+    ),
+    (
+        "deny.yml",
+        &["Cargo.toml", "Cargo.lock", "deny.toml"],
+        &["cargo deny check"],
+    ),
+    (
+        "api.yml",
+        &["docs/API.md"],
+        &["cargo test --locked --test docs"],
+    ),
+];
+
+/// Each workflow exists on both platforms, runs on its paths, holds its steps, and the
+/// two copies are the same but for the checkout and GitHub's `permissions` block.
+#[test]
+fn the_ci_workflows_are_segmented_and_the_same_on_both_platforms() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !root.join(".github").exists() && !root.join(".gitea").exists() {
+        eprintln!("the published crate does not carry the CI files: nothing to compare");
+        return;
+    }
+    for dir in [".github/workflows", ".gitea/workflows"] {
+        let mut found: Vec<String> = fs::read_dir(root.join(dir))
+            .unwrap_or_else(|e| panic!("cannot read {dir}: {e}"))
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        let mut expected: Vec<String> = WORKFLOWS.iter().map(|w| w.0.to_string()).collect();
+        expected.sort();
+        assert_eq!(found, expected, "the workflows in {dir}");
+    }
+    for (name, paths, steps) in WORKFLOWS {
+        let github = read(&format!(".github/workflows/{name}"));
+        let gitea = read(&format!(".gitea/workflows/{name}"));
+        for (file, text) in [("GitHub", &github), ("Gitea", &gitea)] {
+            for path in *paths {
+                assert!(
+                    text.contains(&format!("- \"{path}\"")),
+                    "{file} {name}: no path {path}"
+                );
+            }
+            for step in *steps {
+                assert!(
+                    text.lines().any(|l| l.trim() == format!("run: {step}")),
+                    "{file} {name}: no step `run: {step}`"
+                );
+            }
+        }
+        let (a, b) = (shared_lines(&gitea), shared_lines(&github));
+        if let Some(at) =
+            (0..a.len().max(b.len())).find(|&at| a.get(at).map(|l| l.1) != b.get(at).map(|l| l.1))
+        {
+            panic!(
+                "{name} differs between Gitea and GitHub, checkout and permissions left out: \
+                 {:?} / {:?}",
+                a.get(at),
+                b.get(at)
             );
         }
     }

@@ -1,0 +1,52 @@
+# Gitea Actions: API contract.
+#
+# The contract guard alone: docs/API.md must name every public item, and declare
+# nothing the code lacks. It runs when docs/API.md changes; other documentation
+# runs no Rust job.
+#
+# The same steps as .github/workflows/api.yml, in the same rust:1-trixie container;
+# only the checkout differs.
+# PRECONDITION: a Gitea Actions runner must be registered.
+name: API contract
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/API.md"
+  pull_request:
+    paths:
+      - "docs/API.md"
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1-trixie
+    steps:
+      # A plain git fetch with the job token, so nothing is fetched from GitHub.
+      - name: Checkout (no third-party action)
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          AUTH=$(printf '%s' "x-access-token:${{ github.token }}" | base64 -w0)
+          git -c http.extraheader="Authorization: basic ${AUTH}" \
+              fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+
+      # The Rust the crate asks for: `rust-version` in Cargo.toml, read, checked for
+      # its form, installed, and checked again once it is the default.
+      - name: Use the Rust the crate asks for
+        run: |
+          RUST=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "$RUST" | grep -Eqx '[0-9]+\.[0-9]+(\.[0-9]+)?'
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST"
+          case "$(rustc --version)" in
+            "rustc $RUST "*|"rustc $RUST."*) ;;
+            *) echo "the default is not Rust $RUST: $(rustc --version)"; exit 1 ;;
+          esac
+
+      - name: The contract names the public surface
+        run: cargo test --locked --test docs

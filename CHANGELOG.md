@@ -66,8 +66,11 @@ Every notable change to this crate is recorded here. The format follows
 
 ### Changed
 
-- CI builds, lints and tests both build forms, without and with `russh-transport`, on the Rust
-  version `rust-version` names, and checks the `cargo-deny` archive against its SHA-256.
+- CI runs in small segments with path filters, the same on GitHub and Gitea: the default build
+  (fmt, clippy, tests) when code changes, the `russh-transport` build when the SSH transport or
+  the manifest changes, `cargo deny` when dependencies change, and the contract guard alone when
+  `docs/API.md` changes; documents alone run no Rust job. Each installs the Rust version
+  `rust-version` names, and `deny.yml` checks the `cargo-deny` archive against its SHA-256.
   `deny.toml` bans aws-lc and fails on an unmaintained crate anywhere in the tree.
 - `docs/Home.md` and `README.md` describe what the crate does and does not do, how to start and
   how to test.

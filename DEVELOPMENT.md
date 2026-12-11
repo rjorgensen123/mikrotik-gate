@@ -22,6 +22,7 @@ src/
 examples/inventory.rs the example program of the first release
 tests/                integration tests; tests/common/mod.rs holds the constructed replies
 docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
+.github/, .gitea/     the CI workflows, one per segment, the same on both
 spec/                 the specification, the policy model and the surveys (not packaged)
 ```
 
@@ -145,7 +146,7 @@ samples; what needs a session against RouterOS is verified on real devices.
 | `tests/russh_loopback.rs` | 4 | against an in-process SSH server that does the key exchange and the login only: the pin before the password, the pinned type, enrollment, the login suffix (feature) |
 | `tests/docs.rs` | 2 | `docs/API.md` names every public item, and declares nothing the code lacks |
 | `tests/version.rs` | 2 | `VERSION` and the changelog entry |
-| `tests/repository.rs` | 4 | SPDX lines, SECURITY.md, the `rust-version` comment, the two CI files |
+| `tests/repository.rs` | 4 | SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments |
 | `tests/third_party.rs` | 1 | `THIRD_PARTY_LICENSES.md` matches `Cargo.lock` |
 | unit tests in `src/` | 16 | the parser's forms, the version read, field classification, the catalogue, host keys and limits |
 
@@ -174,7 +175,24 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 cargo deny check
 ```
 
-CI runs the same steps on GitHub and Gitea, with the Rust version `rust-version` in `Cargo.toml` names.
+Run them all before a commit that touches code. CI runs only what a change touches.
+
+## CI
+
+Small workflows, one per segment, each with path filters, the same on GitHub
+(`.github/workflows/`) and Gitea (`.gitea/workflows/`) but for the checkout; each installs the Rust
+version `rust-version` in `Cargo.toml` names. `tests/repository.rs` holds the two sets equal.
+
+| Workflow | Runs when these change | Steps |
+|---|---|---|
+| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock` | fmt, clippy, tests and doctests — default build |
+| `ssh.yml` | `src/russh_transport.rs`, `src/transport.rs`, `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
+| `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml` | `cargo deny check`, the archive checked against its SHA-256 |
+| `api.yml` | `docs/API.md` | `cargo test --test docs`, the contract guard alone |
+
+A change to documents, the specification or other Markdown runs no Rust job. A change to a
+module the SSH transport uses but that is not in `ssh.yml`'s paths runs only `rust.yml`; the
+local gates above build both forms. `cargo doc` is a local gate.
 
 ## Dependencies
 
