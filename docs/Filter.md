@@ -1,7 +1,7 @@
 # The policy, for consumers
 
 What a mikrotik-gate policy decides, what it can never allow, and what it hides. The model and
-its reasons are in the specification (`spec/FILTER-v1.md` in the repository); the exact surface is
+its reasons are in the specification (`spec/FILTER.md` in the repository); the exact surface is
 in [`API.md`](API.md).
 
 ## What the policy decides

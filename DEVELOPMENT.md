@@ -34,7 +34,7 @@ spec/                 the specification, the policy model and the surveys (not p
   `redact::SENSITIVE_FIELDS` by path, so the list is the single source. `Menu::command` builds the
   command line from the path and the shape. Adding a menu: an enum variant, a `CATALOGUE` entry in
   the same position as in `Menu::ALL`, its ordinary fields, and a CHANGELOG line naming it.
-- **`policy`** holds the rules of FILTER-v1 §1, §2 and §8. A `Policy` can only come from
+- **`policy`** holds the rules of FILTER §1, §2 and §8. A `Policy` can only come from
   `PolicyBuilder::build` or `Policy::deny_all`, so every value has passed the rules. The floor is
   checked in `decide` before anything else, for every policy. `authorize` is the only place a
   command for a menu is built: it returns an `Authorized` request or a refusal, so a refused

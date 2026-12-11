@@ -95,9 +95,9 @@ Reserves the name on crates.io. The package contains no functionality.
 - The publishing destination: crates.io, and only crates.io. `publish` in `Cargo.toml` names
   `crates-io` alone, and `.cargo/config.toml` makes it what a bare `cargo publish` means.
 - `README.md`, `docs/Home.md`, `CONTRIBUTING.md` and `SECURITY.md`.
-- `spec/SURVEY-management-interfaces-v1.md`: the interfaces MikroTik offers for automation —
+- `spec/SURVEY-management-interfaces.md`: the interfaces MikroTik offers for automation —
   the RouterOS API, REST, SSH, SNMP and the rest, and SwOS — with sources.
-- `spec/SURVEY-routeros-data-points-v1.md`: where hostname, model, interfaces, bonding and IP
+- `spec/SURVEY-routeros-data-points.md`: where hostname, model, interfaces, bonding and IP
   addresses are found in RouterOS v6 and v7, with sources.
 - CI on GitHub Actions and Gitea Actions: format check, clippy with warnings as errors, tests,
   documentation build and `cargo deny check`. `deny.toml` holds the dependency policy.

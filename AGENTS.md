@@ -6,7 +6,7 @@ their task from the lead as a brief, and report back to the lead. Only the lead 
 ## Read first
 
 1. [`spec/`](spec/) — why the crate exists, what it is, and the frame it is built in:
-   `SPEC-mikrotik-gate-v1.md` and `FILTER-v1.md`, with the surveys as background. A choice that
+   `SPEC.md` and `FILTER.md`, with the surveys as background. A choice that
    contradicts the spec is a deviation, not a choice.
 2. [`DEVELOPMENT.md`](DEVELOPMENT.md) — how the crate is built: the modules, the build forms,
    the test level and the gates.

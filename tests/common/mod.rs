@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! CONSTRUCTED RouterOS output, shared by the tests. None of it was captured from a
 //! device: each is built from the fields and values the data-point survey documents
-//! (`spec/SURVEY-routeros-data-points-v1.md`, DP §1–§6), written in the output forms the
+//! (`spec/SURVEY-routeros-data-points.md`, DP §1–§6), written in the output forms the
 //! crate reads — the list form of `print detail without-paging` and the properties form
 //! of `print`. Where a capture from a real device disagrees with one of these, the
 //! capture is right and the constructed reply is corrected.

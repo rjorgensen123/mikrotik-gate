@@ -1,4 +1,4 @@
-# mikrotik-gate — specification v1
+# mikrotik-gate — specification
 
 `mikrotik-gate` is a Rust library that reads configuration and state from MikroTik RouterOS
 devices, v6 and v7, through a policy the consuming program cannot get around. The connection
@@ -21,7 +21,7 @@ given function — is the developer's to decide, and belongs in `DEVELOPMENT.md`
 document leaves a choice to the developer, it says so in one line and states the requirement the
 choice must meet.
 
-**The policy has its own document.** [FILTER-v1.md](FILTER-v1.md) holds the policy model, the
+**The policy has its own document.** [FILTER.md](FILTER.md) holds the policy model, the
 floor, the list of sensitive fields and the rationale. Section 7 here is a summary of it.
 
 **Facts about RouterOS come from the two surveys** in this directory, and are cited by section
@@ -29,8 +29,8 @@ rather than repeated:
 
 | Short form | Document |
 |---|---|
-| **MI §n** | [SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md), section n |
-| **DP §n** | [SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md), section n |
+| **MI §n** | [SURVEY-management-interfaces.md](SURVEY-management-interfaces.md), section n |
+| **DP §n** | [SURVEY-routeros-data-points.md](SURVEY-routeros-data-points.md), section n |
 
 The sources behind each fact, and how strong they are (MikroTik's manual, forum, third party,
 inferred), are given in the surveys. Where this specification needs something the surveys do not
@@ -87,7 +87,7 @@ through input that got too far. The protection sits below the thing that might b
   nothing. What is not expressly allowed is refused.
 - **An absolute floor.** Some menus are refused under every policy. A consumer can only narrow
   what it may do inside the floor, never open the floor. The model has no switch that turns the
-  policy off ([FILTER-v1.md](FILTER-v1.md) §7 gives the decision and its reasons).
+  policy off ([FILTER.md](FILTER.md) §7 gives the decision and its reasons).
 - **No free text to the device.** The consumer never writes a command. It chooses a menu and a
   read operation from the crate's catalogue, as typed values, and the crate builds the command
   itself. There is no lower-level path around the policy.
@@ -229,7 +229,7 @@ If only one command per connection works, a session may open a connection per re
 connection checks the host key against the same pin (section 5.4). The policy and the session's
 semantics stay the same; only the number of connections changes.
 
-The same port also serves SFTP [MI §1, §12]. The crate never opens file transfer (FILTER-v1 §4.4).
+The same port also serves SFTP [MI §1, §12]. The crate never opens file transfer (FILTER §4.4).
 
 ### 5.3 The transport abstraction
 
@@ -375,9 +375,9 @@ The crate keeps its own catalogue of menus. Each entry says:
 
 - the menu path, per version where it differs (section 4.1);
 - whether the menu is under the floor (refused under every policy) or may be allowed;
-- which of its fields carry secrets (FILTER-v1 §5);
+- which of its fields carry secrets (FILTER §5);
 - whether the menu carries secrets at all, which changes how unknown fields are treated
-  (FILTER-v1 §6);
+  (FILTER §6);
 - whether the menu may be absent on some versions or platforms, and if so, which path word is the
   one that may be missing (section 6.6).
 
@@ -492,7 +492,7 @@ bytes.
 
 ## 7. The policy
 
-The full model is in [FILTER-v1.md](FILTER-v1.md). In short:
+The full model is in [FILTER.md](FILTER.md). In short:
 
 - **The policy decides two things per request:** whether the request may be sent, and whether the
   secret fields in its reply are shown.
@@ -506,7 +506,7 @@ The full model is in [FILTER-v1.md](FILTER-v1.md). In short:
   keys that authenticate them; credential stores; certificates; files and backups; scripts and the
   scheduler. Operations other than the read — anything that writes, executes or makes the device
   act — cannot be expressed in a request at all. A policy that names a floor menu fails to build.
-- **No "all free" switch.** The model has no way to turn the policy off. FILTER-v1 §7 records this
+- **No "all free" switch.** The model has no way to turn the policy off. FILTER §7 records this
   decision and why.
 - **Secrets are redacted unless the policy shows them for that menu.** Showing secrets names
   single menus only — never a subtree, never globally — and only menus the policy also allows.
@@ -548,13 +548,13 @@ whatever the device did. The requirements:
 - **Redaction does not depend on the device.** It holds whether the device omitted the field,
   masked it, or sent it in clear.
 - **Unknown fields are treated with suspicion.** The rules for a field the crate does not know are
-  in FILTER-v1 §6.
+  in FILTER §6.
 - **Redaction reaches everything the crate gives out:** replies, the records an error may carry,
   and log events.
-- **The list is public**, readable from the crate, and maintained in FILTER-v1 §5.
+- **The list is public**, readable from the crate, and maintained in FILTER §5.
 - **Free text is a known limit.** A secret written into a comment or another free-text field
   cannot be recognised by its field name. The crate's documentation must say so. Free-text fields
-  known to hold commands or code are on the sensitive list (FILTER-v1 §5).
+  known to hold commands or code are on the sensitive list (FILTER §5).
 
 ### 8.3 Logging
 
@@ -638,7 +638,7 @@ tests call the crate's own code directly, as production calls it, on constructed
 - **The policy.** No policy the public surface can build opens a floor menu. An empty policy
   authorizes nothing. A refused request gets no command, so it has nothing to send.
 - **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that
-  menu; unknown fields follow FILTER-v1 §6; the marker keeps the field's name and place;
+  menu; unknown fields follow FILTER §6; the marker keeps the field's name and place;
   redaction reaches the records an error carries and log events.
 - **The catalogue and the surface.** The password cannot be passed as a plain string; the
   enrollment path has no credential parameter; the request type cannot express an operation
@@ -676,7 +676,7 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | IPv6 addresses | `/ipv6/address` | `address`, `interface`, `actual-interface`, state | Absent on v6 without the IPv6 package. May be absent (`ipv6`) | DP §6 |
 
 The catalogue for 0.1.0 holds at least these eight menus as allowable, and the floor menus listed
-in FILTER-v1 §4.2. The crate returns every field each menu gives, not only those in the table.
+in FILTER §4.2. The crate returns every field each menu gives, not only those in the table.
 
 What the surveys leave open, the implementation must establish on real devices: the form of
 `slaves` in the chosen output [DP §5, §8]; whether and how v6 gives `type` in `/interface`, for
@@ -723,7 +723,7 @@ or long-term release:
 
 6. An empty policy authorizes no request, so a session opened with it sends nothing beyond the
    fixed version read at open, whatever is requested.
-7. Every floor menu listed in FILTER-v1 §4.2 is refused under every policy the public surface can
+7. Every floor menu listed in FILTER §4.2 is refused under every policy the public surface can
    build, and a policy that names one fails to build. The request type cannot express any
    operation other than the read.
 8. A request for a menu the policy does not allow is refused by the policy, which the session
@@ -761,7 +761,7 @@ their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 
 `/export` gives the whole configuration as RouterOS commands [MI §6]. It is attractive and
 dangerous: v6 shows secrets in it by default, v7 hides them, and the hiding has leaked [MI §6,
-§8]. Export with secrets is under the floor (FILTER-v1 §4.3). Export without secrets may become a
+§8]. Export with secrets is under the floor (FILTER §4.3). Export without secrets may become a
 read operation only when the crate can redact its text with the same field list, and when the
 implementation has established on v6 that secrets can be kept out of it.
 
@@ -794,7 +794,7 @@ from reading.
 
 Reading the SNMP v3 configuration in full. Its authentication and encryption passwords
 (`authentication-password`, `encryption-password` in `/snmp/community`) stay redacted until SNMP v3
-is taken up; the crate's SNMP scope is v2c, whose community name is shown (FILTER-v1 §5).
+is taken up; the crate's SNMP scope is v2c, whose community name is shown (FILTER §5).
 
 ## 13. Non-goals
 
@@ -835,21 +835,19 @@ These are not gaps. They keep the crate small enough to reason about.
   that names that menu fails to build, and a subtree that contains it no longer covers it. The
   changelog says so, naming the menu.
 - **Loosening is never silent.** Moving a menu out of the floor or a field off the sensitive list
-  is stated in the changelog with its reason, and in FILTER-v1.
+  is stated in the changelog with its reason, and in FILTER.
 - **Adding a menu to the catalogue** as allowable widens nothing on its own: a consumer reads it
   only if its policy names it, or names a subtree it falls in. The changelog lists new catalogue
   entries, so a consumer that allows subtrees can see what its policy now covers.
 - **RouterOS versions.** The crate refuses no RouterOS version (section 4.3). A new RouterOS
   release that changes a menu or a field is handled by updating the catalogue, not by hiding the
   change.
-- **This document has its own version.** It has no connection to the crate's version; a change of
-  direction gives a new version of the document.
 
 ## 16. References
 
-- [SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md) — the interfaces
+- [SURVEY-management-interfaces.md](SURVEY-management-interfaces.md) — the interfaces
   MikroTik offers for automation, with sources (cited as MI).
-- [SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md) — where hostname, model,
+- [SURVEY-routeros-data-points.md](SURVEY-routeros-data-points.md) — where hostname, model,
   interfaces, bonding and addresses are found in v6 and v7, with sources (cited as DP).
-- [FILTER-v1.md](FILTER-v1.md) — the policy model, the floor, the sensitive fields and the
+- [FILTER.md](FILTER.md) — the policy model, the floor, the sensitive fields and the
   rationale.

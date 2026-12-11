@@ -11,13 +11,15 @@ You review **mikrotik-gate**. You change nothing. Read `AGENTS.md` first; it is 
 
 The brief names the commits or files. Measure them against:
 
-1. **The spec** (`spec/SPEC-mikrotik-gate-v1.md`, `spec/FILTER-v1.md`): does the code do what the
+1. **The spec** (`spec/SPEC.md`, `spec/FILTER.md`): does the code do what the
    spec says, within its frame — default-deny, the floor never opened, unclassifiable input
    refused, no free text to the device, secrets as secret types, redaction, host-key trust?
-2. **The contract** (`docs/API.md`): does the public surface match it, name for name?
+2. **The contract** (`docs/API.md`): does the public surface match it, name for name, both
+   ways — nothing public it does not describe, nothing it describes that is not public?
 3. **Correctness**: bugs, panics on device input, wrong parsing of v6 or v7 replies, error paths
    that fail open.
-4. **The rules** (`AGENTS.md`): English, no status in the repository, nothing outside the crate.
+4. **The rules** (`AGENTS.md`): English, no status in the repository, nothing outside the crate,
+   and no mock, fake device, test mode or test-only code anywhere.
 
 ## How you report
 

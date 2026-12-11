@@ -13,7 +13,7 @@ No independent review of this crate has been recorded.
   are checked against that version's code, not against a description of it.
 - **A stated scope.** The whole crate, or a part: the policy and the floor, redaction, the parser,
   the SSH transport, the documents. What was not looked at is said too.
-- **The frame is the specification.** `spec/SPEC-mikrotik-gate-v1.md` and `spec/FILTER-v1.md`
+- **The frame is the specification.** `spec/SPEC.md` and `spec/FILTER.md`
   say what the crate must do; `docs/API.md` says what it promises. A finding is a place where the
   code does not hold one of them, or where they do not hold up.
 - **Read only.** A reviewer reports; changes are made afterwards, each as its own commit.

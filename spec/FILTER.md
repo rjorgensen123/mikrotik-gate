@@ -1,12 +1,12 @@
-# mikrotik-gate — the policy model v1
+# mikrotik-gate — the policy model
 
 This document holds the model of the policy that stands between a consumer and a RouterOS device:
 what it decides, the floor no policy can open, the fields the crate treats as secret, what happens
 to anything the crate cannot place, and why. The crate's specification,
-[SPEC-mikrotik-gate-v1.md](SPEC-mikrotik-gate-v1.md), summarises it in its section 7 and uses the
+[SPEC.md](SPEC.md), summarises it in its section 7 and uses the
 same terms. Facts about RouterOS are cited from the surveys as **MI §n**
-([SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md)) and **DP §n**
-([SURVEY-routeros-data-points-v1.md](SURVEY-routeros-data-points-v1.md)). Menu paths are written
+([SURVEY-management-interfaces.md](SURVEY-management-interfaces.md)) and **DP §n**
+([SURVEY-routeros-data-points.md](SURVEY-routeros-data-points.md)). Menu paths are written
 with slashes (`/ip/address`), as in the specification (SPEC §1). Lists in this document change here
 first; the crate's documentation describes what the policy does, and this document says why.
 

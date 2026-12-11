@@ -9,7 +9,7 @@ This document maps where in RouterOS v6 and v7 the data points it covers are loc
 5. IP addresses (IPv4 and IPv6) and the interface each one is on
 
 The channels available in both versions are the binary API and the SSH CLI; REST exists only in v7. See
-[SURVEY-management-interfaces-v1.md](SURVEY-management-interfaces-v1.md) for the channels.
+[SURVEY-management-interfaces.md](SURVEY-management-interfaces.md) for the channels.
 This document describes where the data is located, not how it is to be read or used.
 
 Surveyed on 2026-12-11.
