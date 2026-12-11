@@ -188,13 +188,21 @@ async fn options_that_cannot_be_right_are_refused_before_connecting() {
     // The options print without the password.
     assert!(!format!("{:?}", options()).contains("never-sent"));
     for options in cases {
-        // The same check is there before connecting, without a connection.
-        assert!(options.validate().is_err(), "{options:?}");
+        // The same check is there before connecting, without a connection, and connecting
+        // refuses with exactly its text.
+        let expected = options
+            .validate()
+            .expect_err("refused")
+            .message()
+            .to_string();
         match mikrotik_gate::russh_transport::RusshTransport::connect(options).await {
-            Err(e @ GateError::Transport(TransportError::InvalidOptions(_))) => {
+            Err(e) => {
+                let GateError::Transport(TransportError::InvalidOptions(text)) = &e else {
+                    panic!("expected invalid options, got {e}");
+                };
+                assert_eq!(*text, expected);
                 assert_eq!(e.to_string().matches(" — ").count(), 1, "{e}");
             }
-            Err(e) => panic!("expected invalid options, got {e}"),
             Ok(_) => panic!("connected"),
         }
     }

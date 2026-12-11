@@ -23,6 +23,9 @@ Every notable change to this crate is recorded here. The format follows
 - Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,
   `denied-oids` in `/snmp/community` (both secret-bearing, so they were redacted as unknown),
   eleven `/interface/bridge` fields and `external-fdb` in `/interface/bridge/port`.
+- `Dropped` is `#[non_exhaustive]`, so fields can be added to it.
+- `Reply::single()` gives `Some` only when the reply holds exactly one record; it gave a list
+  menu's first record.
 - A bad host-key signature in the key exchange is `UnusableHostKey` (`Report`), no longer
   `HostKey` with "re-enroll": it does not show which key the device has.
 - The documentation and the specification state device behaviour the crate relies on as

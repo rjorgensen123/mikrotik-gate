@@ -519,7 +519,9 @@ impl fmt::Display for DeviceError {
 }
 
 /// Device output that was dropped: its length, and where in the output it began.
+/// `#[non_exhaustive]`: fields can arrive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Dropped {
     /// The offset in the output, in bytes, where the dropped part begins.
     pub at: usize,

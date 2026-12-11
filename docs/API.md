@@ -298,7 +298,7 @@ impl Reply {
     pub fn records(&self) -> Option<&Records>; // None when absent
     pub fn is_absent(&self) -> bool;
     pub fn rows(&self) -> &[Record];            // the records; empty when absent
-    pub fn single(&self) -> Option<&Record>;   // the first record: a single-record menu's one
+    pub fn single(&self) -> Option<&Record>;   // Some only when there is exactly one record
 }
 
 pub struct Records { /* private */ }
@@ -545,7 +545,8 @@ nothing; `with_port`, `with_ssh_policy` and `with_timeouts` return the options w
 set. `ConnectOptions::validate` checks the host (not empty, no whitespace or control character),
 the port (not 0), the user name (not empty, no `+` or control character) and `Timeouts::validate`,
 and returns the first problem without echoing the host or the user name; `RusshTransport::connect`
-runs the same check first (§8). `Timeouts::validate` returns the first limit out of range, with
+runs this check first, and only this one: it refuses with `InvalidOptions` holding exactly the text
+`validate()` gives (§8). `Timeouts::validate` returns the first limit out of range, with
 the value and the range; nothing is clamped.
 
 ### Connecting
@@ -737,7 +738,7 @@ impl TimeoutError {
     pub const REQUEST: &'static str = "request";         // one command and its output
     pub const SESSION_TTL: &'static str = "session-ttl"; // the session's lifetime
 }
-pub struct Dropped { pub at: usize, pub len: usize }
+#[non_exhaustive] pub struct Dropped { pub at: usize, pub len: usize }
 
 pub struct ConfigError { /* private */ }
 impl ConfigError {
@@ -885,7 +886,7 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
 ```
 
 - **`connect`**, in order: `ConnectOptions::validate` — host, port, user name and `Timeouts` —
-  (`InvalidOptions`, nothing sent); TCP; key exchange offering the host-key algorithms of the pinned type, or every
+  (`InvalidOptions` with exactly the text `validate()` gives, nothing sent); TCP; key exchange offering the host-key algorithms of the pinned type, or every
   type when the pin is a bare fingerprint; the host key compared with the pin — its type when
   the pin has one, and its fingerprint, in constant time — a host
   certificate is refused — `TransportError::HostKey` with `certificate: true`, logged as

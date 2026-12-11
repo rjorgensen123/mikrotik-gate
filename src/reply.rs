@@ -304,9 +304,13 @@ impl Reply {
     }
 
     /// The one record of a single-record menu (`/system/identity`, `/system/resource`,
-    /// `/system/routerboard`, `/system/license`): the first record, or `None` when the
-    /// menu is absent or empty.
+    /// `/system/routerboard`, `/system/license`): `Some` only when the reply holds exactly
+    /// one record, and `None` when the menu is absent, empty or holds more than one — a
+    /// list menu's first record is never taken for the one.
     pub fn single(&self) -> Option<&Record> {
-        self.rows().first()
+        match self.rows() {
+            [one] => Some(one),
+            _ => None,
+        }
     }
 }

@@ -151,6 +151,13 @@ fn the_properties_form_gives_one_record() {
     let policy = allowing(DATA_POINTS);
     let identity = read(&policy, Menu::SystemIdentity, out(IDENTITY)).unwrap();
     assert_eq!(records(&identity).len(), 1);
+    assert_eq!(
+        identity.single().and_then(|r| r.text("name")),
+        Some("core switch 1")
+    );
+    // A list menu's reply of more than one record has no single record.
+    let interfaces = read(&policy, Menu::Interface, out(V7_INTERFACES)).unwrap();
+    assert!(records(&interfaces).len() > 1 && interfaces.single().is_none());
     assert_eq!(records(&identity)[0].text("name"), Some("core switch 1"));
     let board = read(&policy, Menu::SystemRouterboard, out(V7_ROUTERBOARD)).unwrap();
     assert_eq!(records(&board)[0].text("model"), Some("C52iG-5HaxD2HaxD"));
