@@ -112,8 +112,10 @@ println!("version: {}", session.facts().version());
 - The password is a `mikrotik_gate::SecretString` and nothing else. `SecretString::from_string`
   moves the `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes
   the `String` on every path; it fails with a `SecretError` when that memory cannot be had or
-  locked (for example under a low `RLIMIT_MEMLOCK`) or the text is too long. `Display` and
-  `Debug` print `SecretString([REDACTED], len=N)`, never the secret. The example reads the
+  locked (krypto's `LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the secret
+  is then not made, and never placed in ordinary memory instead) or the text is longer than
+  krypto's limit (`Format`). `Display` and `Debug` print `SecretString([REDACTED], len=N)`, never
+  the secret. The example reads the
   password from the terminal with echo off, or from standard input with `--password-stdin` —
   never from the command line, where the process list would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
@@ -193,9 +195,11 @@ Match on `GateError` without parsing text:
 A `Protocol` or `Timeout` error may carry the complete records the parser accepted, redacted, and
 says how many bytes of the output it dropped and where; it never carries the text it could not
 read. A `Protocol` error carries the **masked shape** of what it could not read — the offending
-line and the one before, with every value and comment byte replaced by `*`, field names and
-punctuation kept — so a format mismatch can be fixed from the application's log without any
-device data in it.
+line and the one before, every byte replaced by its class (`a` letter, `9` digit, `*` other, `^`
+control), lengths kept; only `=`, `:`, quotes, backslashes, spaces, `;;;`, the due record number,
+the legend's flag letters and the catalogue's field names for the menu at a field's place stay,
+and standard error, comment text and continuation lines are masked whole — so a format mismatch
+can be fixed from the application's log without any device data in it.
 
 **Every error's text ends with what to do**, after ` — `: logging `error.to_string()` gives the
 operator the action. `error.recovery()` gives the same answer as a value; the table is in §9.
@@ -267,13 +271,16 @@ without the SSH disconnect message.
 4. at each session, `stored.parse::<HostKey>()` and pass it in `ConnectOptions`.
 
 A changed key then fails as `Transport(HostKey)`, with the key the device presented, and the
-password is not sent.
+password is not sent. A device that no longer offers a host key of the pinned type fails as
+`Transport(Negotiation)` of kind `HostKey`, with what it offered: a host-key change too,
+`Recovery::ReEnroll`, not a case for Legacy.
 
 **The model.** Read `/system/routerboard`. When it is `Reply::Absent` (v7 CHR, x86) or its one
 record says `routerboard: no` (v6 CHR), read `/system/resource` and take `board-name` instead.
 
 **Bonding members** are in `slaves`, as the device prints them: names separated by commas,
-`ether2,ether3`. Splitting them is the application's: `text("slaves").map(|s| s.split(','))`.
+`ether2,ether3`, and empty for a bond without members. Splitting them is the application's:
+`text("slaves").unwrap_or("").split(',').filter(|m| !m.is_empty())`.
 
 **VLANs and bridges.** `/interface/vlan` gives each VLAN's `vlan-id` and its parent in
 `interface`; `/interface/bridge/port` each port's `bridge`, `interface`, `pvid` and `hw`, with
@@ -307,5 +314,6 @@ The output goes through the same parser and redaction as a device's; the policy 
 ## 10. Logging
 
 The crate emits `tracing` events and never decides where they go; attach a subscriber to see
-them. No event carries the password, a field's value or device text the parser did not accept.
+them. No event carries the password, a field's value or device text the parser did not accept;
+`reply_not_understood` carries the masked shape, which holds no values.
 The events are listed in [`API.md`](API.md#logging--the-tracing-facade).

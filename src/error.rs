@@ -15,7 +15,9 @@
 //! protocol error, and a timeout, may carry complete records the parser accepted,
 //! redacted under the session's policy as a reply is; a device error carries the
 //! device's message only where the crate recognised its form, made printable. Anything
-//! else is dropped, and the error says only how much and where ([`Dropped`]).
+//! else is dropped, and the error says only how much and where ([`Dropped`]); a protocol
+//! error adds the masked shape of what could not be read ([`ProtocolError::shape`]),
+//! which holds no values.
 
 use std::fmt;
 use std::time::Duration;
@@ -135,8 +137,10 @@ pub enum TransportError {
     Negotiation {
         /// The kind of algorithm that had none in common.
         kind: NegotiationKind,
-        /// Every name the device offered for that kind, as it named them, made printable;
-        /// empty when the SSH library did not say.
+        /// Every name the device's key-exchange offer listed for that kind, in the
+        /// device's order and as it named them, made printable. Empty when the device
+        /// listed none, or when the SSH library did not say what it offered — then `kind`
+        /// is [`NegotiationKind::Unknown`].
         offered: Vec<String>,
         /// The pin's key type, when the pin had one: the host-key algorithms offered were
         /// that type's alone.
@@ -258,11 +262,18 @@ impl fmt::Display for TransportError {
             } => {
                 let names = offered.join(", ");
                 if let (true, Some(pinned)) = (self.is_host_key_type_change(), pinned_type) {
-                    return write!(
+                    write!(
                         f,
-                        "the device offers no host key of the pinned type {pinned} (it \
-                         offered {names}) — treat it as a host-key change: re-enroll only \
-                         after an operator has confirmed the key on the device"
+                        "the device offers no host key of the pinned type {pinned} "
+                    )?;
+                    if offered.is_empty() {
+                        f.write_str("(the SSH library did not say what it offered)")?;
+                    } else {
+                        write!(f, "(it offered {names})")?;
+                    }
+                    return f.write_str(
+                        "; the password was not sent — treat it as a host-key change: \
+                         re-enroll only after an operator has confirmed the key on the device",
                     );
                 }
                 write!(f, "SSH negotiation failed: {detail}")?;
@@ -421,11 +432,16 @@ pub struct ProtocolError {
     /// The output the parser did not accept, by length and offset.
     pub dropped: Option<Dropped>,
     /// The shape of what could not be read, without its data: the offending line and the
-    /// line before it, each at most 200 bytes, with every byte of a value or a comment
-    /// replaced by `*` and every control byte by `^`, lengths kept. Field names, `=`, `:`,
-    /// quotes, backslashes, spaces, record numbers, flag letters and the `;;;` marker
-    /// stay. Enough to fix a format mismatch from an application's log; never a value.
-    /// `None` when there is no line to show.
+    /// line before it, each cut at 200 bytes. Every byte becomes its class — a letter `a`,
+    /// a digit `9`, a control byte `^`, anything else `*` — lengths kept, except `=`, `:`,
+    /// `"`, `\`, spaces, and what an allow-list keeps: the record number that is due as a
+    /// line's first word in the list form, the flag letters of the reply's own legend
+    /// right after it (a word of at most four), the `;;;` marker, and a field name the
+    /// catalogue lists for this menu directly before `=` on a record's first line (list
+    /// form) or before `:` as a line's first word (properties form). Standard error,
+    /// comment text and continuation lines are masked whole. Enough to fix a format
+    /// mismatch from an application's log; never a value. `None` when there is no line to
+    /// show.
     pub shape: Option<String>,
 }
 
@@ -701,6 +717,35 @@ mod tests {
             kind,
             message: String::new(),
         })
+    }
+
+    /// A device without a host key of the pinned type is a host-key change, whatever it
+    /// offered; an empty offer never claims a missing algorithm or points to Legacy.
+    #[test]
+    fn a_host_key_type_mismatch_reads_as_a_key_change() {
+        for offered in [&["ssh-rsa"][..], &[]] {
+            let e = negotiation(
+                NegotiationKind::HostKey,
+                offered,
+                Some(HostKeyType::Ed25519),
+            );
+            let text = e.to_string();
+            assert!(
+                text.contains("no host key of the pinned type ssh-ed25519"),
+                "{text}"
+            );
+            assert!(text.contains("re-enroll only after an operator"), "{text}");
+            assert!(
+                !text.contains("in common") && !text.contains("Legacy"),
+                "{text}"
+            );
+            assert_eq!(e.recovery(), Recovery::ReEnroll);
+        }
+        let untyped = negotiation(NegotiationKind::HostKey, &[], None).to_string();
+        assert!(
+            !untyped.contains("share no algorithm") && !untyped.contains("Legacy"),
+            "{untyped}"
+        );
     }
 
     /// Every row of the table, walked with a representative error of each case, and the

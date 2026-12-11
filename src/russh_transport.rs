@@ -797,8 +797,8 @@ impl Transport for RusshTransport {
 }
 
 /// Connect to a device, read its host key, and disconnect — without authenticating.
-/// It takes no credential and no policy, so no password can leak from it and nothing is
-/// read. It pins nothing: it returns the key the device presented, and the step from
+/// It takes no credential and no read policy, so no password can leak from it and
+/// nothing is read. It pins nothing: it returns the key the device presented, and the step from
 /// observed to approved is the consumer's.
 ///
 /// `key_type` restricts the negotiation to one host-key type; `None`

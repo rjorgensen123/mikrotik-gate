@@ -608,10 +608,12 @@ const SHAPE_LINE: usize = 200;
 /// Everything else is masked. [`ShapeAllow::none`] shows no word at all.
 #[derive(Default)]
 pub(crate) struct ShapeAllow<'a> {
-    /// Field names, shown before `=` in the list form and before `:` in the properties
-    /// form, at a field's place.
+    /// Whether the output is in the list form: names then show before `=` on a record's
+    /// first line; otherwise, the properties form, before `:` as a line's first word.
+    pub(crate) list: bool,
+    /// Field names, shown at a field's place.
     pub(crate) names: Vec<&'a str>,
-    /// Record numbers, shown at the start of a line.
+    /// Record numbers, shown as a line's first word in the list form.
     pub(crate) numbers: Vec<usize>,
     /// Flag letters, shown in a word of at most four of them right after a shown number.
     pub(crate) flags: String,
@@ -687,111 +689,102 @@ fn class(b: u8) -> char {
     }
 }
 
+/// Every byte of `bytes` by its [`class`].
+fn masked(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| class(*b)).collect()
+}
+
+/// The index just past the quote that closes the one at `open`, escapes followed; the
+/// line's end when it does not close.
+fn quoted_end(line: &[u8], open: usize) -> usize {
+    let mut k = open + 1;
+    while k < line.len() {
+        match line[k] {
+            b'\\' => k += 2,
+            b'"' => return k + 1,
+            _ => k += 1,
+        }
+    }
+    line.len()
+}
+
+/// The end of the word at `from`: the next space outside quotes, or the line's end.
+fn word_end(line: &[u8], from: usize) -> usize {
+    let mut k = from;
+    while k < line.len() && line[k] != b' ' {
+        k = if line[k] == b'"' {
+            quoted_end(line, k)
+        } else {
+            k + 1
+        };
+    }
+    k.min(line.len())
+}
+
 /// `line` with every byte replaced by its [`class`], cut at [`SHAPE_LINE`] bytes — but
-/// for what `allow` lets through as it is: a catalogued field name at a field's place, a
-/// due record number at the start of the line and the legend's flags right after it, and
-/// the `;;;` marker. A quote that a word opens is followed to its close, so nothing
-/// inside a value can pass as a name.
+/// for what `allow` lets through as it is. In the list form, only a line whose first word
+/// is a due record number shows anything: that number, the legend's flags right after it
+/// (a word of at most four), and on the rest of the line each catalogued field name
+/// directly before its `=`, and the `;;;` marker with its comment masked. In the
+/// properties form, only a catalogued name as a line's first word, directly before its
+/// `:`. Every other line — standard error, a continuation line, a comment's wrapped
+/// text, a line no rule matches — is masked whole. A quote is followed to its close, so
+/// nothing inside a value can pass as a name.
 fn mask_line(line: &[u8], allow: &ShapeAllow<'_>) -> String {
     let cut = line.len() > SHAPE_LINE;
     let line = &line[..line.len().min(SHAPE_LINE)];
-    let mut out = String::with_capacity(line.len() + 8);
-    let mut i = 0;
-    let mut first = true;
-    let mut after_number = false;
-    let mut in_quote = false;
-    // Mask bytes up to `end`, following quotes and the escapes inside them.
-    let mask_to = |out: &mut String, from: usize, end: usize, in_quote: &mut bool| {
-        let mut k = from;
-        while k < end {
-            let b = line[k];
-            out.push(class(b));
-            if b == b'\\' && *in_quote && k + 1 < end {
-                out.push(class(line[k + 1]));
-                k += 2;
+    let mut out = masked(&line[..line.iter().take_while(|b| **b == b' ').count()]);
+    let mut i = out.len();
+    let listed = |word: &[u8], end: u8| {
+        let n = word.iter().take_while(|b| is_name_char(**b)).count();
+        let name = std::str::from_utf8(&word[..n]).unwrap_or("");
+        (n > 0 && word.get(n) == Some(&end) && allow.names.contains(&name)).then_some(n)
+    };
+    let first_end = word_end(line, i);
+    let first = &line[i..first_end];
+    let due_number = !first.is_empty()
+        && first.len() <= 9
+        && first.iter().all(u8::is_ascii_digit)
+        && std::str::from_utf8(first)
+            .ok()
+            .and_then(|t| t.parse::<usize>().ok())
+            .is_some_and(|n| allow.numbers.contains(&n));
+    if allow.list && due_number {
+        out.push_str(std::str::from_utf8(first).unwrap_or(""));
+        i = first_end;
+        let mut after_number = true;
+        while i < line.len() {
+            if line[i] == b' ' {
+                out.push(' ');
+                i += 1;
                 continue;
             }
-            if b == b'"' {
-                *in_quote = !*in_quote;
+            if line[i..].starts_with(b";;;") {
+                out.push_str(";;;");
+                out.push_str(&masked(&line[i + 3..]));
+                break;
             }
-            k += 1;
-        }
-    };
-    while i < line.len() {
-        if line[i] == b' ' && !in_quote {
-            out.push(' ');
-            i += 1;
-            continue;
-        }
-        if in_quote {
-            // The rest of a quoted value: up to its close, or the line's end.
-            let mut end = i;
-            let mut q = true;
-            while end < line.len() && q {
-                match line[end] {
-                    b'\\' => end += 2,
-                    b'"' => {
-                        q = false;
-                        end += 1;
-                    }
-                    _ => end += 1,
-                }
+            let end = word_end(line, i);
+            let word = &line[i..end];
+            if after_number
+                && word.len() <= 4
+                && word.iter().all(|b| allow.flags.as_bytes().contains(b))
+            {
+                out.push_str(std::str::from_utf8(word).unwrap_or(""));
+            } else if let Some(n) = listed(word, b'=') {
+                out.push_str(std::str::from_utf8(&word[..=n]).unwrap_or(""));
+                out.push_str(&masked(&word[n + 1..]));
+            } else {
+                out.push_str(&masked(word));
             }
-            let end = end.min(line.len());
-            mask_to(&mut out, i, end, &mut in_quote);
+            after_number = false;
             i = end;
-            first = false;
-            after_number = false;
-            continue;
         }
-        if line[i..].starts_with(b";;;") {
-            out.push_str(";;;");
-            let mut ignore = false;
-            mask_to(&mut out, i + 3, line.len(), &mut ignore);
-            break;
-        }
-        let end = line[i..]
-            .iter()
-            .position(|b| *b == b' ')
-            .map_or(line.len(), |n| i + n);
-        let token = &line[i..end];
-        let name_len = token.iter().take_while(|b| is_name_char(**b)).count();
-        let name = std::str::from_utf8(&token[..name_len]).unwrap_or("");
-        let listed = name_len > 0 && allow.names.contains(&name);
-        if listed && token.get(name_len) == Some(&b'=') {
-            out.push_str(name);
-            out.push('=');
-            mask_to(&mut out, i + name_len + 1, end, &mut in_quote);
-            after_number = false;
-        } else if first && listed && token.get(name_len) == Some(&b':') {
-            out.push_str(name);
-            out.push(':');
-            let mut ignore = false;
-            mask_to(&mut out, i + name_len + 1, line.len(), &mut ignore);
-            break;
-        } else if first
-            && !token.is_empty()
-            && token.len() <= 9
-            && token.iter().all(u8::is_ascii_digit)
-            && std::str::from_utf8(token)
-                .ok()
-                .and_then(|t| t.parse::<usize>().ok())
-                .is_some_and(|n| allow.numbers.contains(&n))
-        {
-            out.push_str(std::str::from_utf8(token).unwrap_or(""));
-            after_number = true;
-        } else if after_number
-            && token.len() <= 4
-            && token.iter().all(|b| allow.flags.as_bytes().contains(b))
-        {
-            out.push_str(std::str::from_utf8(token).unwrap_or(""));
-            after_number = false;
-        } else {
-            mask_to(&mut out, i, end, &mut in_quote);
-            after_number = false;
-        }
-        first = false;
-        i = end;
+    } else if let (false, Some(n)) = (allow.list, listed(first, b':')) {
+        out.push_str(std::str::from_utf8(&first[..=n]).unwrap_or(""));
+        out.push_str(&masked(&line[i + n + 1..]));
+    } else {
+        out.push_str(&masked(&line[i..]));
     }
     if cut {
         out.push_str(" [cut]");
@@ -823,6 +816,7 @@ mod tests {
     #[test]
     fn the_shape_keeps_only_what_is_allowed() {
         let allow = super::ShapeAllow {
+            list: true,
             names: vec!["name", "mtu", "user"],
             numbers: vec![0, 1],
             flags: "RXS".to_string(),
@@ -833,8 +827,19 @@ mod tests {
             shape,
             "line 1: « 0  R name=\"aaaaaa aaa\" mtu=9999»; line 2: « 1  X ;;; aaaaaaa aaaa»"
         );
-        let single = super::shape(out, out.len() - 2, &allow).unwrap();
-        assert!(single.ends_with("line 3: «  user: aaaaa»"), "{single}");
+        // A continuation line in the list form shows nothing.
+        let wrapped = super::shape(out, out.len() - 2, &allow).unwrap();
+        assert!(wrapped.ends_with("line 3: «  aaaa: aaaaa»"), "{wrapped}");
+        // The properties form: a listed name as the line's first word, before `:`.
+        let single = super::ShapeAllow {
+            list: false,
+            ..allow
+        };
+        assert_eq!(super::mask_line(b"  user: alice", &single), "  user: aaaaa");
+        assert_eq!(
+            super::mask_line(b"  name=alice user: x", &single),
+            "  aaaa=aaaaa aaaa: a"
+        );
         assert_eq!(
             super::mask_line(b"junk \x1b[31m", &super::ShapeAllow::none()),
             "aaaa ^*99a"

@@ -316,7 +316,9 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   when it signs with SHA-2, and only through the explicit choice if its key can be used only
   with `ssh-rsa` signatures. The implementation must establish which RSA signature algorithms v6 and v7 offer. The
   first acceptance criterion (section 11.4) may need the choice on such a device.
-- When negotiation fails, the error says what the device offered.
+- When negotiation fails, the error says what the device offered. A device that offers no host
+  key of the pinned type is a host-key change, not a missing algorithm: the error says so, and
+  does not point to the legacy policy.
 
 ### 5.7 The session
 
@@ -613,9 +615,12 @@ Device text reaches the consumer only through the strict parser.
   the bound. The error says only how much was dropped and where: its length, and its position in
   the output.
 - **A protocol error may carry the masked shape of what it could not read**, so a format mismatch
-  can be fixed from a log: the offending line and the line before it, bounded in length, with
-  every byte of a value and of a comment replaced by a mask character and lengths kept. Field
-  names and the form's own punctuation stay. The masked shape is allowed; values never are.
+  can be fixed from a log: the offending line and the line before it, bounded in length, every
+  byte replaced by a character of its class and lengths kept. What stays is decided by an
+  allow-list, never by guessing what is data: the record number that is due, flag letters of the
+  reply's own legend right after it, the field names the catalogue lists for that menu at a
+  field's place, and the form's own punctuation. Standard error, comment text and continuation
+  lines are masked whole. The masked shape is allowed; values never are.
 
 ### 9.3 Failing closed
 

@@ -77,9 +77,12 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
 - Every error's `Display` ends with what to do, consistent with that table. The error types
   implement `std::error::Error`.
 - `ProtocolError::shape`: the shape of what could not be read — the offending line and the one
-  before — in which only the catalogue's field names for the menu, the due record numbers and
-  the reply's own flag letters stay; every other byte becomes its class (`a`, `9`, `*`), lengths
-  kept. It is in the error's text and in the `reply_not_understood` debug event, so a format
+  before, each cut at 200 bytes — kept by an allow-list: the due record number as a line's first
+  word in the list form, the legend's flag letters right after it, a field name the catalogue
+  lists for the menu before `=` on a record's first line or before `:` as a line's first word in
+  the properties form, and `=`, `:`, quotes, backslashes, spaces and `;;;`. Every other byte
+  becomes its class (`a`, `9`, `*`, `^` for a control byte), lengths kept; standard error,
+  comment text and continuation lines are masked whole. It is in the error's text and in the `reply_not_understood` debug event, so a format
   mismatch can be fixed from an application's log without device data.
 - `Reply::rows` and `Reply::single`.
 - `pub use krypto::Error as SecretError`, the error of `SecretString::from_string`.

@@ -12,8 +12,8 @@
 //! holding the one command the crate built for the menu. What comes back is read by
 //! [`Authorized::read`] — the strict parser, then redaction under the policy — into a
 //! [`Reply`], or an error that carries nothing the parser did not accept but the masked
-//! shape of what it could not read. Requests are
-//! answered in order, one at a time.
+//! shape of what it could not read, which holds no values. Requests are answered in
+//! order, one at a time.
 
 use crate::catalogue::{Menu, Shape};
 use crate::error::{DeviceError, Dropped, GateError, ProtocolError, TimeoutError};
@@ -169,7 +169,9 @@ impl Authorized {
     /// 6. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
     ///    the records that were complete before the failure.
     ///
-    /// No error carries device text the parser did not accept.
+    /// No error carries device text the parser did not accept; a `Protocol` error carries
+    /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds
+    /// no values.
     pub fn read(self, output: Output) -> Result<Reply, GateError> {
         let menu = self.menu;
         let reply = interpret(menu, output, self.show_secrets).inspect_err(|e| {
@@ -501,6 +503,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             names.extend(menu.secret_fields());
             let due = failure.accepted.len();
             let allow = parse::ShapeAllow {
+                list: menu.shape() == Shape::List,
                 names,
                 numbers: match menu.shape() {
                     Shape::List => vec![due.saturating_sub(1), due],

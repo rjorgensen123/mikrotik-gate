@@ -131,9 +131,11 @@
 //! The password is taken only as a [`SecretString`]. [`SecretString::from_string`] moves the
 //! `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes the
 //! `String` it took — on every path, the error path included. It fails with a
-//! [`SecretError`] when that memory cannot be had or locked (krypto's `LockedMemory`, for
-//! example under a low `RLIMIT_MEMLOCK`) or the text is too long. `Display` and `Debug` of a
-//! `SecretString` never print the secret: they print `SecretString([REDACTED], len=N)`.
+//! [`SecretError`] when that memory cannot be had or locked (`LockedMemory`, usually the
+//! locked-memory limit `RLIMIT_MEMLOCK`: the secret is then not made, and never placed in
+//! ordinary memory instead, so raise the process's limit) or the text is longer than
+//! krypto's limit (`Format`). `Display` and `Debug` of a `SecretString` never print the
+//! secret: they print `SecretString([REDACTED], len=N)`.
 //!
 //! ```no_run
 //! # #[cfg(feature = "russh-transport")]

@@ -300,8 +300,9 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
 }
 
 /// A malformed reply gives the shape of what could not be read: only the catalogue's
-/// field names for the menu, the due record numbers and the legend's flag letters stay;
-/// every other byte becomes its class (`a` letter, `9` digit, `*` other), lengths kept.
+/// field names for the menu on a record's first line, the due record numbers and the
+/// legend's flag letters stay; every other byte becomes its class (`a` letter, `9` digit,
+/// `*` other, `^` control), lengths kept, and a continuation line is masked whole.
 #[test]
 fn a_protocol_error_carries_a_masked_shape_and_no_values() {
     let policy = allowing(DATA_POINTS);
@@ -385,5 +386,21 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
             }
             other => panic!("{menu}: expected a protocol error, got {other:?}"),
         }
+    }
+
+    // A catalogued name on a continuation line is masked with the rest of the line; with
+    // no legend, no flag letter shows.
+    match read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R ;;; see\r\n   name=hunter2 x=\"\r\n"),
+    ) {
+        Err(GateError::Protocol(e)) => {
+            assert_eq!(
+                e.shape.as_deref(),
+                Some("line 1: « 0  a ;;; aaa»; line 2: «   aaaa=aaaaaa9 a=\"»")
+            );
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
     }
 }
