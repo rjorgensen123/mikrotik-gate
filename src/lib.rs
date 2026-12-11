@@ -29,15 +29,14 @@
 //!
 //! - `russh-transport` (off by default): the `russh_transport` module, the real SSH
 //!   transport, over russh and tokio, and `Session::connect`. Without it the crate
-//!   builds without either, with the policy, the parser and the in-memory transport in
-//!   [`mock`].
+//!   builds without either: the catalogue, the policy, the parser and redaction, and the
+//!   session over a transport of the consumer's.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod catalogue;
 pub mod error;
-pub mod mock;
 mod parse;
 pub mod policy;
 pub mod redact;
@@ -57,13 +56,12 @@ pub use catalogue::{Branch, Menu, MenuClass, Shape};
 pub use error::{
     DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
 };
-pub use mock::{MockTransport, SentLog};
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Field, Flag, Record, Records, Reply, Value};
-pub use session::{Facts, Operation, Request, Session, VERSION_COMMAND};
+pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,

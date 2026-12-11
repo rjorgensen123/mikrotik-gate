@@ -12,9 +12,16 @@ trusted to do it responsibly.**
 - **Type:** Rust library
 - **License:** MIT or Apache-2.0, at your choice
 - **Devices:** MikroTik RouterOS v6 and v7
+- **Transport:** SSH, behind the `russh-transport` feature; without it the crate builds the
+  policy, the catalogue, the parser and redaction alone
+- **Secrets:** the device password is taken *only* as a `krypto` secret type. The SSH layer
+  needs it as text for the login: one transient copy is made there and wiped after use, and
+  the SSH library holds its own while it logs in
+- **Safety:** `#![forbid(unsafe_code)]`
 - **Docs:** overview [`docs/Home.md`](docs/Home.md) · guide [`docs/Usage.md`](docs/Usage.md) ·
   policy [`docs/Filter.md`](docs/Filter.md) · contract [`docs/API.md`](docs/API.md) ·
-  design in [`spec/`](spec/) · building it [`DEVELOPMENT.md`](DEVELOPMENT.md)
+  reviews [`docs/Reviews.md`](docs/Reviews.md) · design in [`spec/`](spec/) · building it
+  [`DEVELOPMENT.md`](DEVELOPMENT.md)
 - **Changes:** [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Status
@@ -108,9 +115,18 @@ cargo test --all-targets --features russh-transport   # with it, loopback SSH in
 cargo test --doc
 ```
 
-No device is needed: the suite runs against the built-in mock transport with constructed v6 and
-v7 replies, and against russh's own SSH server on the loopback interface.
+The suite needs no device. It tests the parser, the policy, redaction and the catalogue directly,
+on constructed v6 and v7 output marked as constructed, and the SSH transport against an SSH server
+in the same process that does the key exchange and the login and nothing else. There is no mock
+and no test mode in the crate. What needs a RouterOS device — the login, the version read, the
+absent menus end to end, the example program — is verified on real devices.
 [`DEVELOPMENT.md`](DEVELOPMENT.md) lists every gate.
+
+## Reviews
+
+Independent reviews, and what came of their findings, are recorded in
+[`docs/Reviews.md`](docs/Reviews.md). No independent review of this crate has been recorded.
+
 
 ## Author
 

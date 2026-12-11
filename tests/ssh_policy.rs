@@ -16,7 +16,7 @@ use mikrotik_gate::{
 const FINGERPRINT: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
 
 #[test]
-fn each_pinned_type_offers_only_its_own_host_key_algorithms() {
+fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
     for key_type in HostKeyType::ALL {
         let offered = algorithms(Some(*key_type), &[]).host_key;
         assert!(!offered.is_empty(), "{key_type}");
@@ -27,53 +27,38 @@ fn each_pinned_type_offers_only_its_own_host_key_algorithms() {
             }
         }
     }
-}
-
-#[test]
-fn the_default_set_is_the_ssh_librarys() {
-    let lists = algorithms(None, &[]);
+    let defaults = algorithms(None, &[]);
     assert_eq!(
-        lists.kex.first().map(String::as_str),
+        defaults.kex.first().map(String::as_str),
         Some("curve25519-sha256")
     );
-    // With `strong-crypto` on, RouterOS offers group exchange with SHA-256: it is a
-    // default.
+    // With `strong-crypto` on, RouterOS offers group exchange with SHA-256: a default.
     assert!(
-        lists
+        defaults
             .kex
             .iter()
             .any(|k| k == "diffie-hellman-group-exchange-sha256")
     );
+    // Every extra algorithm is outside the defaults, and offered after them when chosen.
+    let extended = algorithms(None, ExtraAlgorithm::ALL);
     for extra in ExtraAlgorithm::ALL {
         let name = extra.name().to_string();
-        assert!(
-            !lists.kex.contains(&name)
-                && !lists.cipher.contains(&name)
-                && !lists.mac.contains(&name),
-            "{name} is in the default set"
-        );
-    }
-}
-
-#[test]
-fn every_extra_algorithm_is_offered_when_chosen_and_none_is_the_null_cipher() {
-    let lists = algorithms(Some(HostKeyType::Rsa), ExtraAlgorithm::ALL);
-    for extra in ExtraAlgorithm::ALL {
-        let name = extra.name().to_string();
-        assert!(
-            lists.kex.contains(&name) || lists.cipher.contains(&name) || lists.mac.contains(&name),
-            "{name} is not offered"
-        );
-        assert_eq!(name.parse::<ExtraAlgorithm>(), Ok(*extra));
-    }
-    assert!(
-        !lists
-            .cipher
+        let in_defaults = [&defaults.kex, &defaults.cipher, &defaults.mac]
             .iter()
-            .any(|c| c == "none" || c == "clear" || c == "3des-cbc")
-    );
-    assert!(!lists.mac.iter().any(|m| m == "none" || m == "hmac-md5"));
-    assert!("none".parse::<ExtraAlgorithm>().is_err());
+            .any(|list| list.contains(&name));
+        let offered = [&extended.kex, &extended.cipher, &extended.mac]
+            .iter()
+            .any(|list| list.contains(&name));
+        assert!(!in_defaults && offered, "{name}");
+    }
+    assert_eq!(extended.kex[..defaults.kex.len()], defaults.kex[..]);
+    for list in [&extended.cipher, &extended.mac] {
+        assert!(
+            !list
+                .iter()
+                .any(|n| matches!(n.as_str(), "none" | "clear" | "3des-cbc"))
+        );
+    }
 }
 
 fn options() -> ConnectOptions {

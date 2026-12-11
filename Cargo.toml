@@ -30,7 +30,7 @@ async-trait = "0.1"
 # where they end up. The consumer attaches a subscriber.
 tracing = "0.1"
 # The russh transport (real SSH against a device) is feature-gated, so the crate and its
-# tests against MockTransport build without russh and tokio.
+# direct tests of the parser, the policy and redaction build without russh and tokio.
 #
 # At least russh 0.66.0: it has the fixes for the advisories GHSA-x27v-4rm5-89m6 and
 # GHSA-x28r-6p66-v6mv, and no 0.65 release has them.

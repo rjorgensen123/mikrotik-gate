@@ -1,15 +1,41 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Doc guard: the public functions, constants, types, traits and modules
-//! the test finds in the crate's sources must appear by name in the shipped
-//! contract doc (`docs/API.md`); enum variants, fields and trait methods are not
-//! collected.
-//! A surface change that skips the docs fails `cargo test` — the same fence
-//! `tests/version.rs` puts around the changelog.
+//! Doc guard: `docs/API.md` and the public surface name the same things.
 //!
-//! The contract doc is the crate's own; nothing outside it is checked from here.
+//! - Every public module, re-export, function, method, constant, type and trait in the
+//!   sources, every variant of a public enum and every public field, appears in
+//!   `docs/API.md` by name.
+//! - Every item `docs/API.md` declares in its code blocks — `pub fn`, `pub struct`,
+//!   `pub enum`, `pub const`, `pub trait`, `pub type`, `pub mod` — exists in the sources.
+//!
+//! A surface change that skips the contract, or a contract that promises something the
+//! code does not have, fails `cargo test`.
 
 use std::collections::BTreeSet;
 use std::fs;
+
+const SOURCES: &[&str] = &[
+    "lib.rs",
+    "catalogue.rs",
+    "error.rs",
+    "policy.rs",
+    "redact.rs",
+    "reply.rs",
+    "russh_transport.rs",
+    "session.rs",
+    "transport.rs",
+];
+
+const DECLARATIONS: &[&str] = &[
+    "pub async fn ",
+    "pub const fn ",
+    "pub fn ",
+    "pub const ",
+    "pub struct ",
+    "pub enum ",
+    "pub trait ",
+    "pub type ",
+    "pub mod ",
+];
 
 fn read(rel: &str) -> String {
     fs::read_to_string(format!("{}/{rel}", env!("CARGO_MANIFEST_DIR")))
@@ -22,9 +48,7 @@ fn ident_prefix(s: &str) -> String {
         .collect()
 }
 
-/// Whether `text` holds `name` as a whole identifier: with no letter, digit or
-/// underscore directly before or after it, so a name inside a longer word does not
-/// count.
+/// Whether `text` holds `name` as a whole identifier.
 fn mentions(text: &str, name: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(name).any(|(at, _)| {
@@ -33,11 +57,19 @@ fn mentions(text: &str, name: &str) -> bool {
     })
 }
 
-/// Every root re-export/const/module, and every `pub fn/const/struct/enum/
-/// trait/type` in the public modules.
-fn pub_names() -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
+/// The name a line declares, if it begins with one of `DECLARATIONS`.
+fn declared(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    DECLARATIONS.iter().find_map(|prefix| {
+        let name = ident_prefix(line.strip_prefix(prefix)?);
+        (!name.is_empty()).then_some(name)
+    })
+}
 
+/// Every public name in the sources: declarations, the root re-exports, the variants
+/// of public enums, and public fields.
+fn public_names() -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
     let lib = read("src/lib.rs");
     let mut rest = lib.as_str();
     while let Some(i) = rest.find("pub use ") {
@@ -55,84 +87,89 @@ fn pub_names() -> BTreeSet<String> {
         }
         rest = &rest[close..];
     }
-    for line in lib.lines() {
-        let l = line.trim_start();
-        for p in ["pub mod ", "pub const "] {
-            if let Some(r) = l.strip_prefix(p) {
-                names.insert(ident_prefix(r));
+    for file in SOURCES {
+        let text = read(&format!("src/{file}"));
+        let mut in_enum: Option<usize> = None;
+        for line in text.lines() {
+            let indent = line.len() - line.trim_start().len();
+            let trimmed = line.trim_start();
+            if let Some(name) = declared(line) {
+                names.insert(name);
             }
-        }
-    }
-
-    for f in [
-        "catalogue.rs",
-        "error.rs",
-        "mock.rs",
-        "policy.rs",
-        "redact.rs",
-        "reply.rs",
-        "russh_transport.rs",
-        "session.rs",
-        "transport.rs",
-    ] {
-        let t = read(&format!("src/{f}"));
-        for line in t.lines() {
-            let l = line.trim_start();
-            // `pub const fn ` stands before `pub const `, and the first prefix that
-            // matches is the only one read, so a const fn gives its own name.
-            for p in [
-                "pub fn ",
-                "pub async fn ",
-                "pub const fn ",
-                "pub const ",
-                "pub struct ",
-                "pub enum ",
-                "pub trait ",
-                "pub type ",
-            ] {
-                if let Some(r) = l.strip_prefix(p) {
-                    let name = ident_prefix(r);
-                    if !name.is_empty() {
-                        names.insert(name);
-                    }
-                    break;
+            if let Some(field) = trimmed.strip_prefix("pub ").map(ident_prefix)
+                && !field.is_empty()
+                && trimmed[4 + field.len()..].starts_with(':')
+            {
+                names.insert(field);
+            }
+            match in_enum {
+                Some(at) if indent == at && trimmed.starts_with('}') => in_enum = None,
+                Some(at)
+                    if indent == at + 4
+                        && trimmed.starts_with(|c: char| c.is_ascii_uppercase()) =>
+                {
+                    names.insert(ident_prefix(trimmed));
                 }
+                _ => {}
+            }
+            if trimmed.starts_with("pub enum ") && trimmed.ends_with('{') {
+                in_enum = Some(indent);
             }
         }
     }
     names
 }
 
-#[test]
-fn every_public_name_is_in_the_contract_docs() {
-    let names = pub_names();
-    assert!(
-        names.len() >= 80,
-        "the extractor found suspiciously few names ({}) — is it broken?",
-        names.len()
-    );
-    // The session's requests and the enrollment probe are `pub async fn`; both kinds
-    // must be collected by their names.
-    for function in [
-        "establish",
-        "read",
-        "observe_host_key",
-        "deny_all",
-        "describe",
-    ] {
-        assert!(
-            names.contains(function),
-            "the extractor did not collect the function {function} — is it broken?"
-        );
+/// Every item `docs/API.md` declares inside its code blocks.
+fn contract_declarations(api: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut in_code = false;
+    for line in api.lines() {
+        if line.trim_start().starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code && let Some(name) = declared(line) {
+            names.insert(name);
+        }
     }
-    // One document, so no loop: clippy rejects a for-loop over a single element,
-    // and that lint has broken this crate's CI before.
-    let doc = "docs/API.md";
-    let text = read(doc);
-    let missing: Vec<&String> = names.iter().filter(|n| !mentions(&text, n)).collect();
+    names
+}
+
+#[test]
+fn every_public_name_is_in_the_contract() {
+    let names = public_names();
+    // Positive controls: an extractor that finds nothing passes for nothing.
+    assert!(names.len() >= 150, "only {} names found", names.len());
+    for name in [
+        "authorize",
+        "observe_host_key",
+        "RefusedByFloor",
+        "exit_status",
+        "deny_all",
+    ] {
+        assert!(names.contains(name), "the extractor did not collect {name}");
+    }
+    let api = read("docs/API.md");
+    let missing: Vec<&String> = names.iter().filter(|n| !mentions(&api, n)).collect();
     assert!(
         missing.is_empty(),
-        "{doc} does not mention these public names: {missing:?} — \
-         the contract doc must follow the surface"
+        "docs/API.md does not mention these public names: {missing:?}"
+    );
+}
+
+#[test]
+fn the_contract_declares_nothing_the_code_does_not_have() {
+    let names = public_names();
+    let declared = contract_declarations(&read("docs/API.md"));
+    assert!(
+        declared.len() >= 80,
+        "only {} declarations found",
+        declared.len()
+    );
+    let unknown: Vec<&String> = declared.iter().filter(|n| !names.contains(*n)).collect();
+    assert!(
+        unknown.is_empty(),
+        "docs/API.md declares items the code does not have: {unknown:?}"
     );
 }

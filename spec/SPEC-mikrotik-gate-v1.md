@@ -55,7 +55,7 @@ must establish on v6 and v7.
 | **floor** | What the crate refuses under every policy |
 | **redaction** | Replacing a secret field's value with a marker before the record leaves the crate |
 | **session** | The crate's dealings with one device under one policy, from open to close |
-| **transport** | The layer that carries commands to the device and output back; SSH, or the mock |
+| **transport** | The layer that carries commands to the device and output back; SSH in 0.1.0 |
 
 ## 2. Purpose and principle
 
@@ -107,7 +107,7 @@ through input that got too far. The protection sits below the thing that might b
 
 - MikroTik RouterOS v6 and v7, on routers and on CRS switches running RouterOS (section 4).
 - Reading: configuration and state, menu by menu, through the policy.
-- One transport for real devices, SSH, and a built-in mock transport for tests (section 5).
+- One transport, SSH, for real devices (section 5).
 - Host-key verification, with an enrollment path that takes no credential (section 5.4).
 - Redaction of device secrets in every reply, error and log event (section 8).
 - An example program that reads the five data points of the first release (section 11).
@@ -236,16 +236,18 @@ The same port also serves SFTP [MI §1, §12]. The crate never opens file transf
 Everything above the wire is written against a transport abstraction, never against a particular
 SSH library. Requirements:
 
-- **Two transports in 0.1.0:** real SSH, and a mock built into the crate. The mock is always
-  available. Real SSH is behind a cargo feature, so the crate and its tests build without the SSH
-  library.
+- **One transport in 0.1.0: real SSH**, behind a cargo feature, so the crate and its tests build
+  without the SSH library. The crate ships no mock, fake device or test mode: nothing that is not
+  used in production.
 - **The policy, the request building, the parsing and the redaction live above the transport.**
   A transport carries a command the crate built and returns what the device wrote. It never sees
   the consumer's request, and it cannot widen what the policy allowed.
 - **A later transport fits under the same abstraction** — the binary API is the one named
   (section 5.8). The consumer's requests, the policy and the shape of a reply do not change with
   the transport. What may differ between transports is stated where it differs.
-- **The mock records what was sent**, so a test can show that a refused request sent nothing.
+- **The policy is asked before the transport is touched.** A command for a menu exists only once
+  the policy has allowed the request, so "a refused request sends nothing" holds by construction,
+  and is shown by testing the policy alone.
 
 How the abstraction is shaped is the developer's choice; the requirement is that the policy and
 the redaction cannot be bypassed by choosing or writing a transport.
@@ -615,39 +617,41 @@ Device text reaches the consumer only through the strict parser.
 
 ### 10.1 Without hardware
 
-The whole crate above the wire — request building, the policy, the floor, parsing, absent menus,
-redaction, errors — is tested against the mock transport, with no device and without the SSH
-feature.
+There is no mock, fake device or test mode anywhere — not in the crate and not in its tests. The
+tests call the crate's own code directly, as production calls it, on constructed samples:
 
-- **Constructed replies.** v6 and v7 replies for each catalogued menu, built from the fields and
-  values the data-point survey documents [DP §1–§6]. They include: CHR without routerboard; v6 x86
-  that is not CHR; v6 without the IPv6 package; v7 with IPv6 disabled (`disable-ipv6=yes`); v7
-  loopback and VRF; bonding in both versions; interfaces renamed from their `default-name`; and
-  dynamic and disabled records. A constructed reply is marked as constructed, so it is never
-  mistaken for a capture.
-- **Captured replies.** Output captured from real v6 and v7 devices, with identifying data and
-  secrets replaced, added as fixtures. Where a capture and a constructed reply disagree, the
-  capture is right and the constructed one is corrected.
-- **Hostile replies.** Truncated output, records that do not end, values with quotes, `=`, commas,
-  line breaks and non-ASCII bytes, escapes the form does not define, terminal escape sequences,
-  wrapped lines, output larger than the bound, "bad command" errors for paths other than the one
-  the catalogue allows to be missing, and output that matches no known case. Each must give an
-  error, never a reply, and no error may carry the unparsed text.
-- **The policy.** No policy the public surface can build opens a floor menu. A session opened with
-  an empty policy sends nothing beyond the fixed version read at open. A refused request sends
-  nothing, shown by what the mock recorded.
-- **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that menu;
-  unknown fields follow FILTER-v1 §6; the marker keeps the field's name and place; redaction
-  reaches the records an error carries and log events.
-- **The surface.** The password cannot be passed as a plain string; the enrollment path has no
-  credential parameter; the request type cannot express an operation other than the read.
-
-Which tests exist for which function is the developer's to decide.
+- **The parser**, through the same function the session reads output with, on constructed v6 and
+  v7 output for each catalogued menu, built from the fields and values the data-point survey
+  documents [DP §1–§6]. The samples include CHR without routerboard; v6 x86 that is not CHR; v6
+  without the IPv6 package; v7 with IPv6 disabled (`disable-ipv6=yes`); v7 loopback and VRF;
+  bonding in both versions; interfaces renamed from their `default-name`; and dynamic and
+  disabled records. A constructed sample is marked as constructed, so it is never mistaken for a
+  capture.
+- **Captured output** from real v6 and v7 devices, with identifying data and secrets replaced, is
+  added as samples beside the constructed ones. Where a capture and a constructed sample
+  disagree, the capture is right and the constructed one is corrected.
+- **Hostile output.** Truncated output, records that do not end, values with quotes, `=`,
+  commas, line breaks and non-ASCII bytes, escapes the form does not define, terminal escape
+  sequences, wrapped lines, output larger than the bound, "bad command" errors for paths other
+  than the one the catalogue allows to be missing, and output that matches no known case. Each
+  must give an error, never a reply, and no error may carry the unparsed text.
+- **The policy.** No policy the public surface can build opens a floor menu. An empty policy
+  authorizes nothing. A refused request gets no command, so it has nothing to send.
+- **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that
+  menu; unknown fields follow FILTER-v1 §6; the marker keeps the field's name and place;
+  redaction reaches the records an error carries and log events.
+- **The catalogue and the surface.** The password cannot be passed as a plain string; the
+  enrollment path has no credential parameter; the request type cannot express an operation
+  other than the read, nor a menu the catalogue lacks.
+- **The SSH transport** may be run against an SSH server in the same process that does SSH only —
+  the key exchange and the login — and plays no part of a RouterOS device.
 
 ### 10.2 With hardware
 
-Hardware acceptance runs are outside the automated suite. The acceptance criteria in section 11.4
-are what those runs must show. The SSH transport's negotiation, host-key handling, the output form
+Everything that needs a session — the host-key check against a device, the login, the version
+read at open, the absent-menu outcome end to end, and the example program — is verified on real
+devices by the owner, outside the automated suite. The acceptance criteria in section 11.4 are
+what those runs must show. The SSH transport's negotiation, host-key handling, the output form
 and every "must establish" in this document are established on real devices, not assumed.
 
 ## 11. The first release, 0.1.0
@@ -717,13 +721,13 @@ or long-term release:
 
 **Without hardware**, in the automated suite:
 
-6. A session opened with an empty policy sends nothing beyond the fixed version read at open,
-   whatever is requested.
+6. An empty policy authorizes no request, so a session opened with it sends nothing beyond the
+   fixed version read at open, whatever is requested.
 7. Every floor menu listed in FILTER-v1 §4.2 is refused under every policy the public surface can
    build, and a policy that names one fails to build. The request type cannot express any
    operation other than the read.
-8. A request for a menu the policy does not allow is refused, and the mock shows nothing sent
-   beyond the fixed version read at open.
+8. A request for a menu the policy does not allow is refused by the policy, which the session
+   asks before it touches the transport, and gets no command to send.
 9. A constructed reply carrying a listed sensitive field returns it redacted, field name kept;
    with secrets shown for that menu, it returns the value as sent.
 10. Every hostile reply in section 10.1 gives an error, none gives a partial reply, and no error

@@ -12,7 +12,10 @@ For every request, before anything is sent:
 2. **What of the reply may be seen?** Every secret field is redacted unless the policy shows
    secrets for that menu.
 
-A request is a menu and a read operation, both typed values. There is no command text: a program
+The session asks `Policy::authorize` before it touches the transport. A refused request returns
+`GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
+that holds the command the crate built. A request is a menu and a read operation, both typed
+values. There is no command text: a program
 cannot name a menu the catalogue lacks, an operation other than listing a menu, or an argument.
 
 ## Building a policy

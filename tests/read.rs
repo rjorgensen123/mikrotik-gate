@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Reading the device's output: the list form, the properties form, quoting and escapes,
+//! wrapped lines, the absent-menu rule, and hostile output. Each test calls the code the
+//! session calls — the policy's authorization and `Authorized::read` — on CONSTRUCTED
+//! output (see `tests/common/mod.rs`); nothing here stands in for a device.
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use mikrotik_gate::{GateError, MAX_OUTPUT_BYTES, Menu, Output, OutputEnd, Reply, Value};
+
+const DATA_POINTS: &[Menu] = &[
+    Menu::SystemIdentity,
+    Menu::SystemResource,
+    Menu::SystemRouterboard,
+    Menu::Interface,
+    Menu::InterfaceEthernet,
+    Menu::InterfaceBonding,
+    Menu::IpAddress,
+    Menu::Ipv6Address,
+];
+
+fn records(reply: &Reply) -> &[mikrotik_gate::Record] {
+    reply.records().expect("records, not absent").records()
+}
+
+#[test]
+fn the_list_form_keeps_order_flags_comments_and_wrapped_lines() {
+    let policy = allowing(DATA_POINTS);
+    let reply = read(&policy, Menu::Interface, out(V7_INTERFACES)).unwrap();
+    let all = records(&reply);
+    let names: Vec<&str> = all.iter().filter_map(|r| r.text("name")).collect();
+    assert_eq!(
+        names,
+        [
+            "ether1",
+            "ether2",
+            "ether3",
+            "bond1",
+            "wan-backup",
+            "<pppoe-alice>",
+            "lo",
+            "vrf-mgmt"
+        ]
+    );
+    assert_eq!(all[1].flags(), "RS");
+    assert_eq!(
+        all[3].comment().and_then(Value::as_str),
+        Some("uplink bond")
+    );
+    assert_eq!(all[4].text("default-name"), Some("ether4"));
+    assert_eq!(all[5].flags(), "DR");
+    assert_eq!(all[6].text("type"), Some("loopback"));
+    // A record wrapped over three lines; a date with a space in an unquoted value.
+    assert_eq!(all[0].text("link-downs"), Some("0"));
+    assert_eq!(
+        all[0].text("last-link-up-time"),
+        Some("2026-12-01 10:11:12")
+    );
+    // Values stay the strings the device wrote.
+    assert_eq!(all[0].text("mtu"), Some("1500"));
+    let legend = reply.records().unwrap().flag_legend();
+    assert!(
+        legend
+            .iter()
+            .any(|f| f.letter() == 'S' && f.meaning() == "slave")
+    );
+}
+
+#[test]
+fn the_data_points_read_on_v6_and_v7() {
+    let policy = allowing(DATA_POINTS);
+    let v6 = read(&policy, Menu::Interface, out(V6_INTERFACES)).unwrap();
+    assert_eq!(
+        records(&v6)[0].text("last-link-up-time"),
+        Some("jan/02/2024 10:11:12")
+    );
+    for bonding in [V6_BONDING, V7_BONDING] {
+        let reply = read(&policy, Menu::InterfaceBonding, out(bonding)).unwrap();
+        assert_eq!(records(&reply)[0].text("slaves"), Some("ether2,ether3"));
+        assert_eq!(records(&reply)[0].text("mode"), Some("802.3ad"));
+    }
+    let ethernet = read(&policy, Menu::InterfaceEthernet, out(V7_ETHERNET)).unwrap();
+    assert_eq!(records(&ethernet)[3].text("default-name"), Some("ether4"));
+    let v4 = read(&policy, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    assert_eq!(records(&v4)[0].text("actual-interface"), Some("bridge"));
+    assert!(records(&v4)[1].has_flag('D'));
+    let v6 = read(&policy, Menu::Ipv6Address, out(V7_IPV6_ADDRESSES)).unwrap();
+    assert_eq!(records(&v6)[1].flags(), "DL");
+    assert_eq!(records(&v6)[0].text("from-pool"), Some(""));
+}
+
+#[test]
+fn the_properties_form_gives_one_record() {
+    let policy = allowing(DATA_POINTS);
+    let identity = read(&policy, Menu::SystemIdentity, out(IDENTITY)).unwrap();
+    assert_eq!(records(&identity).len(), 1);
+    assert_eq!(records(&identity)[0].text("name"), Some("core switch 1"));
+    let board = read(&policy, Menu::SystemRouterboard, out(V7_ROUTERBOARD)).unwrap();
+    assert_eq!(records(&board)[0].text("model"), Some("C52iG-5HaxD2HaxD"));
+    let chr = read(&policy, Menu::SystemRouterboard, out(V6_CHR_ROUTERBOARD)).unwrap();
+    assert_eq!(records(&chr)[0].text("routerboard"), Some("no"));
+    let resource = read(&policy, Menu::SystemResource, out(V7_CHR_RESOURCE)).unwrap();
+    assert_eq!(
+        records(&resource)[0].text("board-name"),
+        Some("CHR QEMU QEMU Virtual Machine")
+    );
+}
+
+#[test]
+fn quoting_and_escapes_give_back_the_bytes_that_were_set() {
+    let policy = allowing(DATA_POINTS);
+    let line = " 0  R  name=\"ether1\" comment=\"Caf\\C3\\A9 \\\"A=B, C\\\"\" note=\"\\FF\"\r\n";
+    let reply = read(&policy, Menu::Interface, out(line)).unwrap();
+    let record = &records(&reply)[0];
+    assert_eq!(record.text("comment"), Some("Caf\u{e9} \"A=B, C\""));
+    let note = record.get("note").unwrap();
+    assert!(!note.is_utf8());
+    assert_eq!(note.as_bytes(), Some(&b"\xFF"[..]));
+    assert_eq!(note.to_string(), "\\xFF");
+}
+
+#[test]
+fn only_the_catalogued_word_gives_the_absent_outcome() {
+    let policy = allowing(DATA_POINTS);
+    assert_eq!(
+        read(&policy, Menu::SystemRouterboard, out(NO_ROUTERBOARD)).unwrap(),
+        Reply::Absent(Menu::SystemRouterboard)
+    );
+    assert_eq!(
+        read(&policy, Menu::Ipv6Address, out(NO_IPV6)).unwrap(),
+        Reply::Absent(Menu::Ipv6Address)
+    );
+    // On standard error, as the whole output, it reads the same.
+    let on_stderr = Output::new(Vec::new(), NO_IPV6.into(), Some(1), OutputEnd::Complete);
+    assert!(
+        read(&policy, Menu::Ipv6Address, on_stderr)
+            .unwrap()
+            .is_absent()
+    );
+    // v7 with IPv6 disabled: the menu exists, and is empty.
+    let empty = read(&policy, Menu::Ipv6Address, out(V7_IPV6_DISABLED)).unwrap();
+    assert!(!empty.is_absent() && records(&empty).is_empty());
+    // Another word, or a menu that may not be absent: a device error.
+    for (menu, line) in [
+        (Menu::SystemRouterboard, NO_IPV6),
+        (
+            Menu::Interface,
+            "bad command name interface (line 1 column 2)\r\n",
+        ),
+    ] {
+        match read(&policy, menu, out(line)) {
+            Err(GateError::Device(e)) => assert_eq!(e.message, line.trim_end()),
+            other => panic!("{menu}: expected a device error, got {other:?}"),
+        }
+    }
+}
+
+/// Hostile output: each gives an error, never a reply, and no error carries the text
+/// marked `HOSTILE`, which the parser did not accept.
+#[test]
+fn hostile_output_is_an_error_without_the_unparsed_text() {
+    let policy = allowing(DATA_POINTS);
+    let mut big = b" 0  R name=\"".to_vec();
+    big.extend(std::iter::repeat_n(b'x', MAX_OUTPUT_BYTES));
+    big.extend_from_slice(b"HOSTILE\"\r\n");
+    let cases: Vec<(Menu, Output)> = vec![
+        (Menu::Interface, out(" 0  R name=\"ether1\" HOSTILE=\"cut")),
+        (
+            Menu::Interface,
+            out(" 0  R name=\"ether1 HOSTILE\r\n   rest\"\r\n"),
+        ),
+        (Menu::Interface, out(" 0  R name=\"a\\qHOSTILE\"\r\n")),
+        (Menu::Interface, out(" 0  R name=\"\x1b[31mHOSTILE\"\r\n")),
+        (
+            Menu::Interface,
+            out(" 0  R name=\"a\"\r\n 5  R name=\"HOSTILE\"\r\n"),
+        ),
+        (
+            Menu::Interface,
+            out(" 0  R name=\"a\" name=\"HOSTILE\"\r\n"),
+        ),
+        (Menu::Interface, out("[admin@MikroTik] > HOSTILE\r\n")),
+        (
+            Menu::SystemIdentity,
+            out("  name: router\r\n    wrapped HOSTILE\r\n"),
+        ),
+        (
+            Menu::SystemRouterboard,
+            out("bad command name routerboard\r\nHOSTILE\r\n"),
+        ),
+        (
+            Menu::Interface,
+            Output::new(big, Vec::new(), Some(0), OutputEnd::Complete),
+        ),
+        (
+            Menu::Interface,
+            Output::new(
+                b"HOSTILE".to_vec(),
+                b"HOSTILE".to_vec(),
+                Some(0),
+                OutputEnd::Complete,
+            ),
+        ),
+    ];
+    for (menu, output) in cases {
+        match read(&policy, menu, output) {
+            Err(e @ GateError::Protocol(_)) => {
+                let shown = format!("{e} {e:?}");
+                assert!(!shown.contains("HOSTILE"), "unparsed text in: {shown}");
+            }
+            other => panic!("{menu}: expected a protocol error, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn errors_carry_only_the_records_complete_before_the_failure() {
+    let policy = allowing(DATA_POINTS);
+    let broken = " 0  R name=\"ether1\"\r\n 1  R name=\"ether2\"\r\n 2  R name=\"HOSTILE\r\n";
+    match read(&policy, Menu::Interface, out(broken)) {
+        Err(GateError::Protocol(e)) => {
+            assert_eq!(e.records.len(), 2);
+            assert_eq!(e.dropped.unwrap().at, broken.find(" 2").unwrap());
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
+    let partial = " 0  R name=\"ether1\"\r\n 1  R name=\"ether2\"\r\n 2  R name=\"HOSTILE";
+    let timed_out = Output::new(
+        partial.into(),
+        Vec::new(),
+        None,
+        OutputEnd::TimedOut {
+            op: "request",
+            limit: Duration::from_secs(60),
+        },
+    );
+    match read(&policy, Menu::Interface, timed_out) {
+        Err(GateError::Timeout(e)) => {
+            // The third record had begun, so the first two ended.
+            assert_eq!(e.records.len(), 2);
+            let dropped = e.dropped.unwrap();
+            assert_eq!(dropped.at + dropped.len, partial.len());
+            assert!(!format!("{e:?}").contains("HOSTILE"));
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+}

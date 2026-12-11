@@ -35,15 +35,16 @@ Every notable change to this crate is recorded here. The format follows
   `authentication-password` and `encryption-password` stay redacted.
 - The strict parser for the console's list form (`print detail without-paging`) and
   properties form (`print`), and for the console's own error lines.
-- The session (`Session`, `Request`, `Operation`, `Facts`): opened with a policy, it reads
-  the version with one fixed command (`VERSION_COMMAND`) and keeps only that; each request is
-  judged before anything is sent. A reply holds the records as the device gave them, or the
+- The session (`Session`, `Request`, `Operation`, `Authorized`, `Facts`): opened with a policy,
+  it reads the version with one fixed command (`VERSION_COMMAND`) and keeps only that. Each
+  request goes to `Policy::authorize` before the transport is touched; only an `Authorized`
+  request holds a command, and `Authorized::read` reads the device's output. A reply holds the records as the device gave them, or the
   distinct absent outcome (`Reply::Absent`) for the two menus that may be missing.
 - The error model (`GateError` with `PolicyError`, `TransportError`, `DeviceError`,
   `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
   says how much device output it dropped and where.
-- The transport abstraction (`Transport`, `Command`, `Output`) and `MockTransport`, which
-  records every command it is given. `ConnectOptions`, `HostKey`, `HostKeyType`,
+- The transport abstraction (`Transport`, `Command`, `Output`), with the SSH transport as its
+  implementation. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
   `ExtraAlgorithm` and `Timeouts` describe a connection; the password is a
   `krypto::SecretString` and nothing else.
 - The SSH transport, behind the feature `russh-transport` (`russh_transport::RusshTransport`,
@@ -75,7 +76,10 @@ Every notable change to this crate is recorded here. The format follows
 
 - `docs/API.md`, the public contract, held to the code by `tests/docs.rs`; `docs/Usage.md`, the
   guide, walking through the inventory example; `docs/Filter.md`, the policy for consumers;
+  `docs/Reviews.md`, how independent reviews are recorded and their findings followed to fixes;
   `DEVELOPMENT.md`; `THIRD_PARTY_LICENSES.md`, held to `Cargo.lock` by `tests/third_party.rs`.
+  `tests/docs.rs` fails when a public item is missing from `docs/API.md`, or when `docs/API.md`
+  declares one the code does not have.
 
 ## [0.0.0] — 2026-12-11
 

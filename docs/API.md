@@ -6,7 +6,9 @@ in [`Filter.md`](Filter.md); what the crate is, in [`Home.md`](Home.md). Why it 
 is in the specification, `spec/` in the repository.
 
 **The authoritative source is `src/lib.rs` and `CHANGELOG.md`; on divergence the code wins.**
-`tests/docs.rs` fails the build when a public name is missing here. The `VERSION` constant
+This document covers the whole public surface: every public module, type, function, method,
+constant, trait, enum variant, public field and feature. `tests/docs.rs` fails the build when a
+public name is missing here, and when this document declares an item the code does not have. The `VERSION` constant
 mirrors `Cargo.toml`; which catalogue, floor and sensitive-field list a version carries is in
 `CHANGELOG.md`.
 
@@ -32,7 +34,7 @@ password is taken **only** as a `krypto::SecretString` (krypto 0.10.0-rc4).
 ```rust
 pub const VERSION: &str; // the crate version, mirrors Cargo.toml
 
-pub mod catalogue; pub mod error; pub mod mock; pub mod policy; pub mod redact;
+pub mod catalogue; pub mod error; pub mod policy; pub mod redact;
 pub mod reply; pub mod session; pub mod transport;
 #[cfg(feature = "russh-transport")] pub mod russh_transport;
 
@@ -40,22 +42,48 @@ pub use catalogue::{Branch, Menu, MenuClass, Shape};
 pub use error::{
     DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
 };
-pub use mock::{MockTransport, SentLog};
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Field, Flag, Record, Records, Reply, Value};
-pub use session::{Facts, Operation, Request, Session, VERSION_COMMAND};
+pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
 };
 ```
 
-**Features:** `russh-transport` (off by default) adds the `russh_transport` module and
-`Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with
-neither.
+**Features:** one, `russh-transport`, off by default. It adds the `russh_transport` module and
+`Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with none
+of them: the catalogue, the policy, redaction, the parser (through `Authorized::read`) and a
+`Session` over a `Transport` the consumer supplies.
+
+**The guarantees, in one place:**
+
+- **Nothing is sent before the policy has said yes.** A command for a menu exists only inside an
+  `Authorized`, which only `Policy::authorize` returns; `Session::request` asks it before it
+  touches the transport. A refused request returns `GateError::Policy` and has no command to send.
+- **No free text reaches the device.** `Command` has no public constructor; `Request` holds two
+  typed values.
+- **The floor is absolute.** No `Policy` value allows a floor menu; `PolicyBuilder::build` refuses
+  one by name.
+- **No device text the parser did not accept leaves the crate**, in a reply, an error or a log
+  event.
+- **The password is only a `krypto::SecretString`**, and is never logged or put in an error.
+
+**Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Shape`, `MenuClass`,
+`Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `Dropped` and `Request` are `Debug`,
+`Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`;
+`HostKeyType`, `ExtraAlgorithm` also `Hash`). `Policy`, `Authorized`, `Facts`, `Reply`,
+`Records`, `Record`, `Field`, `Value`, `Flag`, `HostKey`, `Command`, `Output`, `OutputEnd`,
+`PolicyError`, `DeviceError`, `ProtocolError`, `TimeoutError`, `SensitiveField`, `Timeouts` and
+`russh_transport::Algorithms` are
+`Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
+`Timeouts` also `Copy`). `PolicyBuilder` is `Debug` and `Clone`. `GateError` and `TransportError`
+are `Debug`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output`'s
+`Debug` prints lengths, never the device's text. `Session`, `RusshTransport` and
+`ConnectOptions` are not `Clone`.
 
 ---
 
@@ -86,6 +114,15 @@ impl Menu {
     pub fn command(self) -> Option<String>;             // None for a floor menu
 }
 impl Display for Menu; // the path
+```
+
+A menu the catalogue lacks cannot be named — it does not compile:
+
+```rust,compile_fail
+let menu = mikrotik_gate::Menu::IpFirewallFilter;
+```
+
+```rust
 
 #[non_exhaustive] pub enum Shape { List, Single }
 #[non_exhaustive] pub enum MenuClass { Allowable, Floor(&'static str /* reason */) }
@@ -145,6 +182,7 @@ impl Policy {
     pub fn allowed(&self) -> Vec<Menu>;          // named and covered by branches
     pub fn allows(&self, menu: Menu) -> bool;
     pub fn decide(&self, menu: Menu) -> Decision;
+    pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError>;
     pub fn describe(&self) -> String;
 }
 
@@ -166,6 +204,11 @@ pub enum Decision { Send { show_secrets: bool }, RefusedByFloor, NotAllowed }
 against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`). Every `Policy`
 value has passed these rules; there is no other constructor. `decide` refuses a floor menu as
 `RefusedByFloor` under every policy, before anything else.
+
+`authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu,
+`Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
+`request_refused` — and otherwise an `Authorized` (§5) holding the menu's command and whether its
+secrets are shown. It is the only way to obtain a command for a menu.
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
@@ -280,6 +323,14 @@ impl Request {
     pub fn operation(&self) -> Operation;
 }
 
+pub struct Authorized { /* private; only Policy::authorize makes one */ }
+impl Authorized {
+    pub fn menu(&self) -> Menu;
+    pub fn shows_secrets(&self) -> bool;
+    pub fn command(&self) -> &Command;
+    pub fn read(self, output: Output) -> Result<Reply, GateError>;
+}
+
 pub struct Session<T: Transport> { /* private */ }
 impl<T: Transport> Session<T> {
     pub async fn establish(transport: T, policy: Policy) -> Result<Session<T>, GateError>;
@@ -307,9 +358,10 @@ impl Facts {
   and discards the rest. A failure of that read — a device error, output the parser cannot read,
   no `version` field, a version that is empty or not printable — is the open's error, and the
   session does not exist. Such an error carries no records.
-- **A request.** `decide` first: a floor menu is `Policy(RefusedByFloor)`, a menu the policy does
-  not allow `Policy(NotAllowed)`; in both cases nothing is sent. Then the transport runs
-  `menu.command()`, and the output is read:
+- **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
+  `Policy::authorize` first: a floor menu is `Policy(RefusedByFloor)`, a menu the policy does not
+  allow `Policy(NotAllowed)`, and the transport is not touched. Then the transport runs
+  `Authorized::command`, and `Authorized::read` reads the output:
   1. `OutputEnd::TimedOut` → `Timeout`, with the complete records of what had arrived (list
      form only) and what was dropped;
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
@@ -359,7 +411,6 @@ pub struct Output {
 }
 impl Output {
     pub fn new(stdout: Vec<u8>, stderr: Vec<u8>, exit_status: Option<u32>, end: OutputEnd) -> Output;
-    pub fn stdout(stdout: impl Into<Vec<u8>>) -> Output; // complete, exit status 0
 }
 impl Debug for Output; // lengths only, never the device's text
 
@@ -372,7 +423,19 @@ pub enum OutputEnd {
 ```
 
 A transport carries a command the crate built and returns what the device wrote; it never sees
-the request or the policy. The time limits are the transport's to keep; the session has no clock.
+the request or the policy. `run` is called only with the command of an `Authorized` request, and
+once at open with the version read. The time limits are the transport's to keep; the session has
+no clock. A transport the consumer writes gets the same guarantees: it cannot obtain a command
+the policy did not allow, and what it returns goes through the parser and redaction. The crate's
+own implementation is `russh_transport::RusshTransport`.
+
+`Output::new` is how a transport returns what the device wrote; `Command::as_str` is the line to
+send. `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
+(the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
+`<type> <fingerprint>`, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
+name. `ConnectOptions::new` sets port 22, no extra algorithms and `Timeouts::default()`; it checks
+nothing — `RusshTransport::connect` does (§8). `Timeouts::validate` returns the first limit out of
+range, with the value and the range; nothing is clamped.
 
 ### Connecting
 
@@ -524,24 +587,7 @@ error says the password was not sent. Every `Display` text is printable.
 
 ---
 
-## 8. `mock` — tests without hardware
-
-```rust
-pub type SentLog = Arc<Mutex<Vec<String>>>;
-pub struct MockTransport { /* private */ }
-impl MockTransport {
-    pub fn new(replies: Vec<Output>) -> Self;
-    pub fn recording(replies: Vec<Output>) -> (Self, SentLog);
-}
-impl Transport for MockTransport;
-```
-
-It answers each command with the next `Output`, in order, and records the command line. A command
-beyond the last reply is `Transport(Io)`.
-
----
-
-## 9. `russh_transport` — real SSH *(feature `russh-transport`)*
+## 8. `russh_transport` — real SSH *(feature `russh-transport`)*
 
 ```rust
 pub struct RusshTransport { /* private */ }
@@ -578,6 +624,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
   aes256-gcm and aes-ctr; hmac-sha2 with encrypt-then-MAC first. Restricted to the pinned host-key
   type. Each `ExtraAlgorithm` is appended after the defaults of its kind, and logged at `warn`
   (`ssh_extra_algorithms`). Strict key exchange is always asked for. No null cipher, no 3DES.
+- **`algorithms`** returns the four lists a connection offers for `key_type` and `extra`,
+  in order of preference, by SSH name; `Algorithms` holds them.
 - **`observe_host_key`** takes no credential and no policy: it runs the key exchange, keeps the
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`

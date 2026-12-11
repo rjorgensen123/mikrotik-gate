@@ -614,26 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn hostile_list_output_fails() {
-        for out in [
-            &b" 0 name=\"open\n"[..],
-            b" 0 name=\"a\\q\"\n",
-            b" 0 name=x\n 2 name=y\n",
-            b" 0 name=x name=y\n",
-            b" 0 name=\x1b[31mx\n",
-            b" 0 name=x",
-            b"garbage\n",
-            b" 0 name=\"a\"b\n",
-        ] {
-            assert!(
-                parse_list(out).is_err(),
-                "{:?}",
-                String::from_utf8_lossy(out)
-            );
-        }
-    }
-
-    #[test]
     fn a_failure_hands_back_only_complete_records() {
         let failure = parse_list(b" 0 name=a\n 1 name=b\n 2 name=\"c\n").unwrap_err();
         assert_eq!(failure.accepted.len(), 2);

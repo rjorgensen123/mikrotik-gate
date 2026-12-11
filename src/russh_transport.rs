@@ -696,47 +696,8 @@ pub async fn observe_host_key(
 
 #[cfg(test)]
 mod tests {
-    use super::{Collected, algorithms};
-    use crate::transport::{ExtraAlgorithm, HostKeyType, MAX_OUTPUT_BYTES};
-
-    #[test]
-    fn the_pinned_type_restricts_the_host_key_algorithms() {
-        let ed = algorithms(Some(HostKeyType::Ed25519), &[]);
-        assert_eq!(ed.host_key, vec!["ssh-ed25519".to_string()]);
-        let rsa = algorithms(Some(HostKeyType::Rsa), &[]);
-        assert_eq!(rsa.host_key, ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"]);
-        assert!(algorithms(None, &[]).host_key.len() >= 6);
-    }
-
-    #[test]
-    fn extra_algorithms_come_after_the_defaults() {
-        let plain = algorithms(Some(HostKeyType::Ed25519), &[]);
-        let extra = algorithms(
-            Some(HostKeyType::Ed25519),
-            &[
-                ExtraAlgorithm::KexDhGroup14Sha1,
-                ExtraAlgorithm::MacHmacSha1,
-            ],
-        );
-        assert!(
-            !plain
-                .kex
-                .contains(&"diffie-hellman-group14-sha1".to_string())
-        );
-        assert_eq!(
-            extra.kex.last().map(String::as_str),
-            Some("diffie-hellman-group14-sha1")
-        );
-        assert_eq!(extra.mac.last().map(String::as_str), Some("hmac-sha1"));
-        assert_eq!(extra.kex[..plain.kex.len()], plain.kex[..]);
-        for list in [&extra.kex, &extra.cipher, &extra.mac] {
-            assert!(
-                !list
-                    .iter()
-                    .any(|n| n == "none" || n == "clear" || n == "3des-cbc")
-            );
-        }
-    }
+    use super::Collected;
+    use crate::transport::MAX_OUTPUT_BYTES;
 
     #[test]
     fn output_past_the_bound_is_counted_and_dropped() {

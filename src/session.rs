@@ -7,16 +7,17 @@
 //! ([`Facts`]); the rest is discarded. That is the one read the crate makes that the
 //! consumer did not request. If it fails, the session does not open.
 //!
-//! After that, every [`Request`] is judged by the policy before anything is sent. A
-//! request the policy allows becomes the one command the crate builds for the menu; what
-//! comes back is read by the strict parser and redacted under the policy, and becomes a
-//! [`Reply`] — or an error that carries nothing the parser did not accept. Requests are
+//! After that, every [`Request`] goes to the policy first: [`Policy::authorize`] either
+//! refuses it, before the transport is touched, or returns an [`Authorized`] request
+//! holding the one command the crate built for the menu. What comes back is read by
+//! [`Authorized::read`] — the strict parser, then redaction under the policy — into a
+//! [`Reply`], or an error that carries nothing the parser did not accept. Requests are
 //! answered in order, one at a time.
 
 use crate::catalogue::{Menu, Shape};
-use crate::error::{DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError};
+use crate::error::{DeviceError, Dropped, GateError, ProtocolError, TimeoutError};
 use crate::parse::{self, RawRecord};
-use crate::policy::{Decision, Policy};
+use crate::policy::Policy;
 use crate::reply::{Record, Records, Reply};
 use crate::transport::{
     Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, Transport,
@@ -108,6 +109,79 @@ impl Request {
     }
 }
 
+/// A request the policy has allowed: the menu, whether its secrets are shown, and the
+/// one command the crate built for it. [`Policy::authorize`] is the only way to obtain
+/// one, so a command for a menu exists only once the policy has said yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authorized {
+    menu: Menu,
+    show_secrets: bool,
+    command: Command,
+}
+
+impl Authorized {
+    /// Called by [`Policy::authorize`] once the policy has allowed `menu`.
+    pub(crate) fn new(menu: Menu, show_secrets: bool, command: Command) -> Authorized {
+        Authorized {
+            menu,
+            show_secrets,
+            command,
+        }
+    }
+
+    /// The menu.
+    pub fn menu(&self) -> Menu {
+        self.menu
+    }
+
+    /// Whether the policy shows secrets for the menu.
+    pub fn shows_secrets(&self) -> bool {
+        self.show_secrets
+    }
+
+    /// The command to send, exactly as it is sent.
+    pub fn command(&self) -> &Command {
+        &self.command
+    }
+
+    /// Read what the device wrote in answer to [`command`](Self::command): through the
+    /// strict parser, redacted under the policy. In order:
+    ///
+    /// 1. [`OutputEnd::TimedOut`] is a [`GateError::Timeout`] with the complete records
+    ///    of what had arrived (list form only);
+    /// 2. [`OutputEnd::Overflow`], or more than [`MAX_OUTPUT_BYTES`], is a
+    ///    [`GateError::Protocol`] with everything dropped;
+    /// 3. output on both standard output and standard error is a `Protocol` error;
+    /// 4. one of the console's error lines is [`Reply::Absent`] when it is
+    ///    `bad command name <word>` and `<word>` is exactly the menu's
+    ///    [`may_be_absent`](Menu::may_be_absent) word, and a [`GateError::Device`]
+    ///    otherwise;
+    /// 5. anything else on standard error is a `Protocol` error;
+    /// 6. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
+    ///    the records that were complete before the failure.
+    ///
+    /// No error carries device text the parser did not accept.
+    pub fn read(self, output: Output) -> Result<Reply, GateError> {
+        let menu = self.menu;
+        let reply = interpret(menu, output, self.show_secrets)?;
+        match &reply {
+            Reply::Absent(_) => {
+                tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
+            }
+            Reply::Records(records) => {
+                tracing::debug!(
+                    event = "reply",
+                    menu = %menu,
+                    records = records.records().len(),
+                    unknown_fields = records.unknown_fields().len(),
+                    "reply read"
+                );
+            }
+        }
+        Ok(reply)
+    }
+}
+
 /// A session with one device, under one policy.
 pub struct Session<T: Transport> {
     transport: T,
@@ -155,39 +229,15 @@ impl<T: Transport> Session<T> {
         self.request(Request::list(menu)).await
     }
 
-    /// Run `request`, if the policy allows it. A refusal sends nothing.
+    /// Run `request`, if the policy allows it. The policy is asked first
+    /// ([`Policy::authorize`]); a refusal returns before the transport is touched, so
+    /// nothing is sent. The transport then runs the one command the authorization holds,
+    /// and [`Authorized::read`] reads what came back.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
-        let menu = request.menu();
-        let show_secrets = match self.policy.decide(menu) {
-            Decision::Send { show_secrets } => show_secrets,
-            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
-            Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
-        };
-        let Some(text) = menu.command() else {
-            // A floor menu has no command, and the policy has refused it above.
-            return Err(refused(PolicyError::RefusedByFloor(menu)));
-        };
-        let command = match request.operation() {
-            Operation::List => Command::new(text),
-        };
-        tracing::debug!(event = "request_sent", menu = %menu, "request sent");
-        let output = self.transport.run(&command).await?;
-        let reply = interpret(menu, output, show_secrets)?;
-        match &reply {
-            Reply::Absent(_) => {
-                tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
-            }
-            Reply::Records(records) => {
-                tracing::debug!(
-                    event = "reply",
-                    menu = %menu,
-                    records = records.records().len(),
-                    unknown_fields = records.unknown_fields().len(),
-                    "reply read"
-                );
-            }
-        }
-        Ok(reply)
+        let authorized = self.policy.authorize(request)?;
+        tracing::debug!(event = "request_sent", menu = %authorized.menu(), "request sent");
+        let output = self.transport.run(authorized.command()).await?;
+        authorized.read(output)
     }
 
     /// End the session and its connection. It returns no device text.
@@ -209,11 +259,6 @@ impl Session<crate::russh_transport::RusshTransport> {
         let transport = crate::russh_transport::RusshTransport::connect(options).await?;
         Session::establish(transport, policy).await
     }
-}
-
-fn refused(e: PolicyError) -> GateError {
-    tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
-    GateError::Policy(e)
 }
 
 fn whole(len: usize) -> Option<Dropped> {
@@ -393,5 +438,41 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 len: text.len() - failure.at,
             }),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_version;
+    use crate::error::GateError;
+    use crate::transport::{Output, OutputEnd};
+
+    fn out(text: &str) -> Output {
+        Output::new(
+            text.as_bytes().to_vec(),
+            Vec::new(),
+            Some(0),
+            OutputEnd::Complete,
+        )
+    }
+
+    /// CONSTRUCTED `/system resource print` output: only `version` is kept, and a read
+    /// that gives none, or cannot be read, opens no session and carries nothing of it.
+    #[test]
+    fn the_version_read_keeps_only_the_version() {
+        let resource = "  uptime: 1d\r\n  version: 6.49.7 (long-term)\r\n  board-name: CHR\r\n";
+        assert_eq!(read_version(out(resource)).unwrap(), "6.49.7 (long-term)");
+        assert!(matches!(
+            read_version(out("bad command name resource (line 1 column 9)\r\n")),
+            Err(GateError::Device(_))
+        ));
+        for text in ["  uptime: 1d\r\n", "secret-garbage\r\n", "  version: \r\n"] {
+            match read_version(out(text)) {
+                Err(GateError::Protocol(e)) => {
+                    assert!(e.records.is_empty() && !format!("{e:?}").contains("garbage"));
+                }
+                other => panic!("{text:?}: expected a protocol error, got {other:?}"),
+            }
+        }
     }
 }

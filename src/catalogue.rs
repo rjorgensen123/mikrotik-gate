@@ -22,7 +22,12 @@
 use std::fmt;
 
 /// A menu in the crate's catalogue. `#[non_exhaustive]`: the catalogue grows release by
-/// release, and every new menu is classified when it is added.
+/// release, and every new menu is classified when it is added. A menu the catalogue lacks
+/// cannot be named:
+///
+/// ```compile_fail
+/// let menu = mikrotik_gate::Menu::IpFirewallFilter;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Menu {

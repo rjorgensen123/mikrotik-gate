@@ -47,12 +47,8 @@ mod tests {
     use super::{printable, printable_bytes};
 
     #[test]
-    fn control_characters_and_backslashes_are_written_out() {
+    fn control_characters_and_bytes_that_are_not_utf8_are_written_out() {
         assert_eq!(printable("a\nb\x1b[31mc\\"), "a\\x0Ab\\x1B[31mc\\\\");
-    }
-
-    #[test]
-    fn bytes_that_are_not_utf8_are_written_out() {
         assert_eq!(printable_bytes(b"caf\xC3\xA9 \xFF"), "caf\u{e9} \\xFF");
     }
 }

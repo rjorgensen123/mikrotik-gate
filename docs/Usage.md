@@ -14,9 +14,8 @@ krypto = "0.10.0-rc4"   # the password's secret type
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
-Without `russh-transport` the crate builds without russh and tokio, with the policy, the parser,
-the session and the mock transport — enough to test a program's handling of replies without a
-device.
+Without `russh-transport` the crate builds without russh and tokio: the catalogue, the policy,
+the parser and redaction, and a `Session` over a transport of your own.
 
 ## 2. The device account
 
@@ -167,26 +166,30 @@ A `Protocol` or `Timeout` error may carry the complete records the parser accept
 says how many bytes of the output it dropped and where; it never carries the text it could not
 read.
 
-## 8. Testing without a device
+## 8. What happens before anything is sent, and reading output yourself
 
-`MockTransport` answers each command with the next `Output` and records every command line:
+`Session::request` asks the policy first. `Policy::authorize` either refuses the request — the
+transport is not touched, and there is no command to send — or returns an `Authorized` request
+holding the one command the crate built. `Authorized::read` turns what the device wrote into a
+`Reply`; it is the same function the session uses. A program can call both itself, to see what a
+policy would send, or to check how it handles a reply captured from a device:
 
 ```rust
-use mikrotik_gate::{Access, Menu, MockTransport, Output, Policy, Session, VERSION_COMMAND};
+use mikrotik_gate::{Access, Menu, Output, OutputEnd, Policy, Request};
 
-# tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
-let (mock, sent) = MockTransport::recording(vec![
-    Output::stdout("  version: 7.25.3 (stable)\r\n"),
-    Output::stdout("  name: router-1\r\n"),
-]);
 let policy = Policy::builder(Access::ReadOnly).allow(Menu::SystemIdentity).build().unwrap();
-let mut session = Session::establish(mock, policy).await.unwrap();
-let reply = session.read(Menu::SystemIdentity).await.unwrap();
+assert!(policy.authorize(Request::list(Menu::IpAddress)).is_err()); // nothing to send
+let authorized = policy.authorize(Request::list(Menu::SystemIdentity)).unwrap();
+assert_eq!(authorized.command().as_str(), "/system identity print");
+
+// Output captured from a device, with identifying data replaced.
+let output = Output::new(b"  name: router-1\r\n".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+let reply = authorized.read(output).unwrap();
 assert_eq!(reply.records().unwrap().records()[0].text("name"), Some("router-1"));
-assert!(session.read(Menu::IpAddress).await.is_err()); // refused: nothing sent
-assert_eq!(*sent.lock().unwrap(), [VERSION_COMMAND, "/system identity print"]);
-# });
 ```
+
+The crate has no mock transport and no test mode. What needs a device — the login, the version
+read, absent menus end to end — is verified against real devices.
 
 ## 9. Logging
 

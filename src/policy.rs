@@ -22,6 +22,8 @@ use std::fmt::{self, Write as _};
 
 use crate::catalogue::{Branch, Menu};
 use crate::error::PolicyError;
+use crate::session::{Authorized, Operation, Request};
+use crate::transport::Command;
 
 /// The access level a policy carries. `#[non_exhaustive]`: levels can arrive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +153,32 @@ impl Policy {
         } else {
             Decision::NotAllowed
         }
+    }
+
+    /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu,
+    /// [`PolicyError::NotAllowed`] for a menu the policy does not allow, logged as
+    /// `request_refused` — or allowed, as an [`Authorized`] request that holds the one
+    /// command the crate builds for the menu and whether its secrets are shown. This is
+    /// the only way to obtain a command for a menu: a refused request has none to send.
+    pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError> {
+        let menu = request.menu();
+        let refused = |e: PolicyError| {
+            tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
+            e
+        };
+        let show_secrets = match self.decide(menu) {
+            Decision::Send { show_secrets } => show_secrets,
+            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
+            Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
+        };
+        // A floor menu has no command, and `decide` has refused it above.
+        let text = menu
+            .command()
+            .ok_or_else(|| refused(PolicyError::RefusedByFloor(menu)))?;
+        let command = match request.operation() {
+            Operation::List => Command::new(text),
+        };
+        Ok(Authorized::new(menu, show_secrets, command))
     }
 
     /// The policy in plain text, for a log or an operator: the access level, each menu

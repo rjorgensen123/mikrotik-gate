@@ -19,7 +19,9 @@ guarantee does not hold, open an issue. These get looked at first.
 
 **Device behaviour.** RouterOS changes between versions, and between models, in ways
 its documentation does not always say. If a device answers differently from what this
-crate or its surveys in `spec/` describe, that is worth an issue on its own.
+crate or its surveys in `spec/` describe, that is worth an issue on its own. Output captured
+from the device helps most, with identifying data and secrets replaced: it becomes a sample the
+parser is tested on.
 
 **Security findings.** Not as an issue — see [SECURITY.md](SECURITY.md), which also
 says what a report must contain.

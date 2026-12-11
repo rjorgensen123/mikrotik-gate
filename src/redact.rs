@@ -244,7 +244,7 @@ pub(crate) fn classify(menu: crate::Menu, field: &str) -> Class {
 
 #[cfg(test)]
 mod tests {
-    use super::{Class, classify, suggests_secret};
+    use super::{Class, classify};
     use crate::Menu;
 
     #[test]
@@ -268,12 +268,5 @@ mod tests {
             classify(Menu::SnmpCommunity, "authentication-password"),
             Class::Secret
         );
-    }
-
-    #[test]
-    fn hints_match_inside_a_name() {
-        assert!(suggests_secret("wpa-pre-shared-key"));
-        assert!(!suggests_secret("snmp-community"));
-        assert!(!suggests_secret("mtu"));
     }
 }

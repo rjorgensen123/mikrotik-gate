@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! CONSTRUCTED RouterOS replies, shared by the tests. None of them was captured from a
+//! CONSTRUCTED RouterOS output, shared by the tests. None of it was captured from a
 //! device: each is built from the fields and values the data-point survey documents
 //! (`spec/SURVEY-routeros-data-points-v1.md`, DP §1–§6), written in the output forms the
 //! crate reads — the list form of `print detail without-paging` and the properties form
@@ -8,7 +8,7 @@
 
 #![allow(dead_code)]
 
-use mikrotik_gate::{MockTransport, Output, Policy, SentLog, Session};
+use mikrotik_gate::{Access, GateError, Menu, Output, OutputEnd, Policy, Reply, Request};
 
 /// CONSTRUCTED: `/system resource print` on a v6 CHR (DP §2: `board-name: CHR`,
 /// `architecture-name: x86_64`).
@@ -246,28 +246,30 @@ pub const NTP_KEYS: &str = "\
  0   key-id=1 key-type=sha1 key-val=\"ntp-shared-value\" \r
 ";
 
-/// A complete output on standard output.
+/// A complete output: `text` on standard output, exit status 0.
 pub fn out(text: &str) -> Output {
-    Output::stdout(text)
+    Output::new(
+        text.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    )
 }
 
-/// A session over a mock that answers the version read with `resource` and then the
-/// `replies`, and the record of what it was sent.
-pub async fn open(
-    resource: &str,
-    replies: Vec<Output>,
-    policy: Policy,
-) -> (Session<MockTransport>, SentLog) {
-    let mut all = vec![out(resource)];
-    all.extend(replies);
-    let (mock, sent) = MockTransport::recording(all);
-    let session = Session::establish(mock, policy)
-        .await
-        .unwrap_or_else(|e| panic!("the session did not open: {e}"));
-    (session, sent)
+/// Read `output` as the device's answer to a request for `menu` that `policy` allows:
+/// the policy's authorization, then [`Authorized::read`], as the session does.
+pub fn read(policy: &Policy, menu: Menu, output: Output) -> Result<Reply, GateError> {
+    let authorized = policy
+        .authorize(Request::list(menu))
+        .unwrap_or_else(|e| panic!("the policy refused {menu}: {e}"));
+    authorized.read(output)
 }
 
-/// What the mock was sent.
-pub fn sent_commands(log: &SentLog) -> Vec<String> {
-    log.lock().unwrap().clone()
+/// A read-only policy that allows `menus`.
+pub fn allowing(menus: &[Menu]) -> Policy {
+    menus
+        .iter()
+        .fold(Policy::builder(Access::ReadOnly), |b, m| b.allow(*m))
+        .build()
+        .unwrap()
 }

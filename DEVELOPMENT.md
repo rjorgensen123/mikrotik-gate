@@ -14,15 +14,14 @@ src/
   redact.rs           SENSITIVE_FIELDS, SECRET_HINTS, REDACTED: the field classification
   reply.rs            Reply, Records, Record, Field, Value, Flag: what a read returns
   parse.rs            (private) the strict parser for the console's output forms
-  session.rs          Session, Request, Operation, Facts: open, judge, send, read, redact
+  session.rs          Session, Request, Operation, Authorized, Facts: open, authorize, send, read
   error.rs            GateError and its five cases
   transport.rs        Transport, Command, Output, ConnectOptions, HostKey, Timeouts
-  mock.rs             MockTransport: in-memory, records what it was sent
   russh_transport.rs  (feature russh-transport) RusshTransport, observe_host_key
   wire.rs             (private) making text printable
 examples/inventory.rs the example program of the first release
 tests/                integration tests; tests/common/mod.rs holds the constructed replies
-docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md
+docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
 spec/                 the specification, the policy model and the surveys (not packaged)
 ```
 
@@ -36,18 +35,24 @@ spec/                 the specification, the policy model and the surveys (not p
   the same position as in `Menu::ALL`, its ordinary fields, and a CHANGELOG line naming it.
 - **`policy`** holds the rules of FILTER-v1 §1, §2 and §8. A `Policy` can only come from
   `PolicyBuilder::build` or `Policy::deny_all`, so every value has passed the rules. The floor is
-  checked in `decide` before anything else, for every policy.
+  checked in `decide` before anything else, for every policy. `authorize` is the only place a
+  command for a menu is built: it returns an `Authorized` request or a refusal, so a refused
+  request has nothing to send, by construction.
 - **`redact`** classifies a field of a menu as secret, ordinary, unknown-and-suspect or
   unknown-and-passed. `Record::redacted` (in `reply`) applies the classification and the policy's
   choice to a parsed record.
 - **`parse`** reads output and nothing else. It knows no menu, no policy and no transport, so it
   can be changed on its own once real devices have been read. It returns raw records, and on
   failure the records complete before the failure and the offset where it failed.
-- **`session`** is where the pieces meet: the version read at open, the policy decision before
-  anything is sent, the choice between the console error, the list form and the properties form,
-  redaction, and the errors that carry only what the parser accepted.
+- **`session`** is where the pieces meet. `Session::request` calls `Policy::authorize` before it
+  touches the transport, runs the authorized command, and hands the output to
+  `Authorized::read`: the choice between the console error, the list form and the properties
+  form, redaction, and the errors that carry only what the parser accepted. `Authorized::read` is
+  a pure function of the output, which is what the tests call. The version read at open is here
+  too.
 - **`transport`** is the boundary below the session. A transport gets a `Command`, which only the
-  crate can build, and returns an `Output`. It keeps the time limits.
+  crate can build, and returns an `Output`. It keeps the time limits. Its one implementation is
+  the SSH transport; the abstraction is where the binary API over TLS would fit later.
 - **`russh_transport`** is the SSH transport and the enrollment probe. It opens one connection
   and one channel per command, so the output of one command can never run into the next one's.
 
@@ -118,7 +123,7 @@ whether the forms hold on a given version:
 
 | Form | Command | What it builds |
 |---|---|---|
-| Without the transport | `cargo build` | catalogue, policy, redaction, parser, session, mock; no russh, no tokio |
+| Without the transport | `cargo build` | catalogue, policy, redaction, parser, session over a consumer's transport; no russh, no tokio |
 | With the transport | `cargo build --features russh-transport` | adds `russh_transport` and `Session::connect` |
 
 The example needs the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
@@ -126,28 +131,35 @@ feature.
 
 ## Tests
 
-One simple test per point, against the mock transport with constructed replies; the loopback
-tests run russh's own server.
+**There is no mock, fake device or test mode** — not in the crate and not in `tests/`. Nothing
+ships that production does not use. The tests call the crate's own code directly, on constructed
+samples; what needs a session against RouterOS is verified on real devices.
 
-| File | What it shows |
-|---|---|
-| `tests/session.rs` | the version read at open; the five data points on v6 and v7; absent menus; an empty policy sends nothing beyond the version read; a refused request sends nothing |
-| `tests/policy.rs` | the floor under every policy; the access level; secrets per single menu; `describe` |
-| `tests/redact.rs` | listed fields, unknown fields, the owner's exceptions, redaction in error records |
-| `tests/hostile.rs` | malformed, truncated, oversized and unrecognised output: an error, never a reply, never the unparsed text |
-| `tests/log.rs` | no event carries a secret or unparsed device text |
-| `tests/ssh_policy.rs` | the algorithm lists; refusals before connecting (feature) |
-| `tests/russh_loopback.rs` | the pin before the login, the user-name suffix, a channel per command, a rejected login, a refused command, a command that does not end (feature) |
-| `tests/docs.rs` | every public name appears in `docs/API.md` |
-| `tests/version.rs` | `VERSION` and the changelog entry |
-| `tests/repository.rs` | SPDX lines, SECURITY.md, the `rust-version` comment, the two CI files |
-| `tests/third_party.rs` | `THIRD_PARTY_LICENSES.md` matches `Cargo.lock` |
+| File | Tests | What it shows |
+|---|---|---|
+| `tests/read.rs` | 7 | the list and properties forms, quoting and escapes, wrapped lines, the absent-menu rule, hostile and truncated output as errors without device text — through `Policy::authorize` and `Authorized::read` |
+| `tests/policy.rs` | 5 | default-deny, the floor never opens, read-only as the only level, secrets per single allowed menu, branches and `describe` |
+| `tests/redact.rs` | 4 | a listed field, the name rule and unknown fields, the SNMP community and NTP key exceptions, the records an error carries |
+| `tests/log.rs` | 1 | no event carries a secret or unparsed device text |
+| `tests/ssh_policy.rs` | 3 | the algorithm lists; refusals before connecting (feature) |
+| `tests/russh_loopback.rs` | 4 | against an in-process SSH server that does the key exchange and the login only: the pin before the password, the pinned type, enrollment, the login suffix (feature) |
+| `tests/docs.rs` | 2 | `docs/API.md` names every public item, and declares nothing the code lacks |
+| `tests/version.rs` | 2 | `VERSION` and the changelog entry |
+| `tests/repository.rs` | 4 | SPDX lines, SECURITY.md, the `rust-version` comment, the two CI files |
+| `tests/third_party.rs` | 1 | `THIRD_PARTY_LICENSES.md` matches `Cargo.lock` |
+| unit tests in `src/` | 16 | the parser's forms, the version read, field classification, the catalogue, host keys and limits |
 
-**Constructed replies are marked as constructed** in `tests/common/mod.rs`; they are built from
-the data-point survey. Captured replies, when added, sit beside them and say where they came from;
+The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
+name an operation other than the read, and that a menu the catalogue lacks cannot be named.
+
+**Constructed samples are marked as constructed** in `tests/common/mod.rs`; they are built from
+the data-point survey. Captured output, when added, sits beside them and says where it came from;
 where the two disagree, the capture is right.
 
 No key file is created: the loopback server's host key is made in memory from a fixed seed.
+
+**Verified on real devices**, outside the suite: the login and host-key check against RouterOS,
+the version read, the absent menus end to end, and `examples/inventory.rs` (SPEC §10.2, §11.4).
 
 ## Gates
 

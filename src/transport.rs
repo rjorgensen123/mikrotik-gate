@@ -8,8 +8,9 @@
 //! session judges the request before the transport is called, and parses and redacts
 //! what comes back after.
 //!
-//! Implementations: [`MockTransport`](crate::MockTransport), always available, and
-//! `russh_transport::RusshTransport` for real SSH, behind the `russh-transport` feature.
+//! The implementation is `russh_transport::RusshTransport`, real SSH, behind the
+//! `russh-transport` feature. The abstraction is where a later transport — the binary
+//! API over TLS — fits, with the policy, the parser and redaction unchanged above it.
 
 use std::fmt;
 use std::str::FromStr;
@@ -108,11 +109,6 @@ impl Output {
             exit_status,
             end,
         }
-    }
-
-    /// A complete output on standard output alone, with exit status 0.
-    pub fn stdout(stdout: impl Into<Vec<u8>>) -> Output {
-        Output::new(stdout.into(), Vec::new(), Some(0), OutputEnd::Complete)
     }
 }
 

@@ -47,11 +47,6 @@ fn rows(title: &str) -> Vec<Vec<String>> {
     rows
 }
 
-/// The first cell of each row: the crate name.
-fn listed(title: &str) -> BTreeSet<String> {
-    rows(title).into_iter().map(|row| row[0].clone()).collect()
-}
-
 /// Every package name in `Cargo.lock`, `mikrotik-gate` itself excluded.
 fn lock_packages() -> BTreeSet<String> {
     let names: BTreeSet<String> = read("Cargo.lock")
@@ -69,52 +64,24 @@ fn lock_packages() -> BTreeSet<String> {
     names
 }
 
+/// Every crate in the lock file has one row with a license, and no row names a crate the
+/// lock file does not hold.
 #[test]
-fn every_crate_in_the_lock_file_is_listed() {
-    let listed = listed(RUST_SECTION);
-    let missing: Vec<String> = lock_packages().difference(&listed).cloned().collect();
-    assert!(
-        missing.is_empty(),
-        "in Cargo.lock but not in {DOCUMENT} under '## {RUST_SECTION}': {missing:?} — \
-         give each a row with the license it declares"
-    );
-}
-
-#[test]
-fn every_listed_crate_is_in_the_lock_file() {
-    let in_lock = lock_packages();
-    let stale: Vec<String> = listed(RUST_SECTION).difference(&in_lock).cloned().collect();
-    assert!(
-        stale.is_empty(),
-        "in {DOCUMENT} under '## {RUST_SECTION}' but not in Cargo.lock: {stale:?}"
-    );
-}
-
-#[test]
-fn every_row_names_a_license() {
-    for row in rows(RUST_SECTION) {
-        assert!(
-            row.len() == 3,
-            "a row under '## {RUST_SECTION}' in {DOCUMENT} does not have three cells: {row:?}"
-        );
-        assert!(
-            !row[1].is_empty(),
-            "{} under '## {RUST_SECTION}' in {DOCUMENT} has no license",
-            row[0]
-        );
-    }
-}
-
-#[test]
-fn no_crate_is_listed_twice() {
+fn the_list_matches_the_lock_file() {
+    let rows = rows(RUST_SECTION);
     let mut seen = BTreeSet::new();
-    let twice: BTreeSet<String> = rows(RUST_SECTION)
-        .into_iter()
-        .map(|row| row[0].clone())
-        .filter(|name| !seen.insert(name.clone()))
-        .collect();
+    for row in &rows {
+        assert!(
+            row.len() == 3 && !row[1].is_empty(),
+            "a row under '## {RUST_SECTION}' in {DOCUMENT} has no license: {row:?}"
+        );
+        assert!(seen.insert(row[0].clone()), "{} is listed twice", row[0]);
+    }
+    let in_lock = lock_packages();
+    let missing: Vec<&String> = in_lock.difference(&seen).collect();
+    let stale: Vec<&String> = seen.difference(&in_lock).collect();
     assert!(
-        twice.is_empty(),
-        "listed more than once in {DOCUMENT} under '## {RUST_SECTION}': {twice:?}"
+        missing.is_empty() && stale.is_empty(),
+        "{DOCUMENT} does not match Cargo.lock: missing {missing:?}, not in the lock {stale:?}"
     );
 }
