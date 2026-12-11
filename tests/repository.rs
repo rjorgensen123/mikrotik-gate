@@ -146,6 +146,7 @@ const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
             "SECURITY.md",
             "THIRD_PARTY_LICENSES.md",
             "docs/API.md",
+            "docs/Usage.md",
             ".github/workflows/**",
             ".gitea/workflows/**",
         ],
@@ -160,26 +161,30 @@ const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
         "ssh.yml",
         &[
             "src/**",
-            "tests/russh_loopback.rs",
-            "tests/ssh_policy.rs",
+            "tests/**",
             "examples/**",
             "Cargo.toml",
             "Cargo.lock",
+            ".github/workflows/ssh.yml",
+            ".gitea/workflows/ssh.yml",
         ],
         &[
             "cargo clippy --all-targets --locked --features russh-transport -- -D warnings",
             "cargo test --locked --all-targets --features russh-transport",
+            "cargo test --locked --doc --features russh-transport",
+            "RUSTDOCFLAGS=\"-D warnings\" cargo doc --locked --no-deps --all-features",
         ],
     ),
     (
         "deny.yml",
-        &["Cargo.toml", "Cargo.lock", "deny.toml"],
+        &[
+            "Cargo.toml",
+            "Cargo.lock",
+            "deny.toml",
+            ".github/workflows/deny.yml",
+            ".gitea/workflows/deny.yml",
+        ],
         &["cargo deny check"],
-    ),
-    (
-        "api.yml",
-        &["docs/API.md"],
-        &["cargo test --locked --test docs"],
     ),
 ];
 

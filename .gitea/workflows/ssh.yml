@@ -1,9 +1,10 @@
 # Gitea Actions: SSH transport.
 #
-# The build with the `russh-transport` feature: clippy, the SSH algorithm tests and
-# the loopback tests against an in-process SSH server. It runs when any source file,
-# the SSH tests, the example or the manifest change: the transport builds on the
-# whole crate.
+# The build with the `russh-transport` feature: clippy, the tests (the SSH algorithm
+# tests and the loopback tests against an in-process SSH server among them), the
+# doctests that need the feature, and the documentation with warnings as errors. It
+# runs when any source file, a test, an example, the manifest or this workflow
+# change: the transport builds on the whole crate.
 #
 # The same steps as .github/workflows/ssh.yml, in the same rust:1-trixie container;
 # only the checkout differs.
@@ -15,27 +16,30 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "tests/russh_loopback.rs"
-      - "tests/ssh_policy.rs"
+      - "tests/**"
       - "examples/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - ".github/workflows/ssh.yml"
+      - ".gitea/workflows/ssh.yml"
   pull_request:
     paths:
       - "src/**"
-      - "tests/russh_loopback.rs"
-      - "tests/ssh_policy.rs"
+      - "tests/**"
       - "examples/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - ".github/workflows/ssh.yml"
+      - ".gitea/workflows/ssh.yml"
 
 jobs:
   ssh:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: rust:1-trixie
     steps:
-      # A plain git fetch with the job token, so nothing is fetched from GitHub.
+      # A plain git fetch with the job token: the checkout runs no third-party action.
       - name: Checkout (no third-party action)
         run: |
           git config --global --add safe.directory '*'
@@ -64,3 +68,10 @@ jobs:
 
       - name: Test with russh-transport
         run: cargo test --locked --all-targets --features russh-transport
+
+      # `--all-targets` does not run doctests; the connect examples need the feature.
+      - name: Doctests with russh-transport
+        run: cargo test --locked --doc --features russh-transport
+
+      - name: Documentation (warnings are errors)
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features

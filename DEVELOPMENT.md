@@ -205,18 +205,19 @@ Run them all before a commit that touches code. CI runs only what a change touch
 ## CI
 
 Small workflows, one per segment, each with path filters, the same on GitHub
-(`.github/workflows/`) and Gitea (`.gitea/workflows/`) but for the checkout; each installs the Rust
-version `rust-version` in `Cargo.toml` names. `tests/repository.rs` holds the two sets equal.
+(`.github/workflows/`) and Gitea (`.gitea/workflows/`) but for the checkout and GitHub's
+`permissions` block; each installs the Rust version `rust-version` in `Cargo.toml` names, and
+each job stops after 15 minutes. Every workflow runs when its own two files change.
+`tests/repository.rs` holds the two sets equal.
 
 | Workflow | Runs when these change | Steps |
 |---|---|---|
-| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, the workflows | fmt, clippy, tests and doctests — default build |
-| `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
-| `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml` | `cargo deny check`, the archive checked against its SHA-256 |
-| `api.yml` | `docs/API.md` | `cargo test --test docs`, the contract guard alone |
+| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, `docs/Usage.md`, the workflows | fmt, clippy, tests and doctests — default build |
+| `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, its own files | clippy, tests and doctests with `russh-transport`; `cargo doc` with every feature, warnings as errors |
+| `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml`, its own files; and weekly, for advisories published against an unchanged lock file | `cargo deny check`, the archive checked against its SHA-256 |
 
 A change to documents, the specification or other Markdown that no test reads runs no Rust
-job. The local gates above build both forms. `cargo doc` is a local gate.
+job. The local gates above build both forms.
 
 ## Dependencies
 

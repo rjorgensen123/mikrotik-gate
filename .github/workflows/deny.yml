@@ -2,7 +2,8 @@
 #
 # The dependency audit: RustSec advisories, the licence allowlist, the aws-lc ban and
 # the source check, as deny.toml sets them, with every feature on. It runs when the
-# manifest, the lock file or deny.toml change.
+# manifest, the lock file, deny.toml or this workflow change, and once a week, so an
+# advisory published against an unchanged lock file is reported.
 #
 # The same steps as .gitea/workflows/deny.yml, in the same rust:1-trixie container;
 # only the checkout differs, and the `permissions` block, which only GitHub has.
@@ -15,11 +16,17 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
+      - ".github/workflows/deny.yml"
+      - ".gitea/workflows/deny.yml"
   pull_request:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
+      - ".github/workflows/deny.yml"
+      - ".gitea/workflows/deny.yml"
+  schedule:
+    - cron: "17 5 * * 1"
 
 # Read the repository and nothing else.
 permissions:
@@ -28,6 +35,7 @@ permissions:
 jobs:
   deny:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: rust:1-trixie
     steps:
@@ -43,7 +51,7 @@ jobs:
         run: |
           RUST=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
           echo "$RUST" | grep -Eqx '[0-9]+\.[0-9]+(\.[0-9]+)?'
-          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup toolchain install "$RUST" --profile minimal
           rustup default "$RUST"
           case "$(rustc --version)" in
             "rustc $RUST "*|"rustc $RUST."*) ;;
