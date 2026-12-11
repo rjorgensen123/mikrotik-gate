@@ -92,9 +92,13 @@ fn the_list_form_keeps_order_flags_comments_and_wrapped_lines() {
     )
     .unwrap();
     assert_eq!(records(&reply)[0].flags(), "d");
+    // Without a legend, only upper-case letters and `*` are flags.
+    let reply = read(&policy, Menu::Interface, out(" 0 XR* name=\"a\"\r\n")).unwrap();
+    assert_eq!(records(&reply)[0].flags(), "XR*");
     for not_a_record in [
         "Flags: X - disabled, R - running \r\n 0  R ;;; uplink\r\n 1 mtu mtu=5\r\n",
         "Flags: X - disabled \r\n 0 XR name=\"a\"\r\n",
+        " 0 disabled name=\"a\"\r\n",
     ] {
         assert!(
             matches!(

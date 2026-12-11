@@ -7,8 +7,8 @@
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
 //!   entries, then the records. A record begins on a line that
-//!   starts with its number — 0, 1, 2, in order — followed by its flags (letters — once a
-//!   legend is read, only its letters — and `*` for a default entry), and then
+//!   starts with its number — 0, 1, 2, in order — followed by its flags (upper-case
+//!   letters — once a legend is read, only its letters — and `*` for a default entry), and then
 //!   either a `;;;` comment, which takes the rest of that line, or its first fields. Its
 //!   further fields are on lines that begin with a space. A record's number begins no
 //!   further right than the first record's number ended — the console aligns them — so a
@@ -151,7 +151,7 @@ fn trim_end(line: &[u8]) -> &[u8] {
     &line[..keep]
 }
 
-/// A flag as the console prints it: a letter, or `*`, which marks a default entry.
+/// A flag a legend may name: a letter, or `*`, which marks a default entry.
 fn is_flag(b: u8) -> bool {
     b.is_ascii_alphabetic() || b == b'*'
 }
@@ -265,11 +265,15 @@ impl List {
         self.line_end - suffix.len() + pos
     }
 
-    /// Whether `b` may stand in a record's flag column: once a legend is read, only its
-    /// letters, and `*` for a default entry.
+    /// Whether `b` may stand in a record's flag column: `*` for a default entry, and an
+    /// upper-case letter — once a legend is read, only its letters. Without a legend a word
+    /// such as `disabled` is not read as flags.
     fn is_record_flag(&self, b: u8) -> bool {
-        if b == b'*' || !self.legend_read {
-            return is_flag(b);
+        if b == b'*' {
+            return true;
+        }
+        if !self.legend_read {
+            return b.is_ascii_uppercase();
         }
         b < 128 && self.letters & (1 << b) != 0
     }

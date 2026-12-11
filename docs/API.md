@@ -647,8 +647,8 @@ The parser is crate-internal. It reads:
 
 - **the list form** — an optional `Flags: L - meaning, …` legend; records that begin with their
   number (0, 1, 2 in order, beginning no further right than the first record's number ended —
-  a deeper-indented line continues a record), then flags (letters — once a `Flags:` legend is
-  read, only its letters, lower-case ones included — and `*` for a default entry), then a `;;; comment` to the end of the line or
+  a deeper-indented line continues a record), then flags (upper-case letters — once a `Flags:`
+  legend is read, only its letters, lower-case ones included — and `*` for a default entry), then a `;;; comment` to the end of the line or
   `name=value` fields; further fields on lines that begin with a space. A value is `"quoted"`
   with the console's escapes (`\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX`, two upper-case
   hex digits), or unquoted to the next space; a word with no `=` after an unquoted value
