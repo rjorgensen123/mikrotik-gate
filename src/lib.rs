@@ -126,10 +126,11 @@
 //! ```
 //!
 //! `Access::ReadWrite`, or a floor menu (`Menu::User`, `Menu::File`, …), fails at
-//! `build()`. Three more menus are in the catalogue and outside the inventory, for an
-//! application that needs them: `/radius` and `/snmp/community`, which hold secrets (the
-//! RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are
-//! shown as configuration. Secret fields come back as [`Value::Redacted`] unless the
+//! `build()`. The inventory is not free of secrets: `/system/license` holds the licence's
+//! `password`, a secret field. Three more menus are in the catalogue and outside the
+//! inventory, for an application that needs them: `/radius` and `/snmp/community`, which
+//! hold secrets (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`,
+//! whose keys are shown as configuration. Secret fields come back as [`Value::Redacted`] unless the
 //! policy shows secrets for that menu ([`PolicyBuilder::show_secrets`]).
 //!
 //! # 6. The password, and connecting
@@ -365,7 +366,7 @@
 //! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
 //! | `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 //! | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
-//! | `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |
+//! | `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 //! | `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
 //! | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 //!

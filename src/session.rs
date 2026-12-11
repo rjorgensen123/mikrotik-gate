@@ -345,6 +345,7 @@ fn read_version(output: Output) -> Result<String, GateError> {
                 menu: None,
                 records: Vec::new(),
                 dropped: whole(total),
+                reached: false,
             }));
         }
         OutputEnd::Overflow { dropped } => {
@@ -392,6 +393,7 @@ fn read_version(output: Output) -> Result<String, GateError> {
         let resource = parse::ShapeAllow {
             names: Menu::SystemResource.ordinary_fields().to_vec(),
             starts: f.starts,
+            stop: Some(f.stop),
             ..parse::ShapeAllow::none()
         };
         with_shape(protocol(f.reason, whole(total)), text, f.line, &resource)
@@ -453,6 +455,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 menu: Some(menu),
                 records: redact_all(menu, records, show_secrets),
                 dropped,
+                reached: false,
             }));
         }
         OutputEnd::Overflow { dropped } => {
@@ -532,6 +535,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 secret_names: secrets,
                 secret_bearing: menu.is_secret_bearing(),
                 starts: failure.starts.clone(),
+                stop: Some(failure.stop),
                 flags: parse::legend_letters(text),
             };
             Err(with_shape(

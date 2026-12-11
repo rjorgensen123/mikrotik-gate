@@ -75,6 +75,37 @@ fn the_list_form_keeps_order_flags_comments_and_wrapped_lines() {
             .iter()
             .any(|f| f.letter() == 'P' && f.meaning() == "passthrough")
     );
+
+    // Twelve records: the console right-aligns the numbers, ` 9` above `10`.
+    let reply = read(&policy, Menu::IpAddress, out(V7_IP_ADDRESSES_TWELVE)).unwrap();
+    let all = records(&reply);
+    assert_eq!(all.len(), 12);
+    assert_eq!(all[9].text("address"), Some("10.0.9.1/24"));
+    assert_eq!(all[10].flags(), "X");
+    assert_eq!(all[11].flags(), "D");
+    assert_eq!(all[11].text("actual-interface"), Some("vlan111"));
+
+    // Once a legend is read, only its letters are flags — a lower-case one included — so
+    // a word that is not in it does not make a line a record.
+    let reply = read(
+        &policy,
+        Menu::Ipv6Address,
+        out("Flags: X - disabled; d - deprecated \r\n 0 d address=fe80::1/64 \r\n"),
+    )
+    .unwrap();
+    assert_eq!(records(&reply)[0].flags(), "d");
+    for not_a_record in [
+        "Flags: X - disabled, R - running \r\n 0  R ;;; uplink\r\n 1 mtu mtu=5\r\n",
+        "Flags: X - disabled \r\n 0 XR name=\"a\"\r\n",
+    ] {
+        assert!(
+            matches!(
+                read(&policy, Menu::Interface, out(not_a_record)),
+                Err(GateError::Protocol(_))
+            ),
+            "{not_a_record}"
+        );
+    }
 }
 
 #[test]

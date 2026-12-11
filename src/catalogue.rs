@@ -608,7 +608,9 @@ impl Menu {
     /// IPv6 addresses — for a policy that reads a device's inventory. A fixed list: a
     /// later release does not add to it, so a policy built from it allows the same menus
     /// in every release. Name it, or the exact menus; never [`Menu::ALL`], which holds
-    /// the floor menus and grows with the catalogue.
+    /// the floor menus and grows with the catalogue. It is not free of secrets: the
+    /// licence's `password` is a secret field, redacted unless the policy shows secrets
+    /// for `/system/license`.
     ///
     /// ```
     /// use mikrotik_gate::{Access, Menu, Policy};
@@ -803,13 +805,28 @@ mod tests {
     /// The inventory is the twelve data menus of 0.1.0, every one allowable.
     #[test]
     fn the_inventory_is_the_twelve_data_menus() {
-        assert_eq!(Menu::INVENTORY.len(), 12);
+        assert_eq!(
+            Menu::INVENTORY,
+            [
+                Menu::SystemIdentity,
+                Menu::SystemResource,
+                Menu::SystemRouterboard,
+                Menu::SystemLicense,
+                Menu::Interface,
+                Menu::InterfaceEthernet,
+                Menu::InterfaceVlan,
+                Menu::InterfaceBridge,
+                Menu::InterfaceBridgePort,
+                Menu::InterfaceBonding,
+                Menu::IpAddress,
+                Menu::Ipv6Address,
+            ]
+        );
         for menu in Menu::INVENTORY {
             assert!(!menu.is_floor(), "{menu}");
         }
-        for menu in [Menu::Radius, Menu::SnmpCommunity, Menu::SystemNtpKey] {
-            assert!(!Menu::INVENTORY.contains(&menu), "{menu}");
-        }
+        // Not secret-free: the licence's password is a secret field, redacted.
+        assert!(Menu::SystemLicense.is_secret_bearing());
     }
 
     #[test]

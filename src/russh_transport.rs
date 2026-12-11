@@ -355,18 +355,23 @@ fn classify_connect_err(
                 detail,
             })
         }
-        // The probe refuses only a key it cannot use: a certificate, or an unknown type.
+        // The probe refuses only a key it cannot use: a certificate, a key of an unknown
+        // type, or a key the device did not prove it holds.
         (
             russh::Error::UnknownKey
             | russh::Error::WrongServerSig
             | russh::Error::KeyChanged { .. },
             None,
-        ) if seen.certificate || seen.key.is_none() => {
-            GateError::Transport(TransportError::UnusableHostKey {
-                certificate: seen.certificate,
-                detail,
-            })
-        }
+        ) => GateError::Transport(TransportError::UnusableHostKey {
+            certificate: seen.certificate,
+            detail: if seen.certificate {
+                format!("a host certificate ({detail})")
+            } else if seen.key.is_none() {
+                format!("a key of a type this crate does not know ({detail})")
+            } else {
+                format!("the device did not prove it holds the key it presented ({detail})")
+            },
+        }),
         (other, _) => connect_io_err(other),
     }
 }
@@ -464,7 +469,8 @@ async fn open(
     };
     let handle = clock
         .run(russh::client::connect_stream(config, tcp, handler))
-        .await?;
+        .await
+        .map_err(GateError::after_reaching)?;
     Ok(handle.map(|handle| (handle, tether)))
 }
 
@@ -583,7 +589,9 @@ impl RusshTransport {
                 .await
         };
         drop(password);
-        let result = result?.map_err(connect_io_err)?;
+        let result = result
+            .map_err(GateError::after_reaching)?
+            .map_err(connect_io_err)?;
         if let russh::client::AuthResult::Failure {
             remaining_methods,
             partial_success,

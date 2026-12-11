@@ -43,7 +43,8 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
 - The strict parser for the console's list form (`print detail without-paging`) and
   properties form (`print`), and for the console's own error lines. A record's number begins no
   further right than the first record's number ended, so a deeper-indented line — a wrapped
-  comment holding digits — starts no record.
+  comment holding digits — starts no record; once a `Flags:` legend is read, only its letters
+  are flags, so a word such as `mtu` does not make a line a record.
 - The session (`Session`, `Request`, `Operation`, `Authorized`, `Facts`): opened with a policy,
   it reads the version with one fixed command (`VERSION_COMMAND`) and keeps only that. Each
   request goes to `Policy::authorize` before the transport is touched; only an `Authorized`
@@ -58,17 +59,20 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   `AuthRejected::partial_success` says the password was accepted and more is
   required. Timeouts are tagged `"ssh-connect"`, `"request"` and `"session-ttl"`
   (`TimeoutError::CONNECT`, `REQUEST`, `SESSION_TTL`); a session-ttl refusal of a request
-  names the menu. `TransportError::Io` says whether it failed while connecting (`connecting`),
-  when no session existed, and `UnusableHostKey` is a host certificate or a key of an unknown
-  type seen by the enrollment probe. A channel closed during the version read at open ends the
+  names the menu; `TimeoutError::reached` says a connect timeout came after the device was
+  reached, and a timeout of another tag, from a consumer's transport, asks for a new session.
+  `TransportError::Io` says whether it failed while connecting (`connecting`), when no session
+  existed, and `UnusableHostKey` is a host certificate, a key of an unknown type or a key the
+  device did not prove it holds, seen by the enrollment probe. A channel closed during the version read at open ends the
   open (`Closed` with `session_ended`). Parsing a host key, key type or algorithm name,
-  `ConnectOptions::validate` and `Timeouts::validate` return `ConfigError`, an
-  `std::error::Error`.
+  `ConnectOptions::validate` and `Timeouts::validate` — which also holds `connect` to at most
+  `total` — return `ConfigError`, an `std::error::Error`.
 - `ConnectOptions::validate` checks host, port, user name and time limits without connecting,
   as `RusshTransport::connect` does first; `with_port`, `with_ssh_policy` and `with_timeouts` set
   the options in a chain.
 - `Menu::INVENTORY`: the twelve data menus of 0.1.0, a fixed list for an inventory policy, so a
-  policy never needs `Menu::ALL`.
+  policy never needs `Menu::ALL`. It is not free of secrets: `/system/license` holds its
+  `password`.
 - `SshPolicy` — `Modern` (the default, for RouterOS v7: the library's set without `ssh-rsa`
   SHA-1 signatures), `Legacy` (adds `ExtraAlgorithm::LEGACY`: SHA-1 key exchanges and MACs,
   AES-CBC and `ssh-rsa` signatures, which RouterOS v6 devices commonly need) and `Custom` — set
@@ -93,15 +97,17 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
 - Every error's `Display` ends with what to do, after its one ` — `, consistent with that
   table. The error types implement `std::error::Error`.
 - `ProtocolError::shape`: the shape of what could not be read — the offending line and the one
-  before, each cut at 200 bytes — kept by an allow-list. Structure shows only on a line the
-  parser itself accepted as a record's start or a property: its record number, the legend's flag
-  letters right after it, `;;;`, and a field name the catalogue lists for the menu before `=` or
-  `:`; `=`, `:`, quotes, backslashes and spaces stay everywhere. Every other byte becomes its
-  class (`a`, `9`, `*`, `^` for a control byte), lengths kept; standard error, comment text and
-  continuation lines are masked whole. A secret's value is `[redacted]`, without its length or
-  classes, and in a secret-bearing menu every value and every line without structure is. It is
-  in the error's text and in the `reply_not_understood` debug event, so a format mismatch can be
-  fixed from an application's log without device data.
+  before, each cut at 200 characters of the masked text, so a cut never tells a redacted value's
+  length — kept by an allow-list. Structure shows only on a line the parser itself accepted as a
+  record's start or a property, and only before the point where it stopped: its record number,
+  the legend's flag letters right after it, `;;;`, and a field name the catalogue lists for the
+  menu before `=` or `:`; `=`, `:`, quotes, backslashes and spaces stay everywhere. Every other
+  byte becomes its class (`a`, `9`, `*`, `^` for a control byte), lengths kept; standard error,
+  comment text and continuation lines are masked whole. A secret's value, empty or not, and the
+  words that continue it are `[redacted]`, without length or classes; in a secret-bearing menu
+  every value, every comment and every line without structure is. It is in the error's text and
+  in the `reply_not_understood` debug event, so a format mismatch can be fixed from an
+  application's log without device data.
 - `Reply::rows` and `Reply::single`.
 - `pub use krypto::Error as SecretError`, the error of `SecretString::from_string`.
 - `Session::is_closed`, and the lifecycle in `docs/API.md` §5: which errors leave a session

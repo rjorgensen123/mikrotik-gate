@@ -159,7 +159,8 @@ pub enum TransportError {
         detail: String,
     },
     /// The enrollment probe saw a host key it cannot use: a host certificate, which is
-    /// never accepted, or a key of a type the crate does not know. Nothing was pinned.
+    /// never accepted, a key of a type the crate does not know, or a key the device did not
+    /// prove it holds. Nothing was pinned.
     UnusableHostKey {
         /// Whether the device presented a host certificate.
         certificate: bool,
@@ -366,14 +367,14 @@ impl fmt::Display for TransportError {
                 detail,
             } => write!(
                 f,
-                "the device presented a host certificate, which is never accepted ({detail}); \
-                 nothing was pinned — the device must present its plain host key: fix its SSH \
-                 host-key setting"
+                "the enrollment probe cannot use the device's host key: {detail}, and \
+                 certificates are never accepted; nothing was pinned — the device must present \
+                 its plain host key: fix its SSH host-key setting"
             ),
             TransportError::UnusableHostKey { detail, .. } => write!(
                 f,
-                "the device presented a host key of a type this crate does not know \
-                 ({detail}); nothing was pinned — report it with the device's version"
+                "the enrollment probe cannot use the device's host key: {detail}; nothing was \
+                 pinned — report it with the device's version"
             ),
             TransportError::AuthRejected {
                 username,
@@ -520,16 +521,19 @@ pub struct ProtocolError {
     /// The output the parser did not accept, by length and offset.
     pub dropped: Option<Dropped>,
     /// The shape of what could not be read, without its data: the offending line and the
-    /// line before it, each cut at 200 bytes. Every byte becomes its class — a letter `a`,
-    /// a digit `9`, a control byte `^`, anything else `*` — lengths kept, except `=`, `:`,
-    /// `"`, `\`, spaces, and what an allow-list keeps: the record number that is due as a
-    /// line's first word in the list form, the flag letters of the reply's own legend
-    /// right after it (a word of at most four), the `;;;` marker, and a field name the
-    /// catalogue lists for this menu directly before `=` on a record's first line (list
-    /// form) or before `:` as a line's first word (properties form). Standard error,
-    /// comment text and continuation lines are masked whole. Enough to fix a format
-    /// mismatch from an application's log; never a value. `None` when there is no line to
-    /// show.
+    /// line before it, as `line <n>: «…»; line <n>: «…»`, each cut at 200 characters of
+    /// the masked text and then marked ` [cut]`. Every byte becomes its class — a letter
+    /// `a`, a digit `9`, a control byte `^`, anything else `*` — lengths kept, except `=`,
+    /// `:`, `"`, `\`, spaces, and what an allow-list keeps on a line the parser accepted
+    /// as a record's start or a property, up to where it stopped: the record number, the
+    /// flag letters of the reply's own legend right after it (a word of at most four), the
+    /// `;;;` marker, and a field name the catalogue lists for this menu directly before
+    /// `=` (list form) or as the line's first word before `:` (properties form). Standard
+    /// error, comment text and continuation lines are masked whole. A secret's value —
+    /// and the words that continue it — is `[redacted]`, without its length; in a
+    /// secret-bearing menu so is every value, every comment and every line without
+    /// structure. Enough to fix a format mismatch from an application's log; never a
+    /// value. `None` when there is no line to show.
     pub shape: Option<String>,
 }
 
@@ -577,6 +581,9 @@ pub struct TimeoutError {
     pub records: Vec<Record>,
     /// What had arrived and the parser did not accept, by length and offset.
     pub dropped: Option<Dropped>,
+    /// For `ssh-connect`: whether the device was reached — the TCP connection was made —
+    /// and then did not answer the handshake or the login in time. `false` otherwise.
+    pub reached: bool,
 }
 
 impl TimeoutError {
@@ -602,6 +609,10 @@ impl fmt::Display for TimeoutError {
             write!(f, "; {} complete records accepted", self.records.len())?;
         }
         f.write_str(match self.op {
+            TimeoutError::CONNECT if self.reached => {
+                " — the device was reached but did not answer in time: try again later, or \
+                 raise Timeouts::connect"
+            }
             TimeoutError::CONNECT => {
                 " — the device was not reached in time: try again later, or raise \
                  Timeouts::connect"
@@ -616,7 +627,7 @@ impl fmt::Display for TimeoutError {
             TimeoutError::SESSION_TTL => {
                 " — open a new session, or raise Timeouts::total (at most max_total)"
             }
-            _ => "",
+            _ => " — open a new session",
         })
     }
 }
@@ -799,7 +810,20 @@ impl GateError {
             menu: None,
             records: Vec::new(),
             dropped: None,
+            reached: false,
         })
+    }
+
+    /// A connect timeout after the device was reached; any other error as it is.
+    #[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
+    pub(crate) fn after_reaching(self) -> GateError {
+        match self {
+            GateError::Timeout(mut t) if t.op == TimeoutError::CONNECT => {
+                t.reached = true;
+                GateError::Timeout(t)
+            }
+            other => other,
+        }
     }
 }
 
@@ -811,7 +835,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
@@ -843,6 +867,7 @@ mod tests {
             menu,
             records: Vec::new(),
             dropped: None,
+            reached: false,
         })
     }
 
@@ -1029,6 +1054,10 @@ mod tests {
             ),
             (io(true), ReconnectLater),
             (timeout(TimeoutError::CONNECT, None), ReconnectLater),
+            (
+                timeout(TimeoutError::CONNECT, None).after_reaching(),
+                ReconnectLater,
+            ),
             (io(false), Reconnect),
             (closed(true), Reconnect),
             (
@@ -1036,6 +1065,7 @@ mod tests {
                 Reconnect,
             ),
             (timeout(TimeoutError::REQUEST, None), Reconnect),
+            (timeout("consumer-op", Some(Menu::Interface)), Reconnect),
             (timeout(TimeoutError::REQUEST, Some(Menu::Interface)), Retry),
             (closed(false), Retry),
             (device(DeviceErrorKind::BadCommand), Report),

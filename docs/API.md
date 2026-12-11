@@ -195,8 +195,9 @@ impl Display for Branch;
 `InterfaceBridge`, `InterfaceBridgePort`, `InterfaceBonding`, `IpAddress`, `Ipv6Address` — a
 fixed list no later release adds to, so a policy built from it allows the same menus in every
 release. A policy names it or the exact menus, never `ALL`, which holds the floor menus and grows
-with the catalogue. `Radius` and `SnmpCommunity`, which hold secrets, and `SystemNtpKey` are
-catalogued outside it, for an application that needs them.
+with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
+redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
+secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them.
 
 **`command`** is the exact line the crate sends: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -595,7 +596,7 @@ impl Display for SshPolicy;  // "modern", "legacy", "custom:<name>,<name>…"
 impl FromStr for SshPolicy;  // the same forms; Err = ConfigError
 
 pub struct Timeouts {
-    pub connect: Duration,     // ≥ 1s, ≤ MAX_CEILING; default 30s
+    pub connect: Duration,     // ≥ 1s, ≤ MAX_CEILING, ≤ total; default 30s
     pub per_request: Duration, // ≥ 1s, ≤ MAX_CEILING; default 60s
     pub total: Duration,       // ≥ 1s, ≤ max_total; default 300s
     pub max_total: Duration,   // MIN_CEILING..=MAX_CEILING; default 300s
@@ -623,8 +624,8 @@ The parser is crate-internal. It reads:
 
 - **the list form** — an optional `Flags: L - meaning, …` legend; records that begin with their
   number (0, 1, 2 in order, beginning no further right than the first record's number ended —
-  a deeper-indented line continues a record), then flags (letters, and `*` for a default
-  entry), then a `;;; comment` to the end of the line or
+  a deeper-indented line continues a record), then flags (letters — once a `Flags:` legend is
+  read, only its letters, lower-case ones included — and `*` for a default entry), then a `;;; comment` to the end of the line or
   `name=value` fields; further fields on lines that begin with a space. A value is `"quoted"`
   with the console's escapes (`\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX`, two upper-case
   hex digits), or unquoted to the next space; a word with no `=` after an unquoted value
@@ -678,7 +679,7 @@ pub enum TransportError {
         probe: bool,                        // from observe_host_key: nothing was pinned
         detail: String,
     },
-    UnusableHostKey { certificate: bool, detail: String }, // the probe: a certificate, or an unknown type
+    UnusableHostKey { certificate: bool, detail: String }, // the probe: a key it cannot use
     AuthRejected { username: String, remaining_methods: Vec<String>, partial_success: bool },
     Refused(String),
     Closed { detail: String, session_ended: bool }, // false: only the command's channel closed
@@ -703,6 +704,7 @@ pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub 
 #[non_exhaustive] pub struct TimeoutError {
     pub op: &'static str, pub limit: Duration, pub menu: Option<Menu>,
     pub records: Vec<Record>, pub dropped: Option<Dropped>,
+    pub reached: bool, // ssh-connect: the TCP connection was made, the handshake or login ran out
 }
 impl TimeoutError {
     pub const CONNECT: &'static str = "ssh-connect";     // connecting, and the enrollment probe
@@ -730,7 +732,7 @@ impl GateError {
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); the enrollment probe saw a host certificate or a key of an unknown type (`UnusableHostKey`); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | Possibly a connection, never a command — but `Refused` |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); the enrollment probe saw a host certificate, a key of an unknown type, or a key the device did not prove it holds (`UnusableHostKey`); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | Possibly a connection, never a command — but `Refused` |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
@@ -750,7 +752,7 @@ crate documentation and `docs/Usage.md`, and a test holds it to the code:
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
 | `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
-| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |
+| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
 | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 
@@ -788,32 +790,38 @@ by its kind (`NotEnoughPermissions`: the account's group needs at least the `ssh
 policies; `BadCommand`: this device's RouterOS version does not have the menu); `Protocol` to
 report it with the device's version, and with the shape when there is one — output past the
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
-`ssh-connect` that the device was not reached in time, `request` during a read that the session
-is usable, `request` at open that no session was opened. An application that logs
+`ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached
+but did not answer in time — `request` during a read that the session is usable, `request` at
+open that no session was opened, and any other tag, from a consumer's transport, to open a new
+session. An application that logs
 `error.to_string()` gives its operator the action.
 
 **`ProtocolError::shape`** shows what could not be read without its data: the offending line
-and the line before it, as `line <n>: «…»; line <n>: «…»`, each cut at 200 bytes (` [cut]`
-marks a cut line). What stays as it is is decided by an allow-list:
+and the line before it, as `line <n>: «…»; line <n>: «…»`. Each is cut at 200 characters of the
+masked text, marked ` [cut]`, so what fits before a cut never depends on the length of a
+redacted value. What stays as it is is decided by an allow-list:
 
 - `=`, `:`, `"`, `\` and spaces, wherever they are;
-- in the list form, only on a line the parser itself accepted as the start of a record: its
-  record number; a word of at most four flag letters right after it, each named by the reply's
-  own `Flags:` legend; the `;;;` marker; and a field name the catalogue lists for the menu,
-  directly before its `=`, at a field's place;
+- in the list form, only on a line the parser itself accepted as the start of a record, and
+  only before the point where the parser stopped: its record number; a word of at most four
+  flag letters right after it, each named by the reply's own `Flags:` legend; the `;;;` marker;
+  and a field name the catalogue lists for the menu, directly before its `=`, at a field's
+  place;
 - in the properties form, only on a line the parser accepted as a property: a field name the
   catalogue lists for the menu as its first word, directly before its `:`.
 
 Every other byte becomes its class — a letter `a`, a digit `9`, a control byte `^`, anything else
-`*` — lengths kept: every value, all comment text, every other word, every line the parser did
-not accept as a record's start or a property (continuation lines, a wrapped comment, a record
-number out of order), and all of standard error. A secret's value — of a field the catalogue
-lists as secret for the menu, or whose name holds one of `SECRET_HINTS` — is `[redacted]`,
-without its length or its characters' classes. In a secret-bearing menu every value, every word
-that is not a name, and every line without structure is `[redacted]`. A quote is followed to its
-close, so nothing inside a value passes as a name or a field's place. The shape is in `Display`
-and in the `reply_not_understood` debug event, so a format mismatch can be fixed from an
-application's log; no value is ever in it.
+`*` — lengths kept: every value, all comment text, every other word, everything after the point
+where the parser stopped, every line the parser did not accept as a record's start or a property
+(continuation lines, a wrapped comment, a record number out of order), and all of standard error.
+A secret's value — of a field the catalogue lists as secret for the menu, or whose name holds one
+of `SECRET_HINTS` — is `[redacted]`, empty or not, without its length or its characters'
+classes, and so is every word that continues an unquoted one up to the next field. In a
+secret-bearing menu every value, every word that is not a name, every comment, and every line or
+rest of a line without structure is `[redacted]`. A quote is followed to its close, so nothing
+inside a value passes as a name or a field's place. The shape is in `Display` and in the
+`reply_not_understood` debug event, so a format mismatch can be fixed from an application's log;
+no value is ever in it.
 
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
@@ -895,8 +903,9 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   parse it back with `str::parse::<HostKey>()`; it also restricts the negotiation. A bare
   fingerprint is accepted for stores that hold only that. A `key_type` the device has no key of
   is `Negotiation` of kind `HostKey` with `probe: true` (`FixConfig`, unless
-  `suggests_legacy()`); a host certificate, or a key of a type the crate does not know, is
-  `UnusableHostKey` (`FixConfig` for a certificate, `Report` otherwise); TCP or handshake
+  `suggests_legacy()`); a host certificate, a key of a type the crate does not know, or a key
+  the device did not prove it holds is `UnusableHostKey` (`FixConfig` for a certificate,
+  `Report` otherwise); TCP or handshake
   failures are `Io` with `connecting: true`.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
 - **A connection that ends** under an established session — while a command runs, or when a

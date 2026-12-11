@@ -70,8 +70,9 @@ type.
 
 The program builds its policy in its own source. The data menus of 0.1.0 are `Menu::INVENTORY`, a
 fixed list that no later release changes: name it, or the exact menus — never `Menu::ALL`, which
-holds the floor menus and grows with the catalogue. Three catalogued menus are outside the
-inventory, for an application that needs them: `/radius` and `/snmp/community`, which hold secrets
+holds the floor menus and grows with the catalogue. The inventory is not free of secrets:
+`/system/license` holds the licence's `password`, a secret field. Three catalogued menus are
+outside the inventory, for an application that needs them: `/radius` and `/snmp/community`, which hold secrets
 (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are shown as
 configuration. The inventory example allows exactly the menus it reads, and shows no secrets:
 
@@ -212,12 +213,13 @@ A `Protocol` or `Timeout` error may carry the complete records the parser accept
 says how many bytes of the output it dropped and where; it never carries the text it could not
 read. A `Protocol` error carries the **masked shape** of what it could not read — the offending
 line and the one before, every byte replaced by its class (`a` letter, `9` digit, `*` other, `^`
-control), lengths kept. Structure shows only on a line the parser accepted as a record's start or
-a property: its record number, the legend's flag letters, `;;;`, and the catalogue's field names
-for the menu at a field's place; `=`, `:`, quotes, backslashes and spaces stay everywhere. Other
-lines — standard error, comment text, continuation lines — are masked whole. A secret's value is
-`[redacted]`, without its length, and in a secret-bearing menu so is every value and every line
-without structure. A format mismatch can so be fixed from the application's log without any
+control), lengths kept, each line cut at 200 characters of the masked text. Structure shows only
+on a line the parser accepted as a record's start or a property, up to where the parser stopped:
+its record number, the legend's flag letters, `;;;`, and the catalogue's field names for the menu
+at a field's place; `=`, `:`, quotes, backslashes and spaces stay everywhere. Other lines —
+standard error, comment text, continuation lines — are masked whole. A secret's value, and the
+words that continue it, is `[redacted]`, without its length; in a secret-bearing menu so is every
+value, every comment and every line without structure. A format mismatch can so be fixed from the application's log without any
 device data in it.
 
 **Every error's text ends with what to do**, after its last ` — `: logging `error.to_string()`
@@ -276,7 +278,7 @@ connection it may still be `false` while `recovery()` says `Reconnect`. Follow `
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
 | `Transport(InvalidOptions)`; `Transport(Refused)`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect` | `ReconnectLater` | the device was not reached: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
-| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password |
+| `Transport(Io)` without `connecting`; `Transport(Closed)` with `session_ended`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
 | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 

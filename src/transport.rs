@@ -583,7 +583,7 @@ impl FromStr for SshPolicy {
 pub struct Timeouts {
     /// The time to connect: the TCP connection, the SSH handshake, the host-key check
     /// and the login, counted from the start, never past `total`. The enrollment probe
-    /// runs under it too. At least one second.
+    /// runs under it too. At least one second, and at most `total`.
     pub connect: Duration,
     /// The time for each request: the command and all of its output, never past
     /// `total`. At least one second.
@@ -630,6 +630,13 @@ impl Timeouts {
                     Self::MAX_CEILING
                 )));
             }
+        }
+        if self.connect > self.total {
+            return Err(ConfigError::new(format!(
+                "Timeouts::connect is {:?}: connecting is part of the session and must be at \
+                 most total ({:?}); nothing is clamped",
+                self.connect, self.total
+            )));
         }
         Ok(())
     }
@@ -826,5 +833,18 @@ mod tests {
             ..Timeouts::default()
         };
         assert!(over.validate().is_err());
+        // Connecting is part of the session's lifetime.
+        let connect = Timeouts {
+            connect: Duration::from_secs(90),
+            total: Duration::from_secs(60),
+            ..Timeouts::default()
+        };
+        assert!(
+            connect
+                .validate()
+                .unwrap_err()
+                .message()
+                .contains("connect")
+        );
     }
 }
