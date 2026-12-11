@@ -292,4 +292,20 @@ impl Reply {
     pub fn is_absent(&self) -> bool {
         matches!(self, Reply::Absent(_))
     }
+
+    /// The records, in the device's order; empty when the menu is absent. For a menu
+    /// whose absence matters, look at [`is_absent`](Self::is_absent) as well.
+    pub fn rows(&self) -> &[Record] {
+        match self {
+            Reply::Records(records) => records.records(),
+            Reply::Absent(_) => &[],
+        }
+    }
+
+    /// The one record of a single-record menu (`/system/identity`, `/system/resource`,
+    /// `/system/routerboard`, `/system/license`): the first record, or `None` when the
+    /// menu is absent or empty.
+    pub fn single(&self) -> Option<&Record> {
+        self.rows().first()
+    }
 }

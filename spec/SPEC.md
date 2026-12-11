@@ -305,13 +305,16 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
 - The crate must reach devices with `strong-crypto` both off and on.
 - The implementation must establish, on real v6 and v7 devices, which key exchanges, ciphers,
   MACs and host-key signature algorithms are offered.
-- **The default set is the defaults of the SSH library the crate uses.** An algorithm outside that
-  set — a key exchange, cipher, MAC or host-key signature algorithm — is allowed only as an
-  explicit choice by the consumer **per device**, never global, and is visible in the session's
-  facts and in the log. The null cipher is never accepted.
-- **An upgraded device that keeps an RSA host key** [MI §5] is reached only through that explicit
-  choice if its key can be used only with `ssh-rsa` signatures and the library's defaults refuse
-  them. The implementation must establish which RSA signature algorithms v6 and v7 offer. The
+- **The default set is the defaults of the SSH library the crate uses, without `ssh-rsa`
+  (SHA-1) host-key signatures**: the modern policy. An algorithm outside that set — a key
+  exchange, cipher, MAC or host-key signature algorithm — is allowed only as an explicit choice
+  by the consumer **per device**, never global, and is visible in the session's facts and in the
+  log. A legacy policy is that choice made once: the SHA-1 key exchanges and MACs, CBC ciphers
+  and `ssh-rsa` signatures, which RouterOS v6 devices commonly need. The null cipher is never
+  accepted.
+- **An upgraded device that keeps an RSA host key** [MI §5] is reached under the modern policy
+  when it signs with SHA-2, and only through the explicit choice if its key can be used only
+  with `ssh-rsa` signatures. The implementation must establish which RSA signature algorithms v6 and v7 offer. The
   first acceptance criterion (section 11.4) may need the choice on such a device.
 - When negotiation fails, the error says what the device offered.
 
@@ -594,7 +597,9 @@ the crate cannot place, and that is a protocol error.
 The exact error types are the developer's choice; the requirement is that these cases are distinct
 and that each carries what the consumer needs to act — the observed host key and its type on a
 mismatch, the offered algorithms on a negotiation failure, the device's recognised error message
-on a device error.
+on a device error. Each error also answers, by itself, what to do — retry, reconnect, fix the
+configuration or the account, re-enroll, use the legacy SSH policy, or report — so a consumer
+that cannot see the device need not reconstruct it from the phase it was in.
 
 ### 9.2 What an error may carry from the device
 

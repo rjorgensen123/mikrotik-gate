@@ -23,7 +23,7 @@ use std::time::Duration;
 use crate::catalogue::Menu;
 use crate::policy::Access;
 use crate::reply::Record;
-use crate::transport::{ExtraAlgorithm, HostKey};
+use crate::transport::{ExtraAlgorithm, HostKey, HostKeyType};
 use crate::wire::printable;
 
 /// An error from the crate. `#[non_exhaustive]`: cases can arrive.
@@ -93,6 +93,22 @@ impl fmt::Display for PolicyError {
     }
 }
 
+/// Which kind of SSH algorithm the device and this client had none of in common.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NegotiationKind {
+    /// The key exchange.
+    KeyExchange,
+    /// The host-key signature algorithm: with a typed pin, only that type is offered.
+    HostKey,
+    /// The cipher.
+    Cipher,
+    /// The MAC.
+    Mac,
+    /// The SSH library did not say, or another kind.
+    Unknown,
+}
+
 /// What failed in the connection. The texts in it are the crate's own, or the SSH
 /// library's made printable; none is the device's command output.
 #[derive(Debug)]
@@ -114,11 +130,17 @@ pub enum TransportError {
         /// What happened, in words.
         detail: String,
     },
-    /// The algorithm negotiation failed.
+    /// The algorithm negotiation failed: the device and this client had no algorithm of
+    /// one kind in common.
     Negotiation {
-        /// The algorithms the device offered, as it named them, made printable; empty
-        /// when the SSH library did not say.
+        /// The kind of algorithm that had none in common.
+        kind: NegotiationKind,
+        /// Every name the device offered for that kind, as it named them, made printable;
+        /// empty when the SSH library did not say.
         offered: Vec<String>,
+        /// The pin's key type, when the pin had one: the host-key algorithms offered were
+        /// that type's alone.
+        pinned_type: Option<HostKeyType>,
         /// What happened, in words.
         detail: String,
     },
@@ -134,20 +156,68 @@ pub enum TransportError {
     },
     /// The device refused to run the command over SSH, or to open a channel for it.
     Refused(String),
-    /// The connection ended under an established session: the device or the network
-    /// closed it. The session is over; a new one needs a new connection.
+    /// A command ended before it should have: its connection ended, or the device closed
+    /// its channel before the command ended.
     Closed {
         /// What ended, in words.
         detail: String,
+        /// Whether the connection, and so the session, has ended. `false` when only the
+        /// command's channel closed: the session is usable.
+        session_ended: bool,
     },
-    /// The network or SSH failed.
+    /// The network or SSH failed, on a connection that may still be open; its state is
+    /// not known.
     Io(String),
+}
+
+impl TransportError {
+    /// Whether [`SshPolicy::Legacy`](crate::SshPolicy::Legacy) would offer an algorithm
+    /// the device offered for the kind that had none in common: a key exchange, cipher or
+    /// MAC of [`ExtraAlgorithm::LEGACY`], or `ssh-rsa` when the pin is an RSA key or has
+    /// no type. `false` for every other error.
+    pub fn suggests_legacy(&self) -> bool {
+        let TransportError::Negotiation {
+            kind,
+            offered,
+            pinned_type,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        let legacy = |name: &str| ExtraAlgorithm::LEGACY.iter().any(|a| a.name() == name);
+        match kind {
+            NegotiationKind::KeyExchange | NegotiationKind::Cipher | NegotiationKind::Mac => {
+                offered.iter().any(|n| legacy(n))
+            }
+            NegotiationKind::HostKey => {
+                matches!(pinned_type, None | Some(HostKeyType::Rsa))
+                    && offered.iter().any(|n| n == "ssh-rsa")
+            }
+            NegotiationKind::Unknown => false,
+        }
+    }
+
+    /// Whether the device offers no host key of the pinned type: under a typed pin, a
+    /// host-key negotiation that Legacy cannot mend. Treated as a host-key change.
+    fn is_host_key_type_change(&self) -> bool {
+        matches!(
+            self,
+            TransportError::Negotiation {
+                kind: NegotiationKind::HostKey,
+                pinned_type: Some(_),
+                ..
+            }
+        ) && !self.suggests_legacy()
+    }
 }
 
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TransportError::InvalidOptions(why) => write!(f, "invalid options: {why}"),
+            TransportError::InvalidOptions(why) => {
+                write!(f, "invalid options: {why} — fix the connection options")
+            }
             TransportError::HostKey {
                 pinned,
                 observed,
@@ -175,29 +245,42 @@ impl fmt::Display for TransportError {
                     f.write_str(" — the device must present its host key, not a certificate")
                 } else {
                     f.write_str(
-                        " — pin the presented key only after an operator has confirmed it on \
-                         the device",
+                        " — treat it as a host-key change: re-enroll only after an operator \
+                         has confirmed the key on the device",
                     )
                 }
             }
-            TransportError::Negotiation { offered, detail } => {
+            TransportError::Negotiation {
+                kind,
+                offered,
+                pinned_type,
+                detail,
+            } => {
+                let names = offered.join(", ");
+                if let (true, Some(pinned)) = (self.is_host_key_type_change(), pinned_type) {
+                    return write!(
+                        f,
+                        "the device offers no host key of the pinned type {pinned} (it \
+                         offered {names}) — treat it as a host-key change: re-enroll only \
+                         after an operator has confirmed the key on the device"
+                    );
+                }
                 write!(f, "SSH negotiation failed: {detail}")?;
                 if !offered.is_empty() {
-                    write!(f, "; the device offered: {}", offered.join(", "))?;
+                    write!(f, "; the device offered: {names}")?;
                 }
-                let older: Vec<&str> = offered
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|name| ExtraAlgorithm::LEGACY.iter().any(|a| a.name() == *name))
-                    .collect();
-                if older.is_empty() {
-                    f.write_str(" — the device and this client share no algorithm of that kind")
-                } else {
+                if self.suggests_legacy() {
                     write!(
                         f,
-                        " — the device offers only older algorithms ({}); connect with \
-                         SshPolicy::Legacy",
-                        older.join(", ")
+                        " — the device offers only older algorithms ({names}); connect with \
+                         SshPolicy::Legacy"
+                    )
+                } else if offered.is_empty() || *kind == NegotiationKind::Unknown {
+                    f.write_str(" — report it with the device's version")
+                } else {
+                    f.write_str(
+                        " — the device and this client share no algorithm of that kind: \
+                         report it with the device's version",
                     )
                 }
             }
@@ -230,7 +313,7 @@ impl fmt::Display for TransportError {
                 } else {
                     f.write_str(
                         " — check the user name and the password; the user name may not hold \
-                         '+', and the account may have no SSH key on the device",
+                         '+', and the account must have no SSH key assigned on the device",
                     )
                 }
             }
@@ -239,17 +322,27 @@ impl fmt::Display for TransportError {
                 "the device refused the command: {why} — check the device's SSH service and \
                  that the account's group has the ssh policy"
             ),
-            TransportError::Closed { detail } => {
-                write!(f, "closed: {detail} — open a new session")
-            }
+            TransportError::Closed {
+                detail,
+                session_ended: true,
+            } => write!(
+                f,
+                "closed: {detail} — the session has ended: open a new session"
+            ),
+            TransportError::Closed { detail, .. } => write!(
+                f,
+                "closed: {detail} — the session is usable: retry the read"
+            ),
             TransportError::Io(why) => write!(
                 f,
-                "connection failed: {why} — check the network path to the device, then open a \
-                 new session"
+                "connection failed: {why} — the connection's state is not known: close the \
+                 session and open a new one"
             ),
         }
     }
 }
+
+impl std::error::Error for TransportError {}
 
 /// Which of the console's error lines the device wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,14 +445,14 @@ impl fmt::Display for ProtocolError {
         if !self.records.is_empty() {
             write!(f, "; {} complete records accepted", self.records.len())?;
         }
-        f.write_str(
-            " — the device's output form was not understood: report it with the device's \
-             version",
-        )?;
-        if let Some(shape) = &self.shape {
-            write!(f, " and this shape, which holds no values: {shape}")?;
+        match &self.shape {
+            Some(shape) => write!(
+                f,
+                " — the device's output form was not understood: report it with the \
+                 device's version and this shape, which holds no values: {shape}"
+            ),
+            None => f.write_str(" — report it with the device's version"),
         }
-        Ok(())
     }
 }
 
@@ -408,8 +501,12 @@ impl fmt::Display for TimeoutError {
             TimeoutError::CONNECT => {
                 " — check that the device is reachable, or raise Timeouts::connect"
             }
-            TimeoutError::REQUEST => {
+            TimeoutError::REQUEST if self.menu.is_some() => {
                 " — the session is still usable: retry, or raise Timeouts::per_request"
+            }
+            TimeoutError::REQUEST => {
+                " — the version read at open ran out, and no session was opened: connect \
+                 again, or raise Timeouts::per_request"
             }
             TimeoutError::SESSION_TTL => {
                 " — open a new session, or raise Timeouts::total (at most max_total)"
@@ -432,6 +529,32 @@ impl fmt::Display for GateError {
 }
 
 impl std::error::Error for GateError {}
+impl std::error::Error for PolicyError {}
+impl std::error::Error for DeviceError {}
+impl std::error::Error for ProtocolError {}
+impl std::error::Error for TimeoutError {}
+
+/// What to do about an error: one answer, from the error alone. `#[non_exhaustive]`: a
+/// `match` has a wildcard arm, which should be treated as [`Recovery::Report`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Recovery {
+    /// The session is usable: retry the read.
+    Retry,
+    /// Open a new session, with a fresh password; later, if the device was unreachable.
+    Reconnect,
+    /// Fix the stored settings, the device's SSH service, or the policy in code.
+    FixConfig,
+    /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`.
+    FixAccount,
+    /// Not the pinned key: re-enroll only after an operator has confirmed the key.
+    ReEnroll,
+    /// Store [`SshPolicy::Legacy`](crate::SshPolicy::Legacy) for the device, if the
+    /// operator accepts older algorithms.
+    UseLegacy,
+    /// Report the error text with the device's version.
+    Report,
+}
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
 /// name that does not parse, or time limits out of range. Its message never echoes a
@@ -454,6 +577,11 @@ impl ConfigError {
     /// name a key type, an algorithm name or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// What to do: always [`Recovery::FixConfig`], fix the stored settings.
+    pub fn recovery(&self) -> Recovery {
+        Recovery::FixConfig
     }
 }
 
@@ -478,6 +606,41 @@ impl From<TransportError> for GateError {
 }
 
 impl GateError {
+    /// What to do about this error, decided from the error alone — no phase or
+    /// [`Session::is_closed`](crate::Session::is_closed) to track. The table in
+    /// `docs/API.md` §7 lists every case.
+    pub fn recovery(&self) -> Recovery {
+        match self {
+            GateError::Policy(_) => Recovery::FixConfig,
+            GateError::Transport(t) => match t {
+                TransportError::InvalidOptions(_) | TransportError::Refused(_) => {
+                    Recovery::FixConfig
+                }
+                TransportError::HostKey { .. } => Recovery::ReEnroll,
+                TransportError::Negotiation { .. } if t.suggests_legacy() => Recovery::UseLegacy,
+                TransportError::Negotiation { .. } if t.is_host_key_type_change() => {
+                    Recovery::ReEnroll
+                }
+                TransportError::AuthRejected { .. } => Recovery::FixAccount,
+                TransportError::Closed {
+                    session_ended: false,
+                    ..
+                } => Recovery::Retry,
+                TransportError::Closed { .. } | TransportError::Io(_) => Recovery::Reconnect,
+                _ => Recovery::Report,
+            },
+            GateError::Device(d) => match d.kind {
+                DeviceErrorKind::NotEnoughPermissions => Recovery::FixAccount,
+                _ => Recovery::Report,
+            },
+            GateError::Protocol(_) => Recovery::Report,
+            GateError::Timeout(t) => match t.op {
+                TimeoutError::REQUEST if t.menu.is_some() => Recovery::Retry,
+                _ => Recovery::Reconnect,
+            },
+        }
+    }
+
     /// A timeout outside a request, with nothing from the device.
     #[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
     pub(crate) fn timeout(op: &'static str, limit: Duration) -> GateError {
@@ -488,5 +651,180 @@ impl GateError {
             records: Vec::new(),
             dropped: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::Menu;
+    use crate::transport::{HostKey, HostKeyType};
+    use std::time::Duration;
+
+    /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |\n| `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |\n| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+
+    fn pin() -> HostKey {
+        HostKey::new(
+            HostKeyType::Ed25519,
+            "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+        )
+        .unwrap()
+    }
+
+    fn negotiation(
+        kind: NegotiationKind,
+        offered: &[&str],
+        pinned: Option<HostKeyType>,
+    ) -> GateError {
+        GateError::Transport(TransportError::Negotiation {
+            kind,
+            offered: offered.iter().map(|s| s.to_string()).collect(),
+            pinned_type: pinned,
+            detail: String::new(),
+        })
+    }
+
+    fn timeout(op: &'static str, menu: Option<Menu>) -> GateError {
+        GateError::Timeout(TimeoutError {
+            op,
+            limit: Duration::from_secs(1),
+            menu,
+            records: Vec::new(),
+            dropped: None,
+        })
+    }
+
+    fn device(kind: DeviceErrorKind) -> GateError {
+        GateError::Device(DeviceError {
+            menu: Some(Menu::Interface),
+            kind,
+            message: String::new(),
+        })
+    }
+
+    /// Every row of the table, walked with a representative error of each case, and the
+    /// table itself, character for character, in the three documents that show it.
+    #[test]
+    fn the_recovery_table_holds_for_every_case_and_in_every_document() {
+        use Recovery::*;
+        let closed = |ended| {
+            GateError::Transport(TransportError::Closed {
+                detail: String::new(),
+                session_ended: ended,
+            })
+        };
+        let cases: Vec<(GateError, Recovery)> = vec![
+            (
+                GateError::Transport(TransportError::HostKey {
+                    pinned: pin(),
+                    observed: None,
+                    certificate: false,
+                    detail: String::new(),
+                }),
+                ReEnroll,
+            ),
+            (
+                negotiation(
+                    NegotiationKind::HostKey,
+                    &["ssh-rsa"],
+                    Some(HostKeyType::Ed25519),
+                ),
+                ReEnroll,
+            ),
+            (
+                negotiation(
+                    NegotiationKind::KeyExchange,
+                    &["diffie-hellman-group1-sha1"],
+                    None,
+                ),
+                UseLegacy,
+            ),
+            (
+                negotiation(
+                    NegotiationKind::HostKey,
+                    &["ssh-rsa"],
+                    Some(HostKeyType::Rsa),
+                ),
+                UseLegacy,
+            ),
+            (
+                GateError::Transport(TransportError::AuthRejected {
+                    username: String::new(),
+                    remaining_methods: Vec::new(),
+                    partial_success: false,
+                }),
+                FixAccount,
+            ),
+            (device(DeviceErrorKind::NotEnoughPermissions), FixAccount),
+            (
+                GateError::Transport(TransportError::InvalidOptions(String::new())),
+                FixConfig,
+            ),
+            (
+                GateError::Transport(TransportError::Refused(String::new())),
+                FixConfig,
+            ),
+            (
+                GateError::Policy(PolicyError::NotAllowed(Menu::User)),
+                FixConfig,
+            ),
+            (
+                GateError::Transport(TransportError::Io(String::new())),
+                Reconnect,
+            ),
+            (closed(true), Reconnect),
+            (timeout(TimeoutError::CONNECT, None), Reconnect),
+            (
+                timeout(TimeoutError::SESSION_TTL, Some(Menu::Interface)),
+                Reconnect,
+            ),
+            (timeout(TimeoutError::REQUEST, None), Reconnect),
+            (timeout(TimeoutError::REQUEST, Some(Menu::Interface)), Retry),
+            (closed(false), Retry),
+            (device(DeviceErrorKind::BadCommand), Report),
+            (device(DeviceErrorKind::SyntaxError), Report),
+            (
+                negotiation(NegotiationKind::Cipher, &["aes128-ctr"], None),
+                Report,
+            ),
+            (
+                GateError::Protocol(ProtocolError {
+                    menu: None,
+                    detail: String::new(),
+                    records: Vec::new(),
+                    dropped: None,
+                    shape: None,
+                }),
+                Report,
+            ),
+        ];
+        for (error, expected) in &cases {
+            assert_eq!(error.recovery(), *expected, "{error:?}");
+            // Every answer has its row.
+            assert!(
+                TABLE.contains(&format!("| `{expected:?}` |")),
+                "{expected:?}"
+            );
+        }
+        assert_eq!(ConfigError::new("x").recovery(), FixConfig);
+
+        let root = env!("CARGO_MANIFEST_DIR");
+        let read = |rel: &str| std::fs::read_to_string(format!("{root}/{rel}")).unwrap();
+        let crate_docs: String = read("src/lib.rs")
+            .lines()
+            .filter_map(|l| l.strip_prefix("//! ").or_else(|| l.strip_prefix("//!")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for (name, text) in [
+            ("src/lib.rs", crate_docs),
+            ("docs/Usage.md", read("docs/Usage.md")),
+            ("docs/API.md", read("docs/API.md")),
+        ] {
+            assert!(
+                text.contains(TABLE),
+                "{name} does not hold the recovery table as it is"
+            );
+        }
     }
 }

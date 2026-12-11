@@ -143,6 +143,78 @@ fn contract_declarations(api: &str) -> BTreeSet<String> {
     names
 }
 
+/// The names a set of `pub use` lines re-exports: `pub use a::{B, C};`, `pub use a::B;`
+/// and `pub use a::B as C;` (which re-exports `C`), with any attribute before them.
+fn reexports(text: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("pub use ") {
+        rest = &rest[i + 8..];
+        let end = rest.find(';').unwrap_or(rest.len());
+        let item = &rest[..end];
+        let list: Vec<&str> = match (item.find('{'), item.find('}')) {
+            (Some(open), Some(close)) => item[open + 1..close].split(',').collect(),
+            _ => vec![item],
+        };
+        for entry in list {
+            let entry = entry.split("//").next().unwrap_or("").trim();
+            let name = entry
+                .rsplit(" as ")
+                .next()
+                .unwrap_or(entry)
+                .rsplit("::")
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !name.is_empty() {
+                names.insert(name.to_string());
+            }
+        }
+        rest = &rest[end..];
+    }
+    names
+}
+
+/// The root re-exports of `src/lib.rs` and the "Root exports" block of `docs/API.md` name
+/// the same items, both ways.
+#[test]
+fn the_root_reexports_match_the_contract() {
+    let code: String = read("src/lib.rs")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let in_code = reexports(&code);
+    for name in [
+        "SecretString",
+        "SecretError",
+        "SshPolicy",
+        "Recovery",
+        "Menu",
+    ] {
+        assert!(
+            in_code.contains(name),
+            "the extractor did not collect {name}"
+        );
+    }
+    let api = read("docs/API.md");
+    let section = api
+        .split("\n## ")
+        .find(|part| part.starts_with("Root exports"))
+        .expect("docs/API.md has a section «Root exports»");
+    let block = section
+        .split("```")
+        .nth(1)
+        .expect("a code block in «Root exports»");
+    let in_api = reexports(block);
+    let missing: Vec<&String> = in_code.difference(&in_api).collect();
+    let extra: Vec<&String> = in_api.difference(&in_code).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "root re-exports differ: in src/lib.rs only {missing:?}; in docs/API.md only {extra:?}"
+    );
+}
+
 #[test]
 fn every_public_name_is_in_the_contract() {
     let names = public_names();

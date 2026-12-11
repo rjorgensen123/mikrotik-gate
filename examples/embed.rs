@@ -16,8 +16,8 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use mikrotik_gate::{
-    Access, ConnectOptions, DeviceErrorKind, GateError, HostKey, Menu, Policy, PolicyError,
-    Records, Reply, SecretString, Session, SshPolicy, TimeoutError, Transport, TransportError,
+    Access, ConnectOptions, GateError, HostKey, Menu, Policy, PolicyError, Records, Recovery,
+    Reply, SecretString, Session, SshPolicy, Transport,
 };
 use zeroize::Zeroizing;
 
@@ -144,45 +144,24 @@ async fn read_device(device: Device, password: SecretString) -> Result<Inventory
     result
 }
 
-/// What an operator should do about an error.
+/// What an operator should do about an error: the crate decides it from the error alone.
 fn operator_action(error: &GateError) -> &'static str {
-    match error {
-        GateError::Transport(TransportError::HostKey { .. }) => {
-            "the device is not the one pinned, or someone is in between: do not retry; \
-             compare its key with the device's own before pinning again"
+    match error.recovery() {
+        Recovery::Retry => "the session is usable: retry the read",
+        Recovery::Reconnect => "open a new session, with a fresh password; later if unreachable",
+        Recovery::FixConfig => "fix the stored settings, the device's SSH service, or the policy",
+        Recovery::FixAccount => {
+            "fix the account: user, password, no SSH key, a group with the ssh and read policies"
         }
-        GateError::Transport(TransportError::AuthRejected {
-            partial_success: true,
-            ..
-        }) => "the device wants a second factor, which this client does not offer",
-        GateError::Transport(TransportError::AuthRejected { .. }) => {
-            "wrong user or password, or the user has an SSH key on the device"
+        Recovery::ReEnroll => {
+            "not the pinned key: re-enroll only after an operator has confirmed it on the device"
         }
-        GateError::Transport(TransportError::Negotiation { .. }) => {
-            "no common SSH algorithm: store SshPolicy::Legacy for this device if the operator accepts \
-             older algorithms, or upgrade the device"
+        Recovery::UseLegacy => {
+            "the device offers only older algorithms: store SshPolicy::Legacy for it, if the \
+             operator accepts them"
         }
-        GateError::Transport(TransportError::InvalidOptions(_)) => "fix the device's settings",
-        GateError::Transport(TransportError::Closed { .. }) => {
-            "the connection ended: retry with a new session"
-        }
-        GateError::Transport(TransportError::Refused(_)) => {
-            "the device would not run the command: check the SSH settings on the device"
-        }
-        GateError::Transport(_) => "the device is unreachable: retry later",
-        GateError::Timeout(t) if t.op == TimeoutError::SESSION_TTL => {
-            "the session's lifetime ran out: retry with a new session, or raise Timeouts::total"
-        }
-        GateError::Timeout(_) => "the device did not answer in time: retry later",
-        GateError::Device(e) if e.kind == DeviceErrorKind::NotEnoughPermissions => {
-            "the account may not read this: check the account's group policies (ssh, read)"
-        }
-        GateError::Device(_) => "the device refused the read: report it with its version",
-        GateError::Protocol(_) => {
-            "the device's output was not in a known form: report it with its version"
-        }
-        GateError::Policy(_) => "a programming error: the policy does not allow the read",
-        _ => "an error this application does not know: report it",
+        // `Recovery` is non-exhaustive: a case a later release adds is reported.
+        _ => "report the error text with the device's version",
     }
 }
 

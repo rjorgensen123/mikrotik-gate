@@ -299,30 +299,91 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
     }
 }
 
-/// A malformed reply gives the shape of what could not be read: field names, `=`, quotes,
-/// record numbers and flags kept; every value byte masked; lengths kept.
+/// A malformed reply gives the shape of what could not be read: only the catalogue's
+/// field names for the menu, the due record numbers and the legend's flag letters stay;
+/// every other byte becomes its class (`a` letter, `9` digit, `*` other), lengths kept.
 #[test]
 fn a_protocol_error_carries_a_masked_shape_and_no_values() {
     let policy = allowing(DATA_POINTS);
-    let reply =
-        " 0  R name=\"core-sw\" mtu=1500\r\n 1  RS name=\"uplink\" comment=\"site secret\r\n";
+    let reply = "Flags: R - running; S - slave\r\n 0  R name=\"core-sw\" mtu=1500\r\n \
+                 1  RS name=\"uplink\" comment=\"site secret\r\n";
     match read(&policy, Menu::Interface, out(reply)) {
         Err(GateError::Protocol(e)) => {
-            let shape = e.shape.clone().expect("a shape");
             assert_eq!(
-                shape,
-                "line 1: « 0  R name=\"*******\" mtu=****»; \
-                 line 2: « 1  RS name=\"******\" comment=\"***********»"
+                e.shape.as_deref(),
+                Some(
+                    "line 2: « 0  R name=\"aaaa*aa\" mtu=9999»; \
+                     line 3: « 1  RS name=\"aaaaaa\" aaaaaaa=\"aaaa aaaaaa»"
+                )
             );
-            let shown = format!("{e} {e:?}");
-            for value in ["core-sw", "1500", "uplink", "site", "secret"] {
-                assert!(
-                    !shape.contains(value) && !e.to_string().contains(value),
-                    "{value}"
-                );
-            }
-            assert!(shown.contains("shape"));
+            assert!(e.to_string().contains("this shape, which holds no values"));
         }
         other => panic!("expected a protocol error, got {other:?}"),
+    }
+
+    // Probes: no word of the device's own may survive, only allowed field names.
+    let words = [
+        "Main",
+        "Street",
+        "door",
+        "code",
+        "ABCD",
+        "22",
+        "secret",
+        "words",
+        "here",
+        "12",
+        "apikey",
+        "abc123",
+        "2024",
+        "TopSecret",
+        "Password",
+        "secretname",
+        "hunter2",
+    ];
+    let probes: Vec<(Menu, Output)> = vec![
+        // A wrapped comment line.
+        (
+            Menu::Interface,
+            out(" 0  R ;;; note\r\n      22 Main Street door code ABCD\r\n"),
+        ),
+        // Standard error.
+        (
+            Menu::Interface,
+            Output::new(
+                Vec::new(),
+                b"12 secret words here\r\n".to_vec(),
+                Some(1),
+                OutputEnd::Complete,
+            ),
+        ),
+        // A name the catalogue does not list, before a colon.
+        (Menu::Interface, out("apikey: abc123\r\n")),
+        // The properties form, a line that is no property.
+        (
+            Menu::SystemIdentity,
+            out("  name: router\r\n2024 TopSecret\r\n"),
+        ),
+        // A quoted value holding what looks like a field.
+        (
+            Menu::Interface,
+            out(" 0  R Password=\"a b secretname=c d\"\r\n"),
+        ),
+        // A name the catalogue does not list, on a continuation line.
+        (
+            Menu::Interface,
+            out(" 0  R name=\"a\"\r\n  hunter2: x y\r\n"),
+        ),
+    ];
+    for (menu, output) in probes {
+        match read(&policy, menu, output) {
+            Err(GateError::Protocol(e)) => {
+                let shape = e.shape.clone().expect("a shape");
+                for word in words {
+                    assert!(!shape.contains(word), "{word} in {shape}");
+                }
+            }
+            other => panic!("{menu}: expected a protocol error, got {other:?}"),
+        }
     }
 }

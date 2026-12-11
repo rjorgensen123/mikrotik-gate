@@ -106,7 +106,7 @@ cargo run --example inventory --features russh-transport -- \
 ```
 
 **RouterOS v6 devices commonly offer only older SSH algorithms** (SHA-1 key exchange and MACs,
-CBC). Add `--ssh-policy legacy` for such a device; in an application, set
+CBC, `ssh-rsa` signatures). Add `--ssh-policy legacy` for such a device; in an application, set
 `options.ssh_policy = SshPolicy::Legacy` for it once the operator accepts older algorithms. RouterOS
 v7 works with the default, `modern`. A device that needs the legacy policy says so in the error
 text.
@@ -127,7 +127,9 @@ embedding — runtime, sharing, reconnecting, offline tests — and
 [`docs/API.md`](docs/API.md).
 
 What an application gets back from a device it cannot see: every error's text ends with what to
-do, and an output the crate could not read is reported with its masked shape — field names and
+do, `GateError::recovery()` gives the same answer as a value — retry, reconnect, fix the
+configuration or the account, re-enroll, use the legacy SSH policy, or report — and an output
+the crate could not read is reported with its masked shape — catalogued field names and
 punctuation, never a value — so the cause can be found from the application's log alone.
 
 ## Test

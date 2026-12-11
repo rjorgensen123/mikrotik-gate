@@ -23,7 +23,8 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
         assert!(!offered.is_empty(), "{key_type}");
         for name in &offered {
             match key_type {
-                HostKeyType::Rsa => assert!(name.starts_with("rsa-sha2-") || name == "ssh-rsa"),
+                // Modern verifies an RSA key with SHA-2 only; ssh-rsa comes with Legacy.
+                HostKeyType::Rsa => assert!(name.starts_with("rsa-sha2-"), "{name}"),
                 other => assert_eq!(name, other.name()),
             }
         }
@@ -44,20 +45,32 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
     let extended = algorithms(None, &SshPolicy::Custom(ExtraAlgorithm::ALL.to_vec()));
     for extra in ExtraAlgorithm::ALL {
         let name = extra.name().to_string();
-        let in_defaults = [&defaults.kex, &defaults.cipher, &defaults.mac]
-            .iter()
-            .any(|list| list.contains(&name));
-        let offered = [&extended.kex, &extended.cipher, &extended.mac]
-            .iter()
-            .any(|list| list.contains(&name));
+        let in_defaults = [
+            &defaults.kex,
+            &defaults.cipher,
+            &defaults.mac,
+            &defaults.host_key,
+        ]
+        .iter()
+        .any(|list| list.contains(&name));
+        let offered = [
+            &extended.kex,
+            &extended.cipher,
+            &extended.mac,
+            &extended.host_key,
+        ]
+        .iter()
+        .any(|list| list.contains(&name));
         assert!(!in_defaults && offered, "{name}");
     }
     assert_eq!(extended.kex[..defaults.kex.len()], defaults.kex[..]);
-    // The legacy set is the SHA-1 and CBC algorithms, all of them extras.
+    // The legacy set is the SHA-1 and CBC algorithms, ssh-rsa (RSA with SHA-1) among
+    // them, all of them extras.
     for legacy in ExtraAlgorithm::LEGACY {
         assert!(ExtraAlgorithm::ALL.contains(legacy));
+        let name = legacy.name();
         assert!(
-            legacy.name().contains("sha1") || legacy.name().contains("cbc"),
+            name.contains("sha1") || name.contains("cbc") || name == "ssh-rsa",
             "{legacy}"
         );
     }
@@ -77,17 +90,20 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
 fn modern_and_legacy_offer_what_they_say() {
     let modern = algorithms(None, &SshPolicy::Modern);
     let legacy = algorithms(None, &SshPolicy::Legacy);
-    for list in [&modern.kex, &modern.cipher, &modern.mac] {
+    for list in [&modern.kex, &modern.cipher, &modern.mac, &modern.host_key] {
         assert!(
             !list.iter().any(|n| n.contains("sha1") || n.contains("cbc")),
             "{list:?}"
         );
     }
-    let mut added: Vec<String> = [&legacy.kex, &legacy.cipher, &legacy.mac]
+    // Nor ssh-rsa (RSA with SHA-1): Legacy adds it.
+    assert!(!modern.host_key.iter().any(|n| n == "ssh-rsa"));
+    assert!(legacy.host_key.iter().any(|n| n == "ssh-rsa"));
+    let mut added: Vec<String> = [&legacy.kex, &legacy.cipher, &legacy.mac, &legacy.host_key]
         .into_iter()
         .flatten()
         .filter(|n| {
-            ![&modern.kex, &modern.cipher, &modern.mac]
+            ![&modern.kex, &modern.cipher, &modern.mac, &modern.host_key]
                 .iter()
                 .any(|l| l.contains(n))
         })
@@ -108,6 +124,8 @@ fn modern_and_legacy_offer_what_they_say() {
         assert_eq!(policy.to_string(), text);
     }
     assert!("custom:hmac-md5".parse::<SshPolicy>().is_err());
+    // A name given twice is refused, not silently merged.
+    assert!("custom:hmac-sha1,hmac-sha1".parse::<SshPolicy>().is_err());
     assert!("strict".parse::<SshPolicy>().is_err());
 }
 

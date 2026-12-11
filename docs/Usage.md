@@ -10,13 +10,17 @@ the policy rules in prose are in [`Filter.md`](Filter.md).
 ```toml
 [dependencies]
 mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # Only to implement `Transport` yourself, as in §9's offline tests:
 async-trait = "0.1"
 ```
 
-The password's type is `mikrotik_gate::SecretString`, which the crate re-exports from `krypto`:
-the application needs no `krypto` line of its own, and the two can never be different versions.
+Any tokio runtime works: `rt-multi-thread` for `#[tokio::main]`'s default multi-thread
+runtime, or `rt` alone for `#[tokio::main(flavor = "current_thread")]`.
+
+The password's type is `mikrotik_gate::SecretString`, which the crate re-exports from `krypto`
+with its error, `mikrotik_gate::SecretError`: the application needs no `krypto` line of its own,
+and the two can never be different versions.
 
 Without `russh-transport` the crate builds without russh and tokio: the catalogue, the policy,
 the parser and redaction, and a `Session` over a transport of your own.
@@ -54,7 +58,7 @@ println!("{key}"); // ssh-ed25519 SHA256:…
 cargo run --example inventory --features russh-transport -- --enroll 192.0.2.1
 ```
 
-`observe_host_key` takes no user name, no password and no policy; it pins nothing. **A person
+`observe_host_key` takes no user name, no password and no read policy; it pins nothing. **A person
 compares the fingerprint with the device's own before it is pinned** — the crate never trusts on
 first use. A RouterOS device presents one SSH host key, of the type it is configured with: new
 installations have an Ed25519 key, upgraded ones keep their RSA key. The probe reports that key
@@ -105,9 +109,13 @@ println!("version: {}", session.facts().version());
 # fn read_password_somehow() -> String { String::new() }
 ```
 
-- The password is a `mikrotik_gate::SecretString` and nothing else. The example reads it from the
-  terminal with echo off, or from standard input with `--password-stdin` — never from the command
-  line, where the process list would show it.
+- The password is a `mikrotik_gate::SecretString` and nothing else. `SecretString::from_string`
+  moves the `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes
+  the `String` on every path; it fails with a `SecretError` when that memory cannot be had or
+  locked (for example under a low `RLIMIT_MEMLOCK`) or the text is too long. `Display` and
+  `Debug` print `SecretString([REDACTED], len=N)`, never the secret. The example reads the
+  password from the terminal with echo off, or from standard input with `--password-stdin` —
+  never from the command line, where the process list would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
   presented; the password was not sent.
 - At open the session reads `/system/resource` once and keeps only `version`
@@ -116,14 +124,16 @@ println!("version: {}", session.facts().version());
   range are refused, not clamped.
 - **The SSH policy, per device: modern for RouterOS v7, commonly legacy for v6.** RouterOS v7
   negotiates with `SshPolicy::Modern`, the default. **RouterOS v6 devices commonly offer only older
-  key exchanges and MACs** (SHA-1, CBC): connect to them with `options.ssh_policy =
+  key exchanges, MACs and RSA signatures** (SHA-1, CBC, `ssh-rsa`): connect to them with `options.ssh_policy =
   SshPolicy::Legacy` once the operator accepts older algorithms for that device. Legacy adds
   `ExtraAlgorithm::LEGACY` after the modern algorithms, so a device that has a modern one still
   uses it. `SshPolicy::Custom(vec![…])` adds exactly the algorithms listed. Store the choice with
   the device as text — `"modern"`, `"legacy"`, `"custom:<names>"` — and read it back with
   `.parse::<SshPolicy>()`. Start with `modern`: a device that needs more fails with
-  `Transport(Negotiation)`, whose text says "the device offers only older algorithms (…); connect
-  with SshPolicy::Legacy". A legacy connection is logged at `warn`, and the added algorithms are
+  `Transport(Negotiation)`, whose `suggests_legacy()` is `true`, whose `recovery()` is
+  `Recovery::UseLegacy`, and whose text says "the device offers only older algorithms (…);
+  connect with SshPolicy::Legacy". A device that offers no host key of the pinned type is not a
+  case for Legacy: it is a host-key change, `Recovery::ReEnroll`. A legacy connection is logged at `warn`, and the added algorithms are
   in `session.facts().extra_algorithms()`.
 - The pin is best stored in the typed form, `ssh-ed25519 SHA256:…`, which also restricts the
   negotiation to that key type. A bare fingerprint, `SHA256:…`, is accepted for stores that hold
@@ -188,7 +198,7 @@ punctuation kept — so a format mismatch can be fixed from the application's lo
 device data in it.
 
 **Every error's text ends with what to do**, after ` — `: logging `error.to_string()` gives the
-operator the action.
+operator the action. `error.recovery()` gives the same answer as a value; the table is in §9.
 
 ## 8. What happens before anything is sent, and reading output yourself
 
@@ -227,23 +237,20 @@ or hold a shared one in a `tokio::sync::Mutex`.
 
 **Lifecycle.** A session lives for one task, at most `Timeouts::total` (five minutes by default,
 within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
+`GateError::recovery()` decides from the error alone what to do — whether the session is still
+usable (`Retry`) or a new one is needed (`Reconnect`) — without the caller tracking whether it
+was connecting or reading. `ConfigError::recovery()` is always `FixConfig`. `Recovery` is
+`#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`.
 
-| What came back | The session after it | Operator action |
+| Error | `recovery()` | What to do |
 |---|---|---|
-| `Transport(HostKey)` | none was opened | wrong device or someone in between: do not retry; compare the key with the device's own |
-| `Transport(AuthRejected)` | none was opened | wrong user or password, or the user has an SSH key on the device (`partial_success`: the device wants more than a password) |
-| `Transport(Negotiation)` | none was opened | the text says "offers only older algorithms": store `legacy` for the device if the operator accepts it; otherwise no common algorithm |
-| `Transport(InvalidOptions)`, `ConfigError` | none was opened | fix the stored settings |
-| `Transport(Io)`, `Timeout(op: "ssh-connect")` from `connect` | none was opened | unreachable: retry later |
-| `Device`, `Protocol`, `Timeout`, `Transport(Closed \| Refused)` from `connect` (the version read) | none was opened | as for a read below; retry with a new session |
-| `Policy(_)` | usable; nothing was sent | a programming error: the policy does not allow the read |
-| `Device(_)` from a read | usable | `kind == NotEnoughPermissions`: give the account the `read` policy |
-| `Protocol(_)` from a read | usable | the output was not in a known form: report the error text — it holds the masked shape, no values — with the device's version |
-| `Timeout(op: "request")` from a read | usable | slow device or large menu: retry later, or raise `per_request` |
-| `Transport(Refused)` from a read | usable | the device would not run the command: check its SSH settings |
-| `Transport(Io)` from a read | state unknown | close the session and open a new one |
-| `Timeout(op: "session-ttl")`, `Transport(Closed)` with `is_closed()` | ended | open a new session |
-| `Transport(Closed)` without `is_closed()` | usable; the device closed that command's channel early | retry the read |
+| `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
+| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
+| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
+| `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |
+| `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |
+| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |
+| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 
 **Reconnecting needs the password again.** `ConnectOptions` takes the `SecretString` by value,
 the crate wipes it after the login, and it is not `Clone`: fetch it from the application's store

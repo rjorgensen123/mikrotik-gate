@@ -368,11 +368,14 @@ pub enum ExtraAlgorithm {
     MacHmacSha1,
     /// MAC `hmac-sha1-etm@openssh.com`.
     MacHmacSha1Etm,
+    /// Host-key signature `ssh-rsa`: RSA with SHA-1, for an RSA host key that cannot sign
+    /// with `rsa-sha2-512` or `rsa-sha2-256`.
+    HostKeySshRsa,
 }
 
 impl ExtraAlgorithm {
     /// The SHA-1 and CBC algorithms an older device may need: the SHA-1 key exchanges,
-    /// the AES-CBC ciphers and the SHA-1 MACs. An application that stores a per-device
+    /// the AES-CBC ciphers, the SHA-1 MACs and `ssh-rsa` host-key signatures. An application that stores a per-device
     /// «legacy» flag maps it with [`SshPolicy::Legacy`], which offers exactly these.
     /// Stronger first within each kind, as SSH takes the first name both sides have.
     pub const LEGACY: &'static [ExtraAlgorithm] = &[
@@ -384,6 +387,7 @@ impl ExtraAlgorithm {
         ExtraAlgorithm::CipherAes128Cbc,
         ExtraAlgorithm::MacHmacSha1Etm,
         ExtraAlgorithm::MacHmacSha1,
+        ExtraAlgorithm::HostKeySshRsa,
     ];
 
     /// Every algorithm a consumer can allow outside the default set.
@@ -400,6 +404,7 @@ impl ExtraAlgorithm {
         ExtraAlgorithm::CipherAes256Cbc,
         ExtraAlgorithm::MacHmacSha1,
         ExtraAlgorithm::MacHmacSha1Etm,
+        ExtraAlgorithm::HostKeySshRsa,
     ];
 
     /// The algorithm's SSH name.
@@ -417,6 +422,7 @@ impl ExtraAlgorithm {
             ExtraAlgorithm::CipherAes256Cbc => "aes256-cbc",
             ExtraAlgorithm::MacHmacSha1 => "hmac-sha1",
             ExtraAlgorithm::MacHmacSha1Etm => "hmac-sha1-etm@openssh.com",
+            ExtraAlgorithm::HostKeySshRsa => "ssh-rsa",
         }
     }
 }
@@ -446,11 +452,12 @@ impl FromStr for ExtraAlgorithm {
 
 /// The SSH algorithm policy for one device — always per device, never global.
 ///
-/// - [`SshPolicy::Modern`], the default: the SSH library's default set, which RouterOS v7
-///   meets. It includes `ssh-rsa` host-key signatures, as the library's default does.
+/// - [`SshPolicy::Modern`], the default: the SSH library's default set without `ssh-rsa`
+///   (SHA-1) host-key signatures, which RouterOS v7 meets; an RSA host key is verified
+///   with `rsa-sha2-512` or `rsa-sha2-256`.
 /// - [`SshPolicy::Legacy`]: `Modern` plus every algorithm of [`ExtraAlgorithm::LEGACY`] —
-///   the SHA-1 key exchanges, AES-CBC and the SHA-1 MACs — which RouterOS v6 devices
-///   commonly need. The older algorithms are offered after the modern ones, so a device
+///   the SHA-1 key exchanges, AES-CBC, the SHA-1 MACs and `ssh-rsa` host-key signatures —
+///   which RouterOS v6 devices commonly need. The older algorithms are offered after the modern ones, so a device
 ///   that has a modern one uses it.
 /// - [`SshPolicy::Custom`]: `Modern` plus exactly the listed algorithms.
 ///
@@ -527,6 +534,16 @@ impl FromStr for SshPolicy {
                     .filter(|n| !n.is_empty())
                     .map(str::parse)
                     .collect::<Result<Vec<ExtraAlgorithm>, ConfigError>>()?;
+                if let Some(twice) = extra
+                    .iter()
+                    .enumerate()
+                    .find(|(at, a)| extra[..*at].contains(a))
+                    .map(|(_, a)| a)
+                {
+                    return Err(ConfigError::new(format!(
+                        "the SSH policy names {twice} twice"
+                    )));
+                }
                 Ok(SshPolicy::Custom(extra))
             }
         }

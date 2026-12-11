@@ -41,8 +41,10 @@ use mikrotik_gate::{SecretString, SshPolicy};
 use zeroize::Zeroizing;
 
 const USAGE: &str = "\
-usage: inventory --enroll HOST [--port N] [--key-type TYPE]
-       inventory HOST USER \"TYPE FINGERPRINT\" [--port N] [--ssh-policy modern|legacy] [--password-stdin]";
+usage: inventory --enroll HOST [--port N] [--key-type TYPE] [--ssh-policy POLICY]
+       inventory HOST USER \"TYPE FINGERPRINT\" [--port N] [--ssh-policy POLICY] [--password-stdin]
+POLICY: modern (the default, RouterOS v7), legacy (older devices, commonly RouterOS v6),
+        or custom:<name>,<name>… (exactly those algorithms beyond modern)";
 
 /// What the command line asks for.
 enum Mode {

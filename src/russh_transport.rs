@@ -34,7 +34,7 @@ use russh::keys::ssh_key::public::KeyData;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKeyOrCertificate};
 use tokio::time::timeout;
 
-use crate::error::{GateError, TimeoutError, TransportError};
+use crate::error::{GateError, NegotiationKind, TimeoutError, TransportError};
 use crate::transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
@@ -155,6 +155,15 @@ fn preferred(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> russh::
         .filter(|n| is_kex_marker(n.as_ref()));
     let mut cipher: Vec<cipher::Name> = default.cipher.to_vec();
     let mut mac: Vec<mac::Name> = default.mac.to_vec();
+    // `ssh-rsa` (RSA with SHA-1 signatures) is not in the modern set, whatever the
+    // library's default: an RSA key is verified with rsa-sha2-512 or rsa-sha2-256, and
+    // `ssh-rsa` only when the policy adds it.
+    let mut key: Vec<Algorithm> = default
+        .key
+        .iter()
+        .filter(|a| !matches!(a, Algorithm::Rsa { hash: None }))
+        .cloned()
+        .collect();
     for algorithm in extra {
         match algorithm {
             ExtraAlgorithm::KexEcdhNistp256 => kex.push(kex::ECDH_SHA2_NISTP256),
@@ -169,20 +178,28 @@ fn preferred(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> russh::
             ExtraAlgorithm::CipherAes256Cbc => cipher.push(cipher::AES_256_CBC),
             ExtraAlgorithm::MacHmacSha1 => mac.push(mac::HMAC_SHA1),
             ExtraAlgorithm::MacHmacSha1Etm => mac.push(mac::HMAC_SHA1_ETM),
+            ExtraAlgorithm::HostKeySshRsa => key.push(Algorithm::Rsa { hash: None }),
         }
     }
-    kex.dedup();
-    cipher.dedup();
-    mac.dedup();
+    // Each name once, at its first place.
+    fn dedup<T: PartialEq + Clone>(list: &mut Vec<T>) {
+        let mut seen: Vec<T> = Vec::with_capacity(list.len());
+        list.retain(|item| {
+            let new = !seen.contains(item);
+            if new {
+                seen.push(item.clone());
+            }
+            new
+        });
+    }
+    dedup(&mut kex);
+    dedup(&mut cipher);
+    dedup(&mut mac);
+    dedup(&mut key);
     // The markers go last: they ask for the extension negotiation and strict key
     // exchange — the countermeasure to the Terrapin attack — and are not algorithms.
     kex.extend(markers);
-    let key: Vec<Algorithm> = default
-        .key
-        .iter()
-        .filter(|a| key_type.is_none_or(|t| algorithm_fits(a, t)))
-        .cloned()
-        .collect();
+    key.retain(|a| key_type.is_none_or(|t| algorithm_fits(a, t)));
     russh::Preferred {
         kex: kex.into(),
         key: key.into(),
@@ -280,7 +297,13 @@ impl russh::client::Handler for ClientHandler {
 /// Classify a russh error from the handshake: a key that was refused becomes
 /// `HostKey`, a failed negotiation `Negotiation`, anything else `Io`. By russh's types,
 /// not by the text of its messages.
-fn classify_connect_err(e: russh::Error, pinned: Option<&HostKey>, seen: Seen) -> GateError {
+/// `restricted` is the host-key type the negotiation offered alone, when it did.
+fn classify_connect_err(
+    e: russh::Error,
+    pinned: Option<&HostKey>,
+    restricted: Option<HostKeyType>,
+    seen: Seen,
+) -> GateError {
     let detail = russh_text(&e);
     match (e, pinned) {
         (
@@ -294,15 +317,25 @@ fn classify_connect_err(e: russh::Error, pinned: Option<&HostKey>, seen: Seen) -
             certificate: seen.certificate,
             detail,
         }),
-        (russh::Error::NoCommonAlgo { theirs, .. }, _) => {
+        (russh::Error::NoCommonAlgo { kind, theirs, .. }, _) => {
             GateError::Transport(TransportError::Negotiation {
+                kind: match kind {
+                    russh::AlgorithmKind::Kex => NegotiationKind::KeyExchange,
+                    russh::AlgorithmKind::Key => NegotiationKind::HostKey,
+                    russh::AlgorithmKind::Cipher => NegotiationKind::Cipher,
+                    russh::AlgorithmKind::Mac => NegotiationKind::Mac,
+                    _ => NegotiationKind::Unknown,
+                },
                 offered: theirs.iter().map(|a| printable(a)).collect(),
+                pinned_type: restricted,
                 detail,
             })
         }
         (russh::Error::Kex | russh::Error::KexInit | russh::Error::UnknownAlgo, _) => {
             GateError::Transport(TransportError::Negotiation {
+                kind: NegotiationKind::Unknown,
                 offered: Vec::new(),
+                pinned_type: restricted,
                 detail,
             })
         }
@@ -510,7 +543,7 @@ impl RusshTransport {
             .await?
             .map_err(|e| {
                 let seen = observed.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                let err = classify_connect_err(e, Some(&host_key), seen);
+                let err = classify_connect_err(e, Some(&host_key), host_key.key_type(), seen);
                 tracing::warn!(event = "ssh_connect_failed", host = %host, error = %err, "SSH connection failed");
                 err
             })?;
@@ -635,6 +668,7 @@ async fn exchange(
         let Some(message) = channel.wait().await else {
             return Err(GateError::Transport(TransportError::Closed {
                 detail: "the connection ended before the command did".to_string(),
+                session_ended: true,
             }));
         };
         match message {
@@ -653,6 +687,7 @@ async fn exchange(
                 return Err(GateError::Transport(TransportError::Closed {
                     detail: "the device closed the command's channel before the command ended"
                         .to_string(),
+                    session_ended: false,
                 }));
             }
             _ => {}
@@ -709,11 +744,20 @@ impl Transport for RusshTransport {
                 // A failure on a connection that has ended is the end of the session.
                 let e = match e {
                     GateError::Transport(TransportError::Io(detail)) if self.handle.is_closed() => {
-                        GateError::Transport(TransportError::Closed { detail })
+                        GateError::Transport(TransportError::Closed {
+                            detail,
+                            session_ended: true,
+                        })
                     }
                     other => other,
                 };
-                if matches!(e, GateError::Transport(TransportError::Closed { .. })) {
+                if matches!(
+                    e,
+                    GateError::Transport(TransportError::Closed {
+                        session_ended: true,
+                        ..
+                    })
+                ) {
                     tracing::warn!(event = "ssh_session_failed", error = %e, "the SSH connection failed");
                 }
                 return Err(e);
@@ -797,7 +841,7 @@ pub async fn observe_host_key(
     let (handle, tether) = open(host, port, config, handler, &clock)
         .await?
         .map_err(|e| {
-            let err = classify_connect_err(e, None, Seen::default());
+            let err = classify_connect_err(e, None, key_type, Seen::default());
             tracing::warn!(event = "ssh_host_key_probe_failed", host = %host, error = %err, "could not observe the host key");
             err
         })?;

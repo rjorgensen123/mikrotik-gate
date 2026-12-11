@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, Policy, Request, SshPolicy,
-    Timeouts, Transport, TransportError,
+    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Policy,
+    Recovery, Request, SshPolicy, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
@@ -145,13 +145,18 @@ async fn a_key_that_is_not_the_pin_is_refused_before_the_password_is_sent() {
     let (port, logins) = start().await;
     let other = HostKey::new(HostKeyType::Ed25519, &format!("SHA256:{}", "A".repeat(43))).unwrap();
     match RusshTransport::connect(options(port, other.clone(), PASSWORD)).await {
-        Err(GateError::Transport(TransportError::HostKey {
-            pinned, observed, ..
-        })) => {
-            assert_eq!(pinned, other);
-            assert_eq!(observed, Some(server_pin()));
+        Err(e) => {
+            assert_eq!(e.recovery(), Recovery::ReEnroll);
+            match e {
+                GateError::Transport(TransportError::HostKey {
+                    pinned, observed, ..
+                }) => {
+                    assert_eq!(pinned, other);
+                    assert_eq!(observed, Some(server_pin()));
+                }
+                e => panic!("expected a host-key error, got {e}"),
+            }
         }
-        Err(e) => panic!("expected a host-key error, got {e}"),
         Ok(_) => panic!("a key that is not the pin was accepted"),
     }
     assert!(logins.lock().unwrap().is_empty(), "the password was sent");
@@ -162,8 +167,20 @@ async fn a_pin_of_another_type_restricts_the_negotiation_to_that_type() {
     let (port, logins) = start().await;
     let rsa = HostKey::new(HostKeyType::Rsa, server_pin().fingerprint()).unwrap();
     match RusshTransport::connect(options(port, rsa, PASSWORD)).await {
-        Err(GateError::Transport(TransportError::Negotiation { offered, .. })) => {
-            assert!(offered.iter().any(|a| a == "ssh-ed25519"), "{offered:?}");
+        Err(
+            e @ GateError::Transport(TransportError::Negotiation {
+                kind: NegotiationKind::HostKey,
+                ..
+            }),
+        ) => {
+            // A host-key type change, not a missing algorithm: re-enroll, not Legacy.
+            assert!(
+                e.to_string()
+                    .contains("no host key of the pinned type ssh-rsa"),
+                "{e}"
+            );
+            assert!(e.to_string().contains("ssh-ed25519"), "{e}");
+            assert_eq!(e.recovery(), Recovery::ReEnroll);
         }
         Err(e) => panic!("expected a negotiation error, got {e}"),
         Ok(_) => panic!("connected under a pin of another type"),
@@ -238,7 +255,12 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         .authorize(Request::list(Menu::SystemIdentity))
         .unwrap();
     match transport.run(authorized.command()).await {
-        Err(GateError::Transport(TransportError::Closed { .. })) => {}
+        Err(
+            e @ GateError::Transport(TransportError::Closed {
+                session_ended: true,
+                ..
+            }),
+        ) => assert_eq!(e.recovery(), Recovery::Reconnect),
         other => panic!("expected the connection to be closed, got {other:?}"),
     }
 
@@ -251,7 +273,14 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         .map_err(|e| e.to_string())
         .expect("logs in");
     match transport.run(authorized.command()).await {
-        Err(GateError::Transport(TransportError::Closed { detail })) => {
+        Err(
+            e @ GateError::Transport(TransportError::Closed {
+                session_ended: false,
+                ..
+            }),
+        ) => {
+            assert_eq!(e.recovery(), Recovery::Retry);
+            let detail = e.to_string();
             assert!(detail.contains("channel"), "{detail}");
         }
         other => panic!("expected a closed channel, got {other:?}"),
@@ -272,6 +301,7 @@ async fn an_older_device_is_reached_with_the_legacy_policy() {
     match RusshTransport::connect(options(port, server_pin(), PASSWORD)).await {
         Err(e @ GateError::Transport(TransportError::Negotiation { .. })) => {
             assert!(e.to_string().contains("SshPolicy::Legacy"), "{e}");
+            assert_eq!(e.recovery(), Recovery::UseLegacy);
         }
         Err(e) => panic!("expected a negotiation error, got {e}"),
         Ok(_) => panic!("connected with only older algorithms under the modern policy"),

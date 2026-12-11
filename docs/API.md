@@ -8,7 +8,8 @@ is in the specification, `spec/` in the repository.
 **The authoritative source is `src/lib.rs` and `CHANGELOG.md`; on divergence the code wins.**
 This document covers the whole public surface: every public module, type, function, method,
 constant, trait, enum variant, public field and feature. `tests/docs.rs` fails the build when a
-public name is missing here, and when this document declares an item the code does not have. The `VERSION` constant
+public name — an item, a root re-export, an enum variant or a public field — is missing here, and
+when this document declares an item or a root re-export the code does not have. The `VERSION` constant
 mirrors `Cargo.toml`; which catalogue, floor and sensitive-field list a version carries is in
 `CHANGELOG.md`.
 
@@ -40,10 +41,11 @@ pub mod reply; pub mod session; pub mod transport;
 
 pub use catalogue::{Branch, Menu, MenuClass, Shape};
 pub use error::{
-    ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, PolicyError, ProtocolError,
-    TimeoutError, TransportError,
+    ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, NegotiationKind, PolicyError,
+    ProtocolError, Recovery, TimeoutError, TransportError,
 };
-pub use krypto::SecretString; // the password's type
+#[doc(no_inline)] pub use krypto::SecretString;      // the password's type
+#[doc(no_inline)] pub use krypto::Error as SecretError; // SecretString::from_string's error
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
@@ -52,13 +54,18 @@ pub use reply::{Field, Flag, Record, Records, Reply, Value};
 pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
+    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
 };
 ```
 
 **The password type is re-exported.** An application takes it as `mikrotik_gate::SecretString` —
-`krypto::SecretString`, the same type the crate takes — without naming `krypto` as a dependency of
-its own and keeping the two versions in step.
+`krypto::SecretString`, the same type the crate takes — and its error as
+`mikrotik_gate::SecretError`, without naming `krypto` as a dependency of its own. Both are
+`#[doc(no_inline)]`: docs.rs links to krypto's own pages. `SecretString::from_string(s)` moves `s`
+into memory of its own, locked in RAM and kept out of core dumps, and wipes `s` on every path; it
+fails with a `SecretError` when that memory cannot be had or locked (krypto's `LockedMemory`, for
+example under a low `RLIMIT_MEMLOCK`) or `s` is too long. Its `Display` and `Debug` print
+`SecretString([REDACTED], len=N)`, never the secret.
 
 **Features:** one, `russh-transport`, off by default. It adds the `russh_transport` module and
 `Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with none
@@ -75,19 +82,21 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 - **The floor is absolute.** No `Policy` value allows a floor menu; `PolicyBuilder::build` refuses
   one by name.
 - **No device text the parser did not accept leaves the crate**, in a reply, an error or a log
-  event.
+  event — but the masked shape of a protocol error (§7), which holds no values.
 - **The password is only a `krypto::SecretString`**, and is never logged or put in an error.
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Shape`, `MenuClass`,
-`Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `Dropped` and `Request` are `Debug`,
-`Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`;
-`HostKeyType`, `ExtraAlgorithm` also `Hash`). `Policy`, `Authorized`, `Facts`, `Reply`,
-`Records`, `Record`, `Field`, `Value`, `Flag`, `HostKey`, `Command`, `OutputEnd`,
-`PolicyError`, `DeviceError`, `ProtocolError`, `TimeoutError`, `SensitiveField`, `Timeouts` and
-`russh_transport::Algorithms` are
+`Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
+`Recovery`, `Dropped` and `Request` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
+`Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`).
+`Policy`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
+`HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
+`TimeoutError`, `ConfigError`, `SensitiveField`, `Timeouts` and `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
-`Timeouts` also `Copy`). `PolicyBuilder` is `Debug` and `Clone`. `GateError` and `TransportError`
-are `Debug`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
+`Timeouts` also `Copy`; `SshPolicy` also `Default`). `PolicyBuilder` is `Debug` and `Clone`.
+`GateError` and `TransportError` are `Debug`. `GateError`, `PolicyError`, `TransportError`,
+`DeviceError`, `ProtocolError`, `TimeoutError` and `ConfigError` implement `Display` and
+`std::error::Error`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
 only `Debug`, which prints lengths, never the device's text: it has no `Clone`, `PartialEq` or
 `Eq`, so the raw text cannot be copied out or probed by comparison. `Session`, `RusshTransport` and
 `ConnectOptions` are not `Clone`.
@@ -266,6 +275,8 @@ impl Reply {
     pub fn menu(&self) -> Menu;
     pub fn records(&self) -> Option<&Records>; // None when absent
     pub fn is_absent(&self) -> bool;
+    pub fn rows(&self) -> &[Record];            // the records; empty when absent
+    pub fn single(&self) -> Option<&Record>;   // the first record: a single-record menu's one
 }
 
 pub struct Records { /* private */ }
@@ -397,27 +408,18 @@ impl Facts {
 
 ### The session's lifecycle
 
-| What came back | The session after it | What to do |
-|---|---|---|
-| `Ok(Reply)` | usable | — |
-| `Policy(_)` | usable; nothing was sent | fix the request or the policy |
-| `Device(_)` | usable | read `kind`; `NotEnoughPermissions` means the device account lacks a policy |
-| `Protocol(_)` | usable | the output was not in a known form; report it with the device's version |
-| `Timeout(op: "request")` | usable; that command's channel was closed | retry later, or raise `per_request` |
-| `Timeout(op: "session-ttl")` | ended: `is_closed()` is `true` | open a new session |
-| `Transport(Closed)` | ended when `is_closed()` is `true` (the connection is gone); otherwise the device closed that command's channel early | open a new session; for a closed channel, retry the read |
-| `Transport(Refused)` | usable; the device would not run that command | check the device's SSH settings |
-| `Transport(Io)` | state unknown | close it and open a new session |
-
-Opening — `connect` or `establish` — fails, and no session exists, with
+A session lives for one task, at most `Timeouts::total` (five minutes by default), counted from
+the start of the connection, within the ceiling `max_total` (one to ten minutes). It has no
+keepalive, no retry and no reconnect. Whether it is still usable after an error is said by the
+error itself, `GateError::recovery()` (§7): `Retry` when it is, `Reconnect` when a new session is
+needed. Opening — `connect` or `establish` — fails, and no session exists, with
 `Transport(InvalidOptions | HostKey | Negotiation | AuthRejected | Io)` or
-`Timeout(op: "ssh-connect")` while connecting, or `Timeout(op: "session-ttl")` when `total` is
-shorter than the connection took; and, from the version read, with `Device`, `Protocol`,
-`Timeout(op: "request")`, `Transport(Closed)` or `Transport(Refused)`. The lifetime is `Timeouts::total` (five
-minutes by default), counted from the start of the connection, within the ceiling `max_total`
-(one to ten minutes). **Reconnecting needs the password again:** `ConnectOptions` takes the
-`SecretString` by value and the crate wipes it after the login, and `SecretString` is not
-`Clone`, so an application fetches the password from its store for each new session.
+`Timeout(op: "ssh-connect")` while connecting, `Timeout(op: "session-ttl")` when `total` runs
+out before the connection is made, and, from the version read, with `Device`, `Protocol`,
+`Timeout(op: "request")` with no menu, `Transport(Closed)` or `Transport(Refused)`.
+**Reconnecting needs the password again:** `ConnectOptions` takes the `SecretString` by value and
+the crate wipes it after the login, and `SecretString` is not `Clone`, so an application fetches
+the password from its store for each new session.
 
 `Operation` cannot express anything but listing a menu:
 
@@ -487,7 +489,8 @@ let command = mikrotik_gate::Command { text: String::from("/user print") };
 `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
 (the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
 `<type> <fingerprint>` or a bare fingerprint, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
-name. `ConnectOptions::new` sets port 22, no extra algorithms and `Timeouts::default()`; it checks
+name, and `SshPolicy::from_str` an unknown form or a name given twice. `ConnectOptions::new` sets
+port 22, `SshPolicy::Modern` and `Timeouts::default()`; it checks
 nothing — `RusshTransport::connect` does (§8). `Timeouts::validate` returns the first limit out of
 range, with the value and the range; nothing is clamped.
 
@@ -533,16 +536,21 @@ pub enum ExtraAlgorithm {
     KexDhGroup14Sha1, KexDhGroupExchangeSha1, KexDhGroup1Sha1,
     CipherAes128Gcm, CipherAes128Cbc, CipherAes192Cbc, CipherAes256Cbc,
     MacHmacSha1, MacHmacSha1Etm,
+    HostKeySshRsa, // "ssh-rsa": RSA host-key signatures with SHA-1
 }
 impl ExtraAlgorithm {
-    pub const LEGACY: &'static [ExtraAlgorithm]; // SHA-1 key exchanges, AES-CBC, SHA-1 MACs; stronger first
+    pub const LEGACY: &'static [ExtraAlgorithm]; // SHA-1 key exchanges, AES-CBC, SHA-1 MACs, ssh-rsa; stronger first
     pub const ALL: &'static [ExtraAlgorithm];
     pub fn name(self) -> &'static str; // the SSH name
 }
 impl Display for ExtraAlgorithm; impl FromStr for ExtraAlgorithm;
 
 #[non_exhaustive]
-pub enum SshPolicy { Modern /* default */, Legacy, Custom(Vec<ExtraAlgorithm>) }
+pub enum SshPolicy {
+    Modern,                       // default: the library's set without ssh-rsa; RouterOS v7
+    Legacy,                       // Modern + ExtraAlgorithm::LEGACY; commonly RouterOS v6
+    Custom(Vec<ExtraAlgorithm>),  // Modern + exactly these
+}
 impl SshPolicy {
     pub fn extra_algorithms(&self) -> Vec<ExtraAlgorithm>; // what it adds to Modern, in order
     pub fn is_legacy(&self) -> bool; // allows any algorithm of ExtraAlgorithm::LEGACY
@@ -609,6 +617,8 @@ pub enum GateError {
 impl Display for GateError; impl std::error::Error for GateError;
 impl Display for PolicyError; impl Display for TransportError; impl Display for DeviceError;
 impl Display for ProtocolError; impl Display for TimeoutError; impl Display for Dropped;
+// PolicyError, TransportError, DeviceError, ProtocolError, TimeoutError, ConfigError:
+// impl std::error::Error
 impl From<PolicyError> for GateError; impl From<TransportError> for GateError;
 
 #[non_exhaustive]
@@ -624,12 +634,23 @@ pub enum PolicyError {
 pub enum TransportError {
     InvalidOptions(String),
     HostKey { pinned: HostKey, observed: Option<HostKey>, certificate: bool, detail: String },
-    Negotiation { offered: Vec<String>, detail: String },
+    Negotiation {
+        kind: NegotiationKind,              // the kind that had no algorithm in common
+        offered: Vec<String>,               // every name the device offered for that kind
+        pinned_type: Option<HostKeyType>,   // the pin's type, when it had one
+        detail: String,
+    },
     AuthRejected { username: String, remaining_methods: Vec<String>, partial_success: bool },
     Refused(String),
-    Closed { detail: String },
-    Io(String),
+    Closed { detail: String, session_ended: bool }, // false: only the command's channel closed
+    Io(String),                                     // on a connection whose state is not known
 }
+impl TransportError {
+    pub fn suggests_legacy(&self) -> bool;
+}
+
+#[non_exhaustive]
+pub enum NegotiationKind { KeyExchange, HostKey, Cipher, Mac, Unknown }
 
 #[non_exhaustive]
 pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions }
@@ -652,36 +673,77 @@ impl TimeoutError {
 pub struct Dropped { pub at: usize, pub len: usize }
 
 pub struct ConfigError { /* private */ }
-impl ConfigError { pub fn message(&self) -> &str; }
-impl Display for ConfigError; impl std::error::Error for ConfigError;
+impl ConfigError {
+    pub fn message(&self) -> &str;
+    pub fn recovery(&self) -> Recovery; // always FixConfig
+}
+
+#[non_exhaustive]
+pub enum Recovery { Retry, Reconnect, FixConfig, FixAccount, ReEnroll, UseLegacy, Report }
+impl GateError {
+    pub fn recovery(&self) -> Recovery;
+}
 ```
 
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no common algorithm (`Negotiation`, with what the device offered); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); the connection ended under a session (`Closed`); the network or SSH failed (`Io`) | Possibly a connection, never a command — but `Refused` |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed, its state unknown (`Io`) | Possibly a connection, never a command — but `Refused` |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, or output on standard error | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
-**Every error's `Display` ends with what to do**, after ` — `, consistent with the lifecycle
-table in §5: a host-key mismatch says to pin the presented key only after an operator has
-confirmed it (or that a certificate is not accepted); `AuthRejected` to check the user and the
-password, with no `+` in the user name and no SSH key on the account; `Negotiation` — when the
-device offered only algorithms `SshPolicy::Legacy` adds — "the device offers only older
-algorithms (<names>); connect with SshPolicy::Legacy"; `Device` by its kind
-(`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read` policies;
+### What to do: `recovery()`
+
+`GateError::recovery()` answers what to do from the error alone — the caller tracks neither the
+phase nor `Session::is_closed`. `ConfigError::recovery()` is always `FixConfig`. `Recovery` is
+`#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`. This table is the same in the
+crate documentation and `docs/Usage.md`, and a test holds it to the code:
+
+| Error | `recovery()` | What to do |
+|---|---|---|
+| `Transport(HostKey)`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
+| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
+| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
+| `Transport(InvalidOptions)`; `Transport(Refused)`; `Policy(_)`; `ConfigError` | `FixConfig` | fix the stored settings, the device's SSH service, or the policy in code |
+| `Transport(Io)`; `Transport(Closed)` with `session_ended`; `Timeout` of `ssh-connect` or `session-ttl`; `Timeout` of `request` with no menu (the version read at open) | `Reconnect` | open a new session, with a fresh password; later if the device was unreachable |
+| `Timeout` of `request` with a menu; `Transport(Closed)` without `session_ended` | `Retry` | the session is usable: retry the read |
+| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+
+`TransportError::suggests_legacy()` is `true` only when `SshPolicy::Legacy` would offer an
+algorithm the device offered for the kind that had none in common: a key exchange, cipher or MAC
+of `ExtraAlgorithm::LEGACY`, or `ssh-rsa` when the pin is an RSA key or has no type. A device
+that offers no host key of the pinned type is a host-key change (`ReEnroll`), not a case for
+Legacy.
+
+**Every error's `Display` ends with what to do**, after ` — `, consistent with that table: a
+host-key mismatch says to treat it as a host-key change and re-enroll only after an operator has
+confirmed the key (or that a certificate is not accepted); a host-key negotiation under a typed
+pin says "the device offers no host key of the pinned type <type> (it offered <names>)";
+`AuthRejected` says to check the user and the password, with no `+` in the user name and no SSH
+key assigned to the account; `Negotiation`, when `suggests_legacy()`, "the device offers only
+older algorithms (<names>); connect with SshPolicy::Legacy", and otherwise to report it — with
+an empty `offered` it claims no missing algorithm; `InvalidOptions` to fix the connection
+options; `Refused` to check the SSH service and the `ssh` policy; `Closed` either that the
+session has ended and a new one is needed, or that the session is usable and the read can be
+retried; `Io` that the connection's state is unknown and a new session is needed; `Device` by its
+kind (`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read` policies;
 `BadCommand`: this device's RouterOS version does not have the menu); `Protocol` to report it
-with the device's version and its shape; `Timeout` which limit to raise; `Closed` and `Io` to
-open a new session. An application that logs `error.to_string()` gives its operator the action.
+with the device's version, and with the shape when there is one — output past the bound and
+output on both streams say so in the text and carry no shape; `Timeout` by its tag, `request`
+during a read that the session is usable, `request` at open that no session was opened. An
+application that logs `error.to_string()` gives its operator the action.
 
 **`ProtocolError::shape`** shows what could not be read without its data: the offending line
-and the line before it, each at most 200 bytes, as `line <n>: «…»; line <n>: «…»`. Every byte
-of a value — quoted or not — and of a `;;;` comment is replaced by `*`, every control byte by
-`^`, lengths kept; field names, `=`, `:`, quotes, backslashes, spaces, record numbers, the flag
-letters after them and the `;;;` marker stay. A word that is none of these is masked whole. It
-is in `Display`, and in the `reply_not_understood` debug event, so a format mismatch can be
-fixed from an application's log; no value is ever in it.
+and the line before it, each at most 200 bytes, as `line <n>: «…»; line <n>: «…»`. Only these
+stay as they are: a field name the catalogue lists for the menu, before `=` (list form) or `:`
+(properties form) at a field's place; a record number that was due, at the start of a line; at
+most four flag letters right after it that the reply's own `Flags:` legend names; the `;;;`
+marker; and `=`, `:`, `"`, `\`, spaces. Every other byte becomes its class — a letter `a`, a
+digit `9`, a control byte `^`, anything else `*` — lengths kept: every value, every comment, every
+other word, and all of standard error. A quote is followed to its close, so nothing inside a value
+passes as a name. The shape is in `Display` and in the `reply_not_understood` debug event, so a
+format mismatch can be fixed from an application's log; no value is ever in it.
 
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
@@ -737,13 +799,13 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
 - **`close`** sends an SSH disconnect, waits at most five seconds, and returns `Ok`.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;
-  `ssh-ed25519`, ECDSA, `rsa-sha2-512`, `rsa-sha2-256` and `ssh-rsa` host keys; chacha20-poly1305,
-  aes256-gcm and aes-ctr; hmac-sha2 with encrypt-then-MAC first. Restricted to the pinned host-key
-  type, when the pin has one. This is `SshPolicy::Modern`. `SshPolicy::Legacy` appends
-  `ExtraAlgorithm::LEGACY` — the SHA-1 key exchanges, AES-CBC and the SHA-1 MACs, which RouterOS v6
-  devices commonly need — and `SshPolicy::Custom` exactly the algorithms it lists, each after the
-  defaults of its kind, so a device that has a modern algorithm uses it. `ssh-rsa` host-key
-  signatures (SHA-1) are already in the default set. A legacy connection logs `ssh_connect` at
+  `ssh-ed25519`, ECDSA, `rsa-sha2-512` and `rsa-sha2-256` host-key signatures — not `ssh-rsa`
+  (SHA-1), which russh's default holds and the crate leaves out; chacha20-poly1305, aes256-gcm and
+  aes-ctr; hmac-sha2 with encrypt-then-MAC first. Restricted to the pinned host-key type, when the
+  pin has one. This is `SshPolicy::Modern`. `SshPolicy::Legacy` appends `ExtraAlgorithm::LEGACY`
+  — the SHA-1 key exchanges, AES-CBC, the SHA-1 MACs and `ssh-rsa`, which RouterOS v6 devices
+  commonly need — and `SshPolicy::Custom` exactly the algorithms it lists, each after the defaults
+  of its kind, so a device that has a modern algorithm uses it. Each name is offered once. A legacy connection logs `ssh_connect` at
   `warn`, and every policy that adds algorithms logs `ssh_extra_algorithms`. Strict key exchange is always asked for. No null cipher, no 3DES. Compression is
   set to `none` explicitly. **The default lists follow the russh features of the application's
   whole build:** cargo unifies features, so if another crate in the tree enables, for example,
@@ -751,7 +813,7 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   includes them; `algorithms()` reports the lists as built.
 - **`algorithms`** returns the four lists a connection offers for `key_type` and `ssh_policy`,
   in order of preference, by SSH name; `Algorithms` holds them.
-- **`observe_host_key`** takes no credential and no policy: it runs the key exchange, keeps the
+- **`observe_host_key`** takes no credential and no read policy: it runs the key exchange, keeps the
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`
   (`ssh-connect`). The `HostKey` it returns always has its type: `Display` gives the typed
@@ -760,14 +822,20 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   fingerprint is accepted for stores that hold only that.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
 - **A connection that ends** under an established session — while a command runs, or when a
-  channel cannot be opened on it — is `TransportError::Closed`, logged as `ssh_session_failed`.
+  channel cannot be opened on it — is `TransportError::Closed` with `session_ended: true`, logged
+  as `ssh_session_failed`. A channel the device closes before the command ended is `Closed` with
+  `session_ended: false`, and the session is usable.
+- **Negotiation errors** carry the `kind` russh reports, every name the device offered for it,
+  and `pinned_type`, the host-key type the negotiation was restricted to (the pin's, or the
+  probe's `key_type`).
 
 ---
 
 ## Logging — the tracing facade
 
 The crate emits events through `tracing` and never decides where they go. No event carries the
-password, a field's value, or device text the parser has not accepted.
+password, a field's value, or device text the parser has not accepted — but the masked shape of
+`reply_not_understood`, which holds no values.
 
 | Event | Level | Fields |
 |---|---|---|
@@ -785,9 +853,10 @@ password, a field's value, or device text the parser has not accepted.
 | `ssh_connect_failed`, `ssh_host_key_probe_failed` | warn | `host`, `error` |
 | `ssh_auth_failed` | warn | `host`, `username`, `partial_success`, `remaining_methods` |
 | `ssh_session_established` | info | `host`, `username` |
-| `ssh_session_failed` | warn | `error` — the connection ended under a session |
+| `ssh_session_failed` | warn | `error` — the connection ended under a session (`Closed` with `session_ended`) |
 | `ssh_session_closed` | info | — `close` ended the session |
-| `ssh_host_key_probe`, `ssh_host_key_observed` | info | `host`, `port`, (`host_key`) |
+| `ssh_host_key_probe` | info | `host`, `port`, `ssh_policy`, `legacy` |
+| `ssh_host_key_observed` | info | `host`, `port`, `host_key` |
 
 ---
 
@@ -799,5 +868,5 @@ password, a field's value, or device text the parser has not accepted.
   removed. A value in it is taken as the device printed it, without unescaping.
 - **No record identity.** The list form prints a record's position, not its internal id; the
   crate keeps the order and does not invent an identity.
-- **SSH keys are not used.** The account must have no SSH key on the device: under the default
+- **SSH keys are not used.** The account must have no SSH key assigned on the device: under the default
   setting RouterOS refuses password login for a user with a key.

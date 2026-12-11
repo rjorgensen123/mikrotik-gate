@@ -11,7 +11,8 @@
 //! refuses it, before the transport is touched, or returns an [`Authorized`] request
 //! holding the one command the crate built for the menu. What comes back is read by
 //! [`Authorized::read`] — the strict parser, then redaction under the policy — into a
-//! [`Reply`], or an error that carries nothing the parser did not accept. Requests are
+//! [`Reply`], or an error that carries nothing the parser did not accept but the masked
+//! shape of what it could not read. Requests are
 //! answered in order, one at a time.
 
 use crate::catalogue::{Menu, Shape};
@@ -365,10 +366,15 @@ fn read_version(output: Output) -> Result<String, GateError> {
             ),
             text,
             0,
+            &parse::ShapeAllow::none(),
         ));
     }
+    let resource = parse::ShapeAllow {
+        names: Menu::SystemResource.ordinary_fields().to_vec(),
+        ..parse::ShapeAllow::none()
+    };
     let parsed = parse::parse_single(text)
-        .map_err(|f| with_shape(protocol(f.reason, whole(total)), text, f.line))?;
+        .map_err(|f| with_shape(protocol(f.reason, whole(total)), text, f.line, &resource))?;
     let version = parsed
         .records
         .into_iter()
@@ -475,6 +481,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             ),
             text,
             0,
+            &parse::ShapeAllow::none(),
         ));
     }
     let parsed = match menu.shape() {
@@ -487,27 +494,48 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             redact_all(menu, parsed.records, show_secrets),
             parsed.legend,
         ))),
-        Err(failure) => Err(with_shape(
-            protocol(
-                failure.reason,
-                failure.accepted,
-                Some(Dropped {
-                    at: failure.at,
-                    len: text.len() - failure.at,
-                }),
-            ),
-            text,
-            failure.line,
-        )),
+        Err(failure) => {
+            // Only the catalogue's own field names for this menu, the record numbers that
+            // were due, and the reply's own flag letters can show in the shape.
+            let mut names: Vec<&str> = menu.ordinary_fields().to_vec();
+            names.extend(menu.secret_fields());
+            let due = failure.accepted.len();
+            let allow = parse::ShapeAllow {
+                names,
+                numbers: match menu.shape() {
+                    Shape::List => vec![due.saturating_sub(1), due],
+                    _ => Vec::new(),
+                },
+                flags: parse::legend_letters(text),
+            };
+            Err(with_shape(
+                protocol(
+                    failure.reason,
+                    failure.accepted,
+                    Some(Dropped {
+                        at: failure.at,
+                        len: text.len() - failure.at,
+                    }),
+                ),
+                text,
+                failure.line,
+                &allow,
+            ))
+        }
     }
 }
 
 /// A protocol error with the masked shape of `text` at `at` (see
 /// [`ProtocolError::shape`]).
-fn with_shape(error: GateError, text: &[u8], at: usize) -> GateError {
+fn with_shape(
+    error: GateError,
+    text: &[u8],
+    at: usize,
+    allow: &parse::ShapeAllow<'_>,
+) -> GateError {
     match error {
         GateError::Protocol(mut e) => {
-            e.shape = parse::shape(text, at);
+            e.shape = parse::shape(text, at, allow);
             GateError::Protocol(e)
         }
         other => other,

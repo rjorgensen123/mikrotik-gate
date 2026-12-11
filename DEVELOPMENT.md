@@ -142,7 +142,8 @@ What each test file covers:
 
 - `tests/read.rs` — the list and properties forms, quoting and escapes, wrapped lines and a
   wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
-  text, the masked shape of what could not be read; through `Policy::authorize` and `Authorized::read`, as the session calls them.
+  text, the masked shape of what could not be read, with probes that hold that no word of the
+  device's own survives in it; through `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
   per single allowed menu, branches and `describe`.
 - `tests/redact.rs` — a listed field, the name rule and unknown fields, the SNMP community and NTP
@@ -158,7 +159,9 @@ What each test file covers:
 - `tests/version.rs` — `VERSION` and the changelog entry.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
-- Unit tests in `src/` — what the files above cannot reach from outside: the parser's prefix
+- Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
+  walked with a representative error of every case and held character for character in the
+  crate documentation, `docs/Usage.md` and `docs/API.md`; the parser's prefix
   rule for a timeout and its console-error recognition, the version read, the catalogue, host
   keys and time limits, and the output bound.
 
