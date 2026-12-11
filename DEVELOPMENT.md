@@ -155,7 +155,9 @@ What each test file covers:
   pin checked before the password, the pinned type, enrollment, the login suffix, a
   connection or channel that ends before the command does, and a device offering only a SHA-1
   key exchange and MAC, refused under `Modern` and reached under `Legacy`.
-- `tests/docs.rs` — `docs/API.md` names every public item, and declares nothing the code lacks.
+- `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
+  re-exports, each enum's variants and each struct's public fields, the log events, and the
+  features; `docs/API.md` declares nothing the code lacks.
 - `tests/version.rs` — `VERSION` and the changelog entry.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.

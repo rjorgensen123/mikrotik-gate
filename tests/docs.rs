@@ -6,6 +6,9 @@
 //!   `docs/API.md` by name.
 //! - Every item `docs/API.md` declares in its code blocks — `pub fn`, `pub struct`,
 //!   `pub enum`, `pub const`, `pub trait`, `pub type`, `pub mod` — exists in the sources.
+//! - The root re-exports, each enum's variants, each struct's public fields and the log
+//!   events are the same in the sources and in `docs/API.md`, both ways; every feature is
+//!   named.
 //!
 //! A surface change that skips the contract, or a contract that promises something the
 //! code does not have, fails `cargo test`.
@@ -251,4 +254,245 @@ fn the_contract_declares_nothing_the_code_does_not_have() {
         unknown.is_empty(),
         "docs/API.md declares items the code does not have: {unknown:?}"
     );
+}
+
+/// `text` without comments (`//` to the line's end, `/* … */`) and attributes (`#[…]`).
+fn strip_comments_and_attributes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("//") {
+            rest = after.find('\n').map_or("", |n| &after[n..]);
+        } else if let Some(after) = rest.strip_prefix("/*") {
+            rest = after.find("*/").map_or("", |n| &after[n + 2..]);
+        } else if let Some(after) = rest.strip_prefix("#[") {
+            let mut depth = 1;
+            let end = after
+                .char_indices()
+                .find(|(_, c)| {
+                    match c {
+                        '[' => depth += 1,
+                        ']' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .map_or(after.len(), |(i, _)| i + 1);
+            rest = &after[end..];
+        } else {
+            let c = rest.chars().next().unwrap();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
+/// The body between the `{` at `open` and the brace that closes it.
+fn braced(text: &str, open: usize) -> &str {
+    let mut depth = 0;
+    for (i, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[open + 1..open + i];
+                }
+            }
+            _ => {}
+        }
+    }
+    &text[open + 1..]
+}
+
+/// The entries of a body, split at the commas outside any bracket.
+fn entries(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    for c in body.chars() {
+        match c {
+            '(' | '{' | '[' | '<' => depth += 1,
+            ')' | '}' | ']' | '>' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            out.push(current.trim().to_string());
+            current.clear();
+        } else {
+            current.push(c);
+        }
+    }
+    out.push(current.trim().to_string());
+    out.retain(|e| !e.is_empty());
+    out
+}
+
+/// Every `pub enum` with its variants and every `pub struct` with its public fields, as
+/// `text` declares them: `("enum Name", ["A", "B"])`, `("struct Name", ["a", "b"])`. A
+/// struct whose fields are all private has an empty list.
+fn shapes(text: &str) -> Vec<(String, Vec<String>)> {
+    let text = strip_comments_and_attributes(text);
+    let mut out = Vec::new();
+    for (keyword, kind) in [("pub enum ", "enum"), ("pub struct ", "struct")] {
+        for (at, _) in text.match_indices(keyword) {
+            let after = &text[at + keyword.len()..];
+            let name = ident_prefix(after);
+            let Some(open) = after.find(['{', ';', '(']) else {
+                continue;
+            };
+            if !after[open..].starts_with('{') {
+                continue;
+            }
+            let body = braced(after, open);
+            let members: Vec<String> = entries(body)
+                .iter()
+                .filter_map(|e| match kind {
+                    "enum" => Some(ident_prefix(e)),
+                    _ => e.strip_prefix("pub ").map(ident_prefix),
+                })
+                .filter(|n| !n.is_empty())
+                .collect();
+            out.push((format!("{kind} {name}"), members));
+        }
+    }
+    out
+}
+
+/// The code blocks of `docs/API.md` that declare Rust, joined.
+fn contract_code(api: &str) -> String {
+    let mut code = String::new();
+    let mut in_code = false;
+    let mut rust = false;
+    for line in api.lines() {
+        if let Some(rest) = line.trim_start().strip_prefix("```") {
+            if !in_code {
+                rust = rest == "rust";
+            }
+            in_code = !in_code;
+            continue;
+        }
+        if in_code && rust {
+            code.push_str(line);
+            code.push('\n');
+        }
+    }
+    code
+}
+
+/// Every enum's variants and every struct's public fields are the same in the sources
+/// and in `docs/API.md`, both ways: a variant or a field the contract lacks, or one it
+/// declares that the code does not have, fails.
+#[test]
+fn variants_and_public_fields_match_the_contract() {
+    let mut code = std::collections::BTreeMap::new();
+    for file in SOURCES {
+        let text = read(&format!("src/{file}"));
+        // Tests in a source file declare nothing public.
+        let text = text.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
+        for (name, members) in shapes(text) {
+            code.insert(name, members);
+        }
+    }
+    let api: std::collections::BTreeMap<_, _> = shapes(&contract_code(&read("docs/API.md")))
+        .into_iter()
+        .collect();
+    // Positive controls.
+    assert_eq!(
+        code.get("enum Recovery").map(Vec::len),
+        Some(7),
+        "the extractor did not read Recovery"
+    );
+    assert!(
+        code.get("struct ConnectOptions")
+            .is_some_and(|f| f.contains(&"ssh_policy".to_string())),
+        "the extractor did not read ConnectOptions"
+    );
+    let mut differences = Vec::new();
+    for (name, members) in &code {
+        let declared = api.get(name);
+        if name.starts_with("struct ") && members.is_empty() && declared.is_none_or(Vec::is_empty) {
+            continue;
+        }
+        if declared != Some(members) {
+            differences.push(format!(
+                "{name}: code {members:?}, docs/API.md {declared:?}"
+            ));
+        }
+    }
+    for name in api.keys() {
+        if !code.contains_key(name) {
+            differences.push(format!("{name}: in docs/API.md only"));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "variants or public fields differ:\n{}",
+        differences.join("\n")
+    );
+}
+
+/// Every log event the code emits is in the logging table of `docs/API.md`, and the
+/// table names no event the code does not emit.
+#[test]
+fn log_events_match_the_contract() {
+    let mut code = BTreeSet::new();
+    for file in SOURCES {
+        let text = read(&format!("src/{file}"));
+        for marker in ["event = \"", "refuse(\""] {
+            for (at, _) in text.match_indices(marker) {
+                let rest = &text[at + marker.len()..];
+                if let Some(end) = rest.find('"') {
+                    code.insert(rest[..end].to_string());
+                }
+            }
+        }
+    }
+    assert!(code.contains("ssh_host_key_probe_refused") && code.len() >= 15);
+    let api = read("docs/API.md");
+    let section = api
+        .split("\n## ")
+        .find(|part| part.starts_with("Logging"))
+        .expect("docs/API.md has a section «Logging»");
+    let mut table = BTreeSet::new();
+    for row in section.lines().filter(|l| l.starts_with("| `")) {
+        let first = row.split('|').nth(1).unwrap_or("");
+        for name in first.split('`').skip(1).step_by(2) {
+            table.insert(name.to_string());
+        }
+    }
+    let missing: Vec<_> = code.difference(&table).collect();
+    let extra: Vec<_> = table.difference(&code).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "log events differ: in the code only {missing:?}; in docs/API.md only {extra:?}"
+    );
+}
+
+/// Every cargo feature is named in `docs/API.md`.
+#[test]
+fn every_feature_is_in_the_contract() {
+    let manifest = read("Cargo.toml");
+    let features = manifest
+        .split("\n[features]\n")
+        .nth(1)
+        .expect("Cargo.toml has [features]");
+    let api = read("docs/API.md");
+    let mut seen = 0;
+    for line in features.lines().take_while(|l| !l.starts_with('[')) {
+        let Some((name, _)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() || name.starts_with('#') {
+            continue;
+        }
+        seen += 1;
+        assert!(
+            api.contains(&format!("`{name}`")),
+            "docs/API.md does not name the feature {name}"
+        );
+    }
+    assert!(seen >= 1, "no feature found");
 }

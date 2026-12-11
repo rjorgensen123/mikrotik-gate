@@ -7,9 +7,10 @@ is in the specification, `spec/` in the repository.
 
 **The authoritative source is `src/lib.rs` and `CHANGELOG.md`; on divergence the code wins.**
 This document covers the whole public surface: every public module, type, function, method,
-constant, trait, enum variant, public field and feature. `tests/docs.rs` fails the build when a
-public name — an item, a root re-export, an enum variant or a public field — is missing here, and
-when this document declares an item or a root re-export the code does not have. The `VERSION` constant
+constant, trait, enum variant, public field, feature and log event. `tests/docs.rs` fails the
+build when a public name — an item, a root re-export, an enum variant, a public field, a feature
+or a log event — is missing here, and when this document declares an item, a root re-export, a
+variant, a public field or a log event the code does not have. The `VERSION` constant
 mirrors `Cargo.toml`; which catalogue, floor and sensitive-field list a version carries is in
 `CHANGELOG.md`.
 
@@ -63,9 +64,10 @@ pub use transport::{
 `mikrotik_gate::SecretError`, without naming `krypto` as a dependency of its own. Both are
 `#[doc(no_inline)]`: docs.rs links to krypto's own pages. `SecretString::from_string(s)` moves `s`
 into memory of its own, locked in RAM and kept out of core dumps, and wipes `s` on every path; it
-fails with a `SecretError` when that memory cannot be had or locked (krypto's `LockedMemory`, for
-example under a low `RLIMIT_MEMLOCK`) or `s` is too long. Its `Display` and `Debug` print
-`SecretString([REDACTED], len=N)`, never the secret.
+fails with a `SecretError` when that memory cannot be had or locked (krypto's `LockedMemory`,
+usually the locked-memory limit `RLIMIT_MEMLOCK`; the secret is then not made, and never placed in
+ordinary memory instead) or `s` is longer than krypto's limit (`Format`). Its `Display` and
+`Debug` print `SecretString([REDACTED], len=N)`, never the secret.
 
 **Features:** one, `russh-transport`, off by default. It adds the `russh_transport` module and
 `Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with none
@@ -99,7 +101,7 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 `std::error::Error`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
 only `Debug`, which prints lengths, never the device's text: it has no `Clone`, `PartialEq` or
 `Eq`, so the raw text cannot be copied out or probed by comparison. `Session`, `RusshTransport` and
-`ConnectOptions` are not `Clone`.
+`ConnectOptions` are not `Clone`. `Session<T>` is `Send`, as every `Transport` is.
 
 ---
 
@@ -416,7 +418,8 @@ needed. Opening — `connect` or `establish` — fails, and no session exists, w
 `Transport(InvalidOptions | HostKey | Negotiation | AuthRejected | Io)` or
 `Timeout(op: "ssh-connect")` while connecting, `Timeout(op: "session-ttl")` when `total` runs
 out before the connection is made, and, from the version read, with `Device`, `Protocol`,
-`Timeout(op: "request")` with no menu, `Transport(Closed)` or `Transport(Refused)`.
+`Timeout(op: "request")` with no menu, `Timeout(op: "session-ttl")`, or
+`Transport(Closed | Refused | Io)`.
 **Reconnecting needs the password again:** `ConnectOptions` takes the `SecretString` by value and
 the crate wipes it after the login, and `SecretString` is not `Clone`, so an application fetches
 the password from its store for each new session.
@@ -636,7 +639,7 @@ pub enum TransportError {
     HostKey { pinned: HostKey, observed: Option<HostKey>, certificate: bool, detail: String },
     Negotiation {
         kind: NegotiationKind,              // the kind that had no algorithm in common
-        offered: Vec<String>,               // every name the device offered for that kind
+        offered: Vec<String>,               // the device's offer for that kind, in its order
         pinned_type: Option<HostKeyType>,   // the pin's type, when it had one
         detail: String,
     },
@@ -690,7 +693,7 @@ impl GateError {
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed, its state unknown (`Io`) | Possibly a connection, never a command — but `Refused` |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
-| `Protocol` | Output the parser could not read, output past the bound, or output on standard error | The command |
+| `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
 ### What to do: `recovery()`
@@ -719,9 +722,12 @@ Legacy.
 **Every error's `Display` ends with what to do**, after ` — `, consistent with that table: a
 host-key mismatch says to treat it as a host-key change and re-enroll only after an operator has
 confirmed the key (or that a certificate is not accepted); a host-key negotiation under a typed
-pin says "the device offers no host key of the pinned type <type> (it offered <names>)";
+pin, unless `suggests_legacy()`, says "the device offers no host key of the pinned type <type>
+(it offered <names>)" — "(the SSH library did not say what it offered)" when `offered` is empty —
+that the password was not sent, and to treat it as a host-key change;
 `AuthRejected` says to check the user and the password, with no `+` in the user name and no SSH
-key assigned to the account; `Negotiation`, when `suggests_legacy()`, "the device offers only
+key assigned to the account, or, with `partial_success`, that the account must log in with a
+password alone; `Negotiation`, when `suggests_legacy()`, "the device offers only
 older algorithms (<names>); connect with SshPolicy::Legacy", and otherwise to report it — with
 an empty `offered` it claims no missing algorithm; `InvalidOptions` to fix the connection
 options; `Refused` to check the SSH service and the `ssh` policy; `Closed` either that the
@@ -735,20 +741,28 @@ during a read that the session is usable, `request` at open that no session was 
 application that logs `error.to_string()` gives its operator the action.
 
 **`ProtocolError::shape`** shows what could not be read without its data: the offending line
-and the line before it, each at most 200 bytes, as `line <n>: «…»; line <n>: «…»`. Only these
-stay as they are: a field name the catalogue lists for the menu, before `=` (list form) or `:`
-(properties form) at a field's place; a record number that was due, at the start of a line; at
-most four flag letters right after it that the reply's own `Flags:` legend names; the `;;;`
-marker; and `=`, `:`, `"`, `\`, spaces. Every other byte becomes its class — a letter `a`, a
-digit `9`, a control byte `^`, anything else `*` — lengths kept: every value, every comment, every
-other word, and all of standard error. A quote is followed to its close, so nothing inside a value
-passes as a name. The shape is in `Display` and in the `reply_not_understood` debug event, so a
+and the line before it, as `line <n>: «…»; line <n>: «…»`, each cut at 200 bytes (` [cut]`
+marks a cut line). What stays as it is is decided by an allow-list:
+
+- `=`, `:`, `"`, `\` and spaces, wherever they are;
+- in the list form, only on a line whose first word is a record number that was due: that
+  number; a word of at most four flag letters right after it, each named by the reply's own
+  `Flags:` legend; the `;;;` marker; and a field name the catalogue lists for the menu, directly
+  before its `=`, at a field's place;
+- in the properties form, a field name the catalogue lists for the menu as a line's first word,
+  directly before its `:`.
+
+Every other byte becomes its class — a letter `a`, a digit `9`, a control byte `^`, anything else
+`*` — lengths kept: every value, all comment text, every other word, every continuation line of
+the list form, and all of standard error. A quote is followed to its close, so nothing inside a
+value passes as a name or a field's place. The shape is in `Display` and in the `reply_not_understood` debug event, so a
 format mismatch can be fixed from an application's log; no value is ever in it.
 
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
-`HostKey`, `HostKeyType` or `ExtraAlgorithm` and `Timeouts::validate` return; it implements
+`HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
+`HostKey::fingerprint_only` and `Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type. Its message never
 echoes a fingerprint, a pin or a password; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
@@ -825,8 +839,11 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   channel cannot be opened on it — is `TransportError::Closed` with `session_ended: true`, logged
   as `ssh_session_failed`. A channel the device closes before the command ended is `Closed` with
   `session_ended: false`, and the session is usable.
-- **Negotiation errors** carry the `kind` russh reports, every name the device offered for it,
-  and `pinned_type`, the host-key type the negotiation was restricted to (the pin's, or the
+- **Negotiation errors** carry the `kind` russh reports; `offered`, every name the device's
+  key-exchange offer listed for that kind, in the device's order and as it named them, made
+  printable — empty when the device listed none, or, with `kind` `Unknown`, when russh did not
+  say what the device offered; and
+  `pinned_type`, the host-key type the negotiation was restricted to (the pin's, or the
   probe's `key_type`).
 
 ---

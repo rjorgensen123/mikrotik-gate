@@ -150,8 +150,9 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   guide, walking through the inventory example; `docs/Filter.md`, the policy for consumers;
   `docs/Reviews.md`, how independent reviews are recorded and their findings followed to fixes;
   `DEVELOPMENT.md`; `THIRD_PARTY_LICENSES.md`, held to `Cargo.lock` by `tests/third_party.rs`.
-  `tests/docs.rs` fails when a public item is missing from `docs/API.md`, or when `docs/API.md`
-  declares one the code does not have.
+  `tests/docs.rs` fails when a public item, root re-export, enum variant, public field, feature
+  or log event is missing from `docs/API.md`, or when `docs/API.md` declares an item, root
+  re-export, variant, public field or log event the code does not have.
 
 ## [0.0.0] — 2026-12-11
 
