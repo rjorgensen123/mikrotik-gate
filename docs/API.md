@@ -902,12 +902,14 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   closes before end-of-file, an exit signal, and a connection that ends are `Closed`, never a
   complete output. The command runs under
   `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
-  when time runs out the channel is closed and the output so far ends `TimedOut`. An exec the
+  when time runs out the channel is closed and the output so far ends `TimedOut`. The channel
+  of a `run` that is cancelled — its future dropped — is closed before the next command's
+  channel is opened, or at `close`. An exec the
   device refuses, or a channel open it refuses, is `Refused`; a channel that cannot be opened
   because the connection is gone is `Closed`. Another failure on a live connection is `Io` with
   `connecting: false`. Output past `MAX_OUTPUT_BYTES` is dropped and the channel closed
   (`Overflow`).
-- **`close`** sends an SSH disconnect, waits at most five seconds, and returns `Ok`, also when the
+- **`close`** closes a channel a cancelled `run` left, sends an SSH disconnect, waits at most five seconds, and returns `Ok`, also when the
   connection has already ended.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;

@@ -61,6 +61,8 @@ spec/                 the specification, the policy model and the surveys (not p
   the SSH transport; the abstraction is where the binary API over TLS would fit later.
 - **`russh_transport`** is the SSH transport and the enrollment probe. It opens one connection
   and one channel per command, so the output of one command can never run into the next one's.
+  It keeps the channel of the command in progress: russh's channel does not close when dropped,
+  so a cancelled `run` leaves it there, and the next `run`, or `close`, closes it first.
 
 ## The output forms
 
@@ -203,7 +205,7 @@ What each test file covers:
   pin checked before the password, the pinned type, enrollment and a probe key type the device
   lacks, the login suffix, a connection or channel that ends before the command does — at open,
   the open ends with it — a command that completes with end-of-file and the channel's close and
-  no exit status, and a device offering only a SHA-1 key exchange and MAC, refused under
+  no exit status, a cancelled read whose channel is closed before the next read's opens, and a device offering only a SHA-1 key exchange and MAC, refused under
   `Modern` and reached under `Legacy`; the connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
   re-exports, each enum's variants and each struct's public fields, every public function's

@@ -3,8 +3,9 @@
 //!
 //! It opens one SSH connection to the device, checks the device's host key against the
 //! pinned one before anything else, and logs in with the password — never a key. Each
-//! command then runs on a channel of its own, opened for it and closed after it: the
-//! output of one command can never run into the next one's.
+//! command then runs on a channel of its own, opened for it and closed after it — the
+//! channel of a cancelled `run` before the next command's is opened: the output of one
+//! command can never run into the next one's.
 //!
 //! **The pin is a fingerprint, with or without its key type.** When the pin has a type,
 //! negotiation offers only that type's host-key algorithms; without one, every type is
@@ -502,6 +503,10 @@ fn log_extra(host: &str, ssh_policy: &SshPolicy) {
 /// The SSH transport: one device, one connection, one channel per command.
 pub struct RusshTransport {
     handle: russh::client::Handle<ClientHandler>,
+    /// The channel of the command in progress. russh's channel does not close when it is
+    /// dropped, so a `run` that is cancelled leaves it here, to be closed before the next
+    /// command's channel is opened, or at `close`.
+    channel: Option<russh::Channel<russh::client::Msg>>,
     /// The key the device presented, with its type.
     host_key: HostKey,
     extra: Vec<ExtraAlgorithm>,
@@ -643,6 +648,7 @@ impl RusshTransport {
             .unwrap_or(host_key);
         Ok(RusshTransport {
             handle,
+            channel: None,
             host_key: presented,
             extra: extra_algorithms,
             timeouts,
@@ -677,7 +683,8 @@ impl Collected {
 
 /// Run `command` on a channel of its own, and collect what it writes until the command
 /// has completed — or the output passes the bound. The channel is put in `slot` as soon
-/// as it is open, so the caller can close it when time runs out.
+/// as it is open, and left there: the caller closes it, also when time runs out or the
+/// run is cancelled.
 ///
 /// The command has completed at the first of: end-of-file and an exit status have both
 /// arrived; or the channel has closed after end-of-file. The exit status is kept when it
@@ -741,21 +748,30 @@ async fn exchange(
             _ => {}
         }
         // With end-of-file and the exit status, the command has completed, without
-        // waiting for the channel to close.
-        if eof && out.exit_status.is_some() {
-            let _ = channel.close().await;
+        // waiting for the channel to close; past the bound, nothing more is read.
+        if (eof && out.exit_status.is_some()) || out.dropped > 0 {
             return Ok(());
         }
-        if out.dropped > 0 {
-            let _ = channel.close().await;
-            return Ok(());
+    }
+}
+
+impl RusshTransport {
+    /// Close the channel a command left: its own once it has ended, or one a cancelled
+    /// `run` left open. It is taken only once the close has been sent, so a close that is
+    /// itself cancelled is sent again by the next call.
+    async fn close_channel(&mut self) {
+        if let Some(channel) = &self.channel {
+            let _ = timeout(Duration::from_secs(1), channel.close()).await;
         }
+        self.channel = None;
     }
 }
 
 #[async_trait]
 impl Transport for RusshTransport {
     async fn run(&mut self, command: &Command) -> Result<Output, GateError> {
+        // A channel a cancelled run left open is closed before the next one is opened.
+        self.close_channel().await;
         let now = Instant::now();
         if now >= self.deadline {
             return Err(GateError::timeout(
@@ -774,20 +790,16 @@ impl Transport for RusshTransport {
             (left, TimeoutError::SESSION_TTL, self.timeouts.total)
         };
         let mut out = Collected::default();
-        let mut channel = None;
         let result = timeout(
             budget,
-            exchange(&self.handle, command, &mut out, &mut channel),
+            exchange(&self.handle, command, &mut out, &mut self.channel),
         )
         .await;
+        // The command's channel is closed however it ended; when time ran out, that stops
+        // the command on the device.
+        self.close_channel().await;
         let end = match result {
-            Err(_) => {
-                // Time ran out: close the channel, so the device stops the command.
-                if let Some(channel) = channel {
-                    let _ = timeout(Duration::from_secs(1), channel.close()).await;
-                }
-                OutputEnd::TimedOut { op, limit }
-            }
+            Err(_) => OutputEnd::TimedOut { op, limit },
             Ok(Err(e)) => {
                 // A failure on a connection that has ended is the end of the session.
                 let e = match e {
@@ -826,7 +838,8 @@ impl Transport for RusshTransport {
         ))
     }
 
-    async fn close(self) -> Result<(), GateError> {
+    async fn close(mut self) -> Result<(), GateError> {
+        self.close_channel().await;
         // The device may have gone already; the connection ends either way when the
         // handle is dropped.
         let _ = timeout(

@@ -20,7 +20,7 @@ use mikrotik_gate::{
     Recovery, Request, Session, SshPolicy, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
-use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
 
 /// The password the server accepts.
 const PASSWORD: &str = "test-password";
@@ -28,10 +28,15 @@ const PASSWORD: &str = "test-password";
 /// An SSH server that records every login attempt, and accepts only `PASSWORD`. It
 /// opens a session channel when asked, and ends the connection at an exec request.
 struct Server {
-    logins: Arc<Mutex<Vec<String>>>,
+    /// Every login attempt, by user name, and `exec` for every exec request.
+    seen: Arc<Mutex<Vec<String>>>,
     channels: Vec<Channel<Msg>>,
     /// The user logged in, which decides how an exec request ends.
     user: String,
+    /// The channel held open for `ONE_CHANNEL_AT_A_TIME`, until the client closes it.
+    held: Option<ChannelId>,
+    /// Whether a channel has been held for `ONE_CHANNEL_AT_A_TIME`.
+    has_held: bool,
 }
 
 /// The user for whom the server closes an exec channel without an exit status, rather
@@ -41,6 +46,11 @@ const CLOSES_THE_CHANNEL: &str = "closes-the-channel";
 /// The user for whom the server answers an exec with `ANSWER`, end-of-file and the
 /// channel's close, and no exit status.
 const ENDS_WITHOUT_STATUS: &str = "ends-without-status";
+
+/// The user for whom the server holds the first exec channel open without an answer,
+/// refuses to open another channel while that one is open — for want of resources — and
+/// answers every later exec as for `ENDS_WITHOUT_STATUS`.
+const ONE_CHANNEL_AT_A_TIME: &str = "one-channel-at-a-time";
 
 /// CONSTRUCTED: `/system identity print`.
 const ANSWER: &str = "  name: router-1\r\n";
@@ -53,7 +63,7 @@ impl russh::server::Handler for Server {
         user: &str,
         password: &str,
     ) -> Result<ServerAuth, Self::Error> {
-        self.logins.lock().unwrap().push(user.to_string());
+        self.seen.lock().unwrap().push(user.to_string());
         self.user = user.to_string();
         Ok(if password == PASSWORD {
             ServerAuth::Accept
@@ -71,8 +81,23 @@ impl russh::server::Handler for Server {
         reply: ChannelOpenHandle,
         _: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        if self.held.is_some() {
+            reply.reject(ChannelOpenFailure::ResourceShortage).await;
+            return Ok(());
+        }
         self.channels.push(channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if self.held == Some(channel) {
+            self.held = None;
+        }
         Ok(())
     }
 
@@ -83,11 +108,19 @@ impl russh::server::Handler for Server {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
+        self.seen.lock().unwrap().push("exec".to_string());
+        if self.user.starts_with(ONE_CHANNEL_AT_A_TIME) && !self.has_held {
+            self.held = Some(channel);
+            self.has_held = true;
+            return Ok(());
+        }
         if self.user.starts_with(CLOSES_THE_CHANNEL) {
             // A close with neither an exit status nor end-of-file.
             return session.close(channel);
         }
-        if self.user.starts_with(ENDS_WITHOUT_STATUS) {
+        if self.user.starts_with(ENDS_WITHOUT_STATUS)
+            || self.user.starts_with(ONE_CHANNEL_AT_A_TIME)
+        {
             session.data(channel, ANSWER.as_bytes().to_vec())?;
             session.eof(channel)?;
             return session.close(channel);
@@ -126,11 +159,13 @@ async fn start_offering(preferred: russh::Preferred) -> (u16, Arc<Mutex<Vec<Stri
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let logins = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let server = Server {
-        logins: Arc::clone(&logins),
+        seen: Arc::clone(&seen),
         channels: Vec::new(),
         user: String::new(),
+        held: None,
+        has_held: false,
     };
     tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -138,7 +173,7 @@ async fn start_offering(preferred: russh::Preferred) -> (u16, Arc<Mutex<Vec<Stri
             let _ = session.await;
         }
     });
-    (port, logins)
+    (port, seen)
 }
 
 fn options(port: u16, host_key: HostKey, password: &str) -> ConnectOptions {
@@ -364,6 +399,51 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         Err(e) => panic!("expected the open to end, got {e}"),
         Ok(_) => panic!("a session opened without the version"),
     }
+}
+
+/// A read that is cancelled leaves no channel open: its channel is closed before the next
+/// command's is opened. The server opens one channel at a time, and would refuse the next
+/// read's channel while the cancelled one stayed open.
+#[tokio::test]
+async fn a_cancelled_read_leaves_no_channel_open() {
+    let (port, seen) = start().await;
+    let one_at_a_time = ConnectOptions {
+        username: ONE_CHANNEL_AT_A_TIME.into(),
+        ..options(port, server_pin(), PASSWORD)
+    };
+    let mut transport = RusshTransport::connect(one_at_a_time)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemIdentity)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::list(Menu::SystemIdentity))
+        .unwrap();
+    // The read is cancelled once the server holds its channel.
+    let held = async {
+        while !seen.lock().unwrap().iter().any(|e| e == "exec") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        result = transport.run(authorized.command()) => {
+            panic!("the held read ended: {result:?}")
+        }
+        () = held => {}
+    }
+    let output = transport
+        .run(authorized.command())
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the next read gets a channel");
+    let reply = authorized.read(output).unwrap();
+    assert_eq!(
+        reply.single().and_then(|r| r.text("name")),
+        Some("router-1")
+    );
 }
 
 /// The futures of connecting and reading are `Send`: a session can live in a spawned

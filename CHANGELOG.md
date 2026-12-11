@@ -40,6 +40,8 @@ Every notable change to this crate is recorded here. The format follows
   channel's close: a device that sends no exit status could not be read. A channel closed before
   end-of-file, and an exit signal, are `Transport(Closed)` with recovery `Reconnect`, no longer
   `Retry`, since the device may fail the same way at every attempt.
+- A cancelled read no longer leaves its SSH channel open on the device: the transport closes it
+  before the next command's channel is opened, or at `close`.
 - A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
   and flags are checked against the legend in constant time: a hostile legend no longer makes
   one reply cost minutes of CPU.
