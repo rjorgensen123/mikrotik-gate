@@ -128,9 +128,18 @@ pub enum TransportError {
         username: String,
         /// The methods the device said it would accept instead.
         remaining_methods: Vec<String>,
+        /// The device ACCEPTED the password and requires further authentication. The
+        /// text then says so: «rejected» would be wrong.
+        partial_success: bool,
     },
     /// The device refused to run the command over SSH, or to open a channel for it.
     Refused(String),
+    /// The connection ended under an established session: the device or the network
+    /// closed it. The session is over; a new one needs a new connection.
+    Closed {
+        /// What ended, in words.
+        detail: String,
+    },
     /// The network or SSH failed.
     Io(String),
 }
@@ -173,12 +182,22 @@ impl fmt::Display for TransportError {
             TransportError::AuthRejected {
                 username,
                 remaining_methods,
+                partial_success,
             } => {
-                write!(
-                    f,
-                    "the device rejected the login of {}",
-                    printable(username)
-                )?;
+                if *partial_success {
+                    write!(
+                        f,
+                        "the device accepted the password of {} and requires further \
+                         authentication",
+                        printable(username)
+                    )?;
+                } else {
+                    write!(
+                        f,
+                        "the device rejected the login of {}",
+                        printable(username)
+                    )?;
+                }
                 if remaining_methods.is_empty() {
                     f.write_str(" and named no other method")
                 } else {
@@ -186,9 +205,27 @@ impl fmt::Display for TransportError {
                 }
             }
             TransportError::Refused(why) => write!(f, "the device refused the command: {why}"),
+            TransportError::Closed { detail } => write!(f, "closed: {detail}"),
             TransportError::Io(why) => write!(f, "connection failed: {why}"),
         }
     }
+}
+
+/// Which of the console's error lines the device wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeviceErrorKind {
+    /// `bad command name <word>`: a path word the device does not know, for a menu that
+    /// may not be absent, or another word than the one that may be missing.
+    BadCommand,
+    /// `syntax error`.
+    SyntaxError,
+    /// `expected end of command`.
+    ExpectedEnd,
+    /// `not enough permissions`: the device account lacks a policy the read needs.
+    NotEnoughPermissions,
+    /// An error line of another recognised form.
+    Other,
 }
 
 /// The device refused or failed the command, in an error form the crate recognises.
@@ -197,6 +234,8 @@ impl fmt::Display for TransportError {
 pub struct DeviceError {
     /// The menu requested; `None` for the version read at open.
     pub menu: Option<Menu>,
+    /// Which error line it was.
+    pub kind: DeviceErrorKind,
     /// The device's error message, as the crate recognised it, made printable:
     /// `bad command name routerboard (line 1 column 9)`.
     pub message: String,
@@ -265,7 +304,9 @@ impl fmt::Display for ProtocolError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TimeoutError {
-    /// What ran out: `"connect"`, `"host-key-probe"`, `"request"` or `"session-ttl"`.
+    /// What ran out: [`TimeoutError::CONNECT`] (`"ssh-connect"`, connecting and the
+    /// enrollment probe), [`TimeoutError::REQUEST`] (`"request"`, one command and its
+    /// output) or [`TimeoutError::SESSION_TTL`] (`"session-ttl"`, the session's lifetime).
     pub op: &'static str,
     /// The limit that ran out.
     pub limit: Duration,
@@ -276,6 +317,16 @@ pub struct TimeoutError {
     pub records: Vec<Record>,
     /// What had arrived and the parser did not accept, by length and offset.
     pub dropped: Option<Dropped>,
+}
+
+impl TimeoutError {
+    /// The tag of a timeout while connecting — TCP, the handshake, the host-key check,
+    /// the login — and of the enrollment probe.
+    pub const CONNECT: &'static str = "ssh-connect";
+    /// The tag of a timeout of one command and its output.
+    pub const REQUEST: &'static str = "request";
+    /// The tag of a session whose lifetime, `Timeouts::total`, has passed.
+    pub const SESSION_TTL: &'static str = "session-ttl";
 }
 
 impl fmt::Display for TimeoutError {
@@ -307,6 +358,35 @@ impl fmt::Display for GateError {
 }
 
 impl std::error::Error for GateError {}
+
+/// A configuration value that cannot be right: a host key, a key type or an algorithm
+/// name that does not parse, or time limits out of range. It implements
+/// [`std::error::Error`], so `?` carries it into an application's own error type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    message: String,
+}
+
+impl ConfigError {
+    pub(crate) fn new(message: impl Into<String>) -> ConfigError {
+        ConfigError {
+            message: message.into(),
+        }
+    }
+
+    /// What is wrong, in words. It never echoes a value that could be a secret.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ConfigError {}
 
 impl From<PolicyError> for GateError {
     fn from(e: PolicyError) -> Self {

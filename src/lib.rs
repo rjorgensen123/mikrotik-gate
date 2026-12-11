@@ -54,8 +54,13 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use catalogue::{Branch, Menu, MenuClass, Shape};
 pub use error::{
-    DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
+    ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, PolicyError, ProtocolError,
+    TimeoutError, TransportError,
 };
+/// The `krypto` crate the password type comes from, re-exported so an application uses the
+/// same `SecretString` without naming `krypto` as a dependency of its own:
+/// `mikrotik_gate::krypto::SecretString`.
+pub use krypto;
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,

@@ -40,8 +40,10 @@ pub mod reply; pub mod session; pub mod transport;
 
 pub use catalogue::{Branch, Menu, MenuClass, Shape};
 pub use error::{
-    DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
+    ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, PolicyError, ProtocolError,
+    TimeoutError, TransportError,
 };
+pub use krypto; // the password's crate: mikrotik_gate::krypto::SecretString
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
@@ -53,6 +55,10 @@ pub use transport::{
     OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
 };
 ```
+
+**`krypto` is re-exported.** An application takes the password type as
+`mikrotik_gate::krypto::SecretString`, the same type the crate takes, without naming `krypto` as a
+dependency of its own and keeping the two versions in step.
 
 **Features:** one, `russh-transport`, off by default. It adds the `russh_transport` module and
 `Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with none
@@ -344,6 +350,7 @@ impl<T: Transport> Session<T> {
     pub fn policy(&self) -> &Policy;
     pub async fn read(&mut self, menu: Menu) -> Result<Reply, GateError>;
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError>;
+    pub fn is_closed(&self) -> bool;
     pub async fn close(self) -> Result<(), GateError>;
 }
 #[cfg(feature = "russh-transport")]
@@ -379,8 +386,32 @@ impl Facts {
   6. the menu's form, parsed → `Reply::Records`, redacted; or `Protocol` with the records that
      were complete before the failure.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
-- **Close** ends the connection, and returns no device text.
+  To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
+- **Close** ends the connection, logs `ssh_session_closed`, and returns no device text. A
+  session dropped without `close` ends its connection too, without the SSH disconnect message.
 - **The policy is fixed** for the session's life; there is no setter.
+- **`is_closed`** says whether the session can no longer send: its connection has ended or its
+  lifetime has passed. It does no I/O.
+
+### The session's lifecycle
+
+| What came back | The session after it | What to do |
+|---|---|---|
+| `Ok(Reply)` | usable | — |
+| `Policy(_)` | usable; nothing was sent | fix the request or the policy |
+| `Device(_)` | usable | read `kind`; `NotEnoughPermissions` means the device account lacks a policy |
+| `Protocol(_)` | usable | the output was not in a known form; report it with the device's version |
+| `Timeout(op: "request")` | usable; that command's channel was closed | retry later, or raise `per_request` |
+| `Timeout(op: "session-ttl")` | ended: `is_closed()` is `true` | open a new session |
+| `Transport(Closed)` | ended: the connection is gone | open a new session |
+| `Transport(Refused)` | usable; the device would not run that command | check the device's SSH settings |
+
+Opening fails with `Transport(InvalidOptions | HostKey | Negotiation | AuthRejected | Io)` or
+`Timeout(op: "ssh-connect")`, and no session exists. The lifetime is `Timeouts::total` (five
+minutes by default), counted from the start of the connection, within the ceiling `max_total`
+(one to ten minutes). **Reconnecting needs the password again:** `ConnectOptions` takes the
+`SecretString` by value and the crate wipes it after the login, and `SecretString` is not
+`Clone`, so an application fetches the password from its store for each new session.
 
 `Operation` cannot express anything but listing a menu:
 
@@ -402,6 +433,7 @@ pub trait Transport: Send + Sized {
     async fn close(self) -> Result<(), GateError>;
     fn host_key(&self) -> Option<HostKey> { None }
     fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> { Vec::new() }
+    fn is_closed(&self) -> bool { false }
 }
 
 pub struct Command { /* private; built only by the crate */ }
@@ -448,7 +480,7 @@ let command = mikrotik_gate::Command { text: String::from("/user print") };
 
 `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
 (the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
-`<type> <fingerprint>`, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
+`<type> <fingerprint>` or a bare fingerprint, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
 name. `ConnectOptions::new` sets port 22, no extra algorithms and `Timeouts::default()`; it checks
 nothing — `RusshTransport::connect` does (§8). `Timeouts::validate` returns the first limit out of
 range, with the value and the range; nothing is clamped.
@@ -481,11 +513,13 @@ impl Display for HostKeyType; impl FromStr for HostKeyType;
 
 pub struct HostKey { /* private */ }
 impl HostKey {
-    pub fn new(key_type: HostKeyType, fingerprint: &str) -> Result<HostKey, String>;
-    pub fn key_type(&self) -> HostKeyType;
-    pub fn fingerprint(&self) -> &str; // "SHA256:" + 43 base64 characters
+    pub fn new(key_type: HostKeyType, fingerprint: &str) -> Result<HostKey, ConfigError>;
+    pub fn fingerprint_only(fingerprint: &str) -> Result<HostKey, ConfigError>;
+    pub fn key_type(&self) -> Option<HostKeyType>; // always Some for an observed key
+    pub fn fingerprint(&self) -> &str;              // "SHA256:" + 43 base64 characters
 }
-impl Display for HostKey; impl FromStr for HostKey; // "ssh-ed25519 SHA256:…"
+impl Display for HostKey;  // "ssh-ed25519 SHA256:…", or the bare fingerprint without a type
+impl FromStr for HostKey;  // either form; Err = ConfigError
 
 #[non_exhaustive]
 pub enum ExtraAlgorithm {
@@ -495,6 +529,7 @@ pub enum ExtraAlgorithm {
     MacHmacSha1, MacHmacSha1Etm,
 }
 impl ExtraAlgorithm {
+    pub const LEGACY: &'static [ExtraAlgorithm]; // the SHA-1 key exchanges, AES-CBC, the SHA-1 MACs
     pub const ALL: &'static [ExtraAlgorithm];
     pub fn name(self) -> &'static str; // the SSH name
 }
@@ -509,7 +544,7 @@ pub struct Timeouts {
 impl Timeouts {
     pub const MIN_CEILING: Duration; // 60s
     pub const MAX_CEILING: Duration; // 600s
-    pub fn validate(&self) -> Result<(), String>;
+    pub fn validate(&self) -> Result<(), ConfigError>;
 }
 impl Default for Timeouts;
 ```
@@ -574,12 +609,17 @@ pub enum TransportError {
     InvalidOptions(String),
     HostKey { pinned: HostKey, observed: Option<HostKey>, certificate: bool, detail: String },
     Negotiation { offered: Vec<String>, detail: String },
-    AuthRejected { username: String, remaining_methods: Vec<String> },
+    AuthRejected { username: String, remaining_methods: Vec<String>, partial_success: bool },
     Refused(String),
+    Closed { detail: String },
     Io(String),
 }
 
-#[non_exhaustive] pub struct DeviceError { pub menu: Option<Menu>, pub message: String }
+#[non_exhaustive]
+pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions, Other }
+
+#[non_exhaustive]
+pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub message: String }
 #[non_exhaustive] pub struct ProtocolError {
     pub menu: Option<Menu>, pub detail: String, pub records: Vec<Record>, pub dropped: Option<Dropped>,
 }
@@ -587,18 +627,31 @@ pub enum TransportError {
     pub op: &'static str, pub limit: Duration, pub menu: Option<Menu>,
     pub records: Vec<Record>, pub dropped: Option<Dropped>,
 }
+impl TimeoutError {
+    pub const CONNECT: &'static str = "ssh-connect";     // connecting, and the enrollment probe
+    pub const REQUEST: &'static str = "request";         // one command and its output
+    pub const SESSION_TTL: &'static str = "session-ttl"; // the session's lifetime
+}
 pub struct Dropped { pub at: usize, pub len: usize }
+
+pub struct ConfigError { /* private */ }
+impl ConfigError { pub fn message(&self) -> &str; }
+impl Display for ConfigError; impl std::error::Error for ConfigError;
 ```
 
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no common algorithm (`Negotiation`, with what the device offered); login refused (`AuthRejected`); a channel or the command refused (`Refused`); the network or SSH failed (`Io`) | Possibly a connection, never a command — but `Refused` |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no common algorithm (`Negotiation`, with what the device offered); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); the connection ended under a session (`Closed`); the network or SSH failed (`Io`) | Possibly a connection, never a command — but `Refused` |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, or output on standard error | The command |
-| `Timeout` | `connect`, `host-key-probe`, `request` or `session-ttl` ran out | Possibly the command |
+| `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
-`menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
+`DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
+`SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`, `Other`. `ConfigError` is what parsing a
+`HostKey`, `HostKeyType` or `ExtraAlgorithm` and `Timeouts::validate` return; it implements
+`std::error::Error`, so `?` carries it into an application's error type, and its message never
+echoes a value. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s
 error says the password was not sent. Every `Display` text is printable.
@@ -625,8 +678,9 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
 ```
 
 - **`connect`**, in order: host, port, user name and `Timeouts` checked (`InvalidOptions`,
-  nothing sent); TCP; key exchange offering only the host-key algorithms of the pinned type;
-  the host key compared with the pin, type and fingerprint, in constant time — a host
+  nothing sent); TCP; key exchange offering the host-key algorithms of the pinned type, or every
+  type when the pin is a bare fingerprint; the host key compared with the pin — its type when
+  the pin has one, and its fingerprint, in constant time — a host
   certificate is refused — `TransportError::HostKey` with `certificate: true`, logged as
   `ssh_host_key_mismatch` with `observed` naming the certificate's key; the login as `<username>+ct`, with the password taken out of its
   secret type into a copy that is wiped after it, and the secret type dropped after the login.
@@ -647,14 +701,25 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;
   `ssh-ed25519`, ECDSA, `rsa-sha2-512`, `rsa-sha2-256` and `ssh-rsa` host keys; chacha20-poly1305,
   aes256-gcm and aes-ctr; hmac-sha2 with encrypt-then-MAC first. Restricted to the pinned host-key
-  type. Each `ExtraAlgorithm` is appended after the defaults of its kind, and logged at `warn`
-  (`ssh_extra_algorithms`). Strict key exchange is always asked for. No null cipher, no 3DES.
+  type, when the pin has one. Each `ExtraAlgorithm` is appended after the defaults of its kind,
+  and logged at `warn` (`ssh_extra_algorithms`); `ExtraAlgorithm::LEGACY` is the set an older
+  device needs. Strict key exchange is always asked for. No null cipher, no 3DES. Compression is
+  set to `none` explicitly. **The default lists follow the russh features of the application's
+  whole build:** cargo unifies features, so if another crate in the tree enables, for example,
+  russh's post-quantum key exchanges, `russh::Preferred::DEFAULT` — and so this crate's list —
+  includes them; `algorithms()` reports the lists as built.
 - **`algorithms`** returns the four lists a connection offers for `key_type` and `extra`,
   in order of preference, by SSH name; `Algorithms` holds them.
 - **`observe_host_key`** takes no credential and no policy: it runs the key exchange, keeps the
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`
-  (`host-key-probe`).
+  (`ssh-connect`). The `HostKey` it returns always has its type: `Display` gives the typed
+  form, `ssh-ed25519 SHA256:…`, and `fingerprint()` the bare one. An application may store
+  either, and parse it back with `str::parse::<HostKey>()`; the typed form also restricts the
+  negotiation.
+- **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
+- **A connection that ends** under an established session — while a command runs, or when a
+  channel cannot be opened on it — is `TransportError::Closed`, logged as `ssh_session_failed`.
 
 ---
 
@@ -676,8 +741,10 @@ password, a field's value, or device text the parser has not accepted.
 | `ssh_host_key_verified` | debug | `host_key` |
 | `ssh_host_key_mismatch` | warn | `pinned`, `observed` |
 | `ssh_connect_failed`, `ssh_host_key_probe_failed` | warn | `host`, `error` |
-| `ssh_auth_failed` | warn | `host`, `username`, `remaining_methods` |
+| `ssh_auth_failed` | warn | `host`, `username`, `partial_success`, `remaining_methods` |
 | `ssh_session_established` | info | `host`, `username` |
+| `ssh_session_failed` | warn | `error` — the connection ended under a session |
+| `ssh_session_closed` | info | — `close` ended the session |
 | `ssh_host_key_probe`, `ssh_host_key_observed` | info | `host`, `port`, (`host_key`) |
 
 ---

@@ -67,6 +67,8 @@ pub(crate) struct Failure {
 pub(crate) struct DeviceMessage {
     /// The path word a `bad command name` error names; `None` for the other errors.
     pub(crate) bad_command: Option<String>,
+    /// Which error line it is.
+    pub(crate) kind: crate::error::DeviceErrorKind,
     /// The whole line, without trailing spaces. It holds only printable ASCII.
     pub(crate) line: String,
 }
@@ -550,7 +552,8 @@ pub(crate) fn device_message(out: &[u8]) -> Option<DeviceMessage> {
         return None;
     }
     let core = strip_position(line);
-    let bad_command = if let Some(word) = core.strip_prefix("bad command name ") {
+    use crate::error::DeviceErrorKind as Kind;
+    let (bad_command, kind) = if let Some(word) = core.strip_prefix("bad command name ") {
         if word.is_empty()
             || !word
                 .bytes()
@@ -558,21 +561,24 @@ pub(crate) fn device_message(out: &[u8]) -> Option<DeviceMessage> {
         {
             return None;
         }
-        Some(word.to_string())
-    } else if matches!(
-        core,
-        "syntax error" | "expected end of command" | "not enough permissions"
-    ) || core
-        .strip_prefix("not enough permissions (")
-        .and_then(|rest| rest.strip_suffix(')'))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        (Some(word.to_string()), Kind::BadCommand)
+    } else if core == "syntax error" {
+        (None, Kind::SyntaxError)
+    } else if core == "expected end of command" {
+        (None, Kind::ExpectedEnd)
+    } else if core == "not enough permissions"
+        || core
+            .strip_prefix("not enough permissions (")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     {
-        None
+        (None, Kind::NotEnoughPermissions)
     } else {
         return None;
     };
     Some(DeviceMessage {
         bad_command,
+        kind,
         line: line.to_string(),
     })
 }

@@ -33,7 +33,7 @@ use russh::keys::ssh_key::public::KeyData;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKeyOrCertificate};
 use tokio::time::timeout;
 
-use crate::error::{GateError, TransportError};
+use crate::error::{GateError, TimeoutError, TransportError};
 use crate::transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, TERMINAL_SUFFIX, Timeouts, Transport, check_host, check_username,
@@ -190,7 +190,8 @@ fn preferred(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> russh::
         host_key_certificates: std::borrow::Cow::Borrowed(&[]),
         cipher: cipher.into(),
         mac: mac.into(),
-        ..default
+        // No compression, set explicitly rather than taken from the library's default.
+        compression: std::borrow::Cow::Borrowed(&[russh::compression::NONE]),
     }
 }
 
@@ -250,7 +251,7 @@ impl russh::client::Handler for ClientHandler {
             return Ok(observed.is_some());
         };
         let matches = observed.as_ref().is_some_and(|seen| {
-            seen.key_type() == pinned.key_type()
+            pinned.key_type().is_none_or(|t| seen.key_type() == Some(t))
                 && krypto::ct_eq(
                     seen.fingerprint().as_bytes(),
                     pinned.fingerprint().as_bytes(),
@@ -340,7 +341,7 @@ impl Clock {
     async fn run<T>(&self, step: impl Future<Output = T>) -> Result<T, GateError> {
         let now = Instant::now();
         if now >= self.deadline {
-            return Err(GateError::timeout("session-ttl", self.total));
+            return Err(GateError::timeout(TimeoutError::SESSION_TTL, self.total));
         }
         let left = self.phase_by.saturating_duration_since(now);
         if left.is_zero() {
@@ -350,7 +351,7 @@ impl Clock {
             .await
             .map_err(|_| {
                 if Instant::now() >= self.deadline {
-                    GateError::timeout("session-ttl", self.total)
+                    GateError::timeout(TimeoutError::SESSION_TTL, self.total)
                 } else {
                     GateError::timeout(self.op, self.phase)
                 }
@@ -456,10 +457,10 @@ impl RusshTransport {
         } = options;
         check_host(&host, port)
             .and_then(|()| check_username(&username))
-            .map_err(|reason| refuse("ssh_connect_refused", reason))?;
+            .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
         timeouts
             .validate()
-            .map_err(|reason| refuse("ssh_connect_refused", reason))?;
+            .map_err(|reason| refuse("ssh_connect_refused", reason.to_string()))?;
         tracing::info!(
             event = "ssh_connect",
             host = %host,
@@ -470,11 +471,11 @@ impl RusshTransport {
         );
         log_extra(&host, &extra_algorithms);
 
-        let (clock, deadline) = Clock::start(&timeouts, "connect");
+        let (clock, deadline) = Clock::start(&timeouts, TimeoutError::CONNECT);
         let config = Arc::new(russh::client::Config {
             // Not what bounds a wait: `Clock` does while connecting, and `run` after.
             inactivity_timeout: Some(timeouts.total),
-            preferred: preferred(Some(host_key.key_type()), &extra_algorithms),
+            preferred: preferred(host_key.key_type(), &extra_algorithms),
             ..Default::default()
         });
         let observed = Arc::new(Mutex::new(Seen::default()));
@@ -522,12 +523,14 @@ impl RusshTransport {
                 event = "ssh_auth_failed",
                 host = %host,
                 username = %username,
+                partial_success,
                 remaining_methods = %methods.join(","),
-                "the device rejected the login"
+                "the device did not let the login through"
             );
             return Err(GateError::Transport(TransportError::AuthRejected {
                 username,
                 remaining_methods: methods,
+                partial_success,
             }));
         }
         tracing::info!(
@@ -599,9 +602,9 @@ async fn exchange(
     let mut eof = false;
     loop {
         let Some(message) = channel.wait().await else {
-            return Err(GateError::Transport(TransportError::Io(
-                "the connection ended before the command did".to_string(),
-            )));
+            return Err(GateError::Transport(TransportError::Closed {
+                detail: "the connection ended before the command did".to_string(),
+            }));
         };
         match message {
             russh::ChannelMsg::Data { data } => out.take(&data, false),
@@ -634,17 +637,20 @@ impl Transport for RusshTransport {
     async fn run(&mut self, command: &Command) -> Result<Output, GateError> {
         let now = Instant::now();
         if now >= self.deadline {
-            return Err(GateError::timeout("session-ttl", self.timeouts.total));
+            return Err(GateError::timeout(
+                TimeoutError::SESSION_TTL,
+                self.timeouts.total,
+            ));
         }
         let left = self.deadline - now;
         let (budget, op, limit) = if self.timeouts.per_request <= left {
             (
                 self.timeouts.per_request,
-                "request",
+                TimeoutError::REQUEST,
                 self.timeouts.per_request,
             )
         } else {
-            (left, "session-ttl", self.timeouts.total)
+            (left, TimeoutError::SESSION_TTL, self.timeouts.total)
         };
         let mut out = Collected::default();
         let mut channel = None;
@@ -661,7 +667,19 @@ impl Transport for RusshTransport {
                 }
                 OutputEnd::TimedOut { op, limit }
             }
-            Ok(Err(e)) => return Err(e),
+            Ok(Err(e)) => {
+                // A failure on a connection that has ended is the end of the session.
+                let e = match e {
+                    GateError::Transport(TransportError::Io(detail)) if self.handle.is_closed() => {
+                        GateError::Transport(TransportError::Closed { detail })
+                    }
+                    other => other,
+                };
+                if matches!(e, GateError::Transport(TransportError::Closed { .. })) {
+                    tracing::warn!(event = "ssh_session_failed", error = %e, "the SSH connection failed");
+                }
+                return Err(e);
+            }
             Ok(Ok(())) if out.dropped > 0 => OutputEnd::Overflow {
                 dropped: out.dropped,
             },
@@ -679,7 +697,12 @@ impl Transport for RusshTransport {
                 .disconnect(russh::Disconnect::ByApplication, "", "en"),
         )
         .await;
+        tracing::info!(event = "ssh_session_closed", "SSH session closed");
         Ok(())
+    }
+
+    fn is_closed(&self) -> bool {
+        self.handle.is_closed() || Instant::now() >= self.deadline
     }
 
     fn host_key(&self) -> Option<HostKey> {
@@ -700,7 +723,7 @@ impl Transport for RusshTransport {
 /// offers every type, and the device picks — Ed25519 first, as russh prefers it.
 /// `extra` are algorithms outside the default set, for a device that needs them. The
 /// probe runs under `timeouts.connect`, never past `timeouts.total`; running out is a
-/// `host-key-probe` timeout.
+/// `ssh-connect` timeout ([`TimeoutError::CONNECT`]).
 pub async fn observe_host_key(
     host: &str,
     port: u16,
@@ -708,10 +731,11 @@ pub async fn observe_host_key(
     extra: &[ExtraAlgorithm],
     timeouts: &Timeouts,
 ) -> Result<HostKey, GateError> {
-    check_host(host, port).map_err(|reason| refuse("ssh_host_key_probe_refused", reason))?;
+    check_host(host, port)
+        .map_err(|reason| refuse("ssh_host_key_probe_refused", reason.to_string()))?;
     timeouts
         .validate()
-        .map_err(|reason| refuse("ssh_host_key_probe_refused", reason))?;
+        .map_err(|reason| refuse("ssh_host_key_probe_refused", reason.to_string()))?;
     tracing::info!(
         event = "ssh_host_key_probe",
         host = %host,
@@ -719,7 +743,7 @@ pub async fn observe_host_key(
         "observing the host key without authenticating (enrollment)"
     );
     log_extra(host, extra);
-    let (clock, _) = Clock::start(timeouts, "host-key-probe");
+    let (clock, _) = Clock::start(timeouts, TimeoutError::CONNECT);
     let config = Arc::new(russh::client::Config {
         inactivity_timeout: Some(timeouts.connect.min(timeouts.total)),
         preferred: preferred(key_type, extra),

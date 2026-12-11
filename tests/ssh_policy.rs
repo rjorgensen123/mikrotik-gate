@@ -52,6 +52,14 @@ fn the_default_set_is_the_ssh_librarys_restricted_to_the_pinned_type() {
         assert!(!in_defaults && offered, "{name}");
     }
     assert_eq!(extended.kex[..defaults.kex.len()], defaults.kex[..]);
+    // The legacy set is the SHA-1 and CBC algorithms, all of them extras.
+    for legacy in ExtraAlgorithm::LEGACY {
+        assert!(ExtraAlgorithm::ALL.contains(legacy));
+        assert!(
+            legacy.name().contains("sha1") || legacy.name().contains("cbc"),
+            "{legacy}"
+        );
+    }
     for list in [&extended.cipher, &extended.mac] {
         assert!(
             !list

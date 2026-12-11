@@ -172,13 +172,24 @@ async fn the_login_carries_the_crates_suffix_and_a_rejection_names_the_methods()
         .expect("the pinned key and the right password log in");
     assert_eq!(*logins.lock().unwrap(), ["reader+ct"]);
 
+    // A bare fingerprint, as an application may store it, pins the same key.
+    let (port, logins) = start().await;
+    let bare = HostKey::fingerprint_only(server_pin().fingerprint()).unwrap();
+    RusshTransport::connect(options(port, bare, PASSWORD))
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the bare fingerprint matches");
+    assert_eq!(logins.lock().unwrap().len(), 1);
+
     let (port, _) = start().await;
     match RusshTransport::connect(options(port, server_pin(), "wrong")).await {
         Err(GateError::Transport(TransportError::AuthRejected {
             username,
             remaining_methods,
+            partial_success,
         })) => {
             assert_eq!(username, "reader");
+            assert!(!partial_success);
             assert!(remaining_methods.iter().any(|m| m == "publickey"));
         }
         Err(e) => panic!("expected a rejected login, got {e}"),
@@ -201,7 +212,7 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         .authorize(Request::list(Menu::SystemIdentity))
         .unwrap();
     match transport.run(authorized.command()).await {
-        Err(GateError::Transport(TransportError::Io(_))) => {}
-        other => panic!("expected an I/O error, got {other:?}"),
+        Err(GateError::Transport(TransportError::Closed { .. })) => {}
+        other => panic!("expected the connection to be closed, got {other:?}"),
     }
 }

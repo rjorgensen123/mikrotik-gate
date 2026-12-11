@@ -9,7 +9,9 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use mikrotik_gate::{GateError, MAX_OUTPUT_BYTES, Menu, Output, OutputEnd, Reply, Value};
+use mikrotik_gate::{
+    DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, Output, OutputEnd, Reply, Value,
+};
 
 const DATA_POINTS: &[Menu] = &[
     Menu::SystemIdentity,
@@ -175,16 +177,29 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
     // v7 with IPv6 disabled: the menu exists, and is empty.
     let empty = read(&policy, Menu::Ipv6Address, out(V7_IPV6_DISABLED)).unwrap();
     assert!(!empty.is_absent() && records(&empty).is_empty());
-    // Another word, or a menu that may not be absent: a device error.
-    for (menu, line) in [
-        (Menu::SystemRouterboard, NO_IPV6),
+    // Another word, or a menu that may not be absent: a device error, with its kind.
+    for (menu, line, kind) in [
+        (
+            Menu::SystemRouterboard,
+            NO_IPV6,
+            DeviceErrorKind::BadCommand,
+        ),
         (
             Menu::Interface,
             "bad command name interface (line 1 column 2)\r\n",
+            DeviceErrorKind::BadCommand,
+        ),
+        (
+            Menu::Interface,
+            "not enough permissions (9)\r\n",
+            DeviceErrorKind::NotEnoughPermissions,
         ),
     ] {
         match read(&policy, menu, out(line)) {
-            Err(GateError::Device(e)) => assert_eq!(e.message, line.trim_end()),
+            Err(GateError::Device(e)) => {
+                assert_eq!(e.message, line.trim_end());
+                assert_eq!(e.kind, kind);
+            }
             other => panic!("{menu}: expected a device error, got {other:?}"),
         }
     }

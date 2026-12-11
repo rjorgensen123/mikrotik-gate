@@ -241,9 +241,29 @@ impl<T: Transport> Session<T> {
     /// and [`Authorized::read`] reads what came back.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
         let authorized = self.policy.authorize(request)?;
-        tracing::debug!(event = "request_sent", menu = %authorized.menu(), "request sent");
-        let output = self.transport.run(authorized.command()).await?;
+        let menu = authorized.menu();
+        tracing::debug!(event = "request_sent", menu = %menu, "request sent");
+        let output = self
+            .transport
+            .run(authorized.command())
+            .await
+            .map_err(|e| match e {
+                // A refusal of the transport's own clock names the menu it refused.
+                GateError::Timeout(mut timeout) if timeout.menu.is_none() => {
+                    timeout.menu = Some(menu);
+                    GateError::Timeout(timeout)
+                }
+                other => other,
+            })?;
         authorized.read(output)
+    }
+
+    /// Whether the session can no longer send: its connection has ended, or its lifetime
+    /// ([`Timeouts::total`](crate::Timeouts::total)) has passed. A closed session answers
+    /// every further request with an error; the next task opens a new session, with a
+    /// fresh password. A session over a transport that cannot tell says `false`.
+    pub fn is_closed(&self) -> bool {
+        self.transport.is_closed()
     }
 
     /// End the session and its connection. It returns no device text.
@@ -320,6 +340,7 @@ fn read_version(output: Output) -> Result<String, GateError> {
     if let Some(message) = parse::device_message(text) {
         return Err(GateError::Device(DeviceError {
             menu: None,
+            kind: message.kind,
             message: message.line,
         }));
     }
@@ -422,6 +443,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
         }
         return Err(GateError::Device(DeviceError {
             menu: Some(menu),
+            kind: message.kind,
             message: message.line,
         }));
     }

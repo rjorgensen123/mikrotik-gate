@@ -19,7 +19,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use krypto::SecretString;
 
-use crate::error::GateError;
+use crate::error::{ConfigError, GateError};
 use crate::wire::printable;
 
 /// The most output the crate holds for one command: 8 MiB, standard output and standard
@@ -70,7 +70,8 @@ pub enum OutputEnd {
     /// A time limit ran out while the device was still writing. `op` and `limit` are
     /// those of [`TimeoutError`](crate::TimeoutError).
     TimedOut {
-        /// The operation that ran out: `"request"` or `"session-ttl"`.
+        /// The operation that ran out: [`TimeoutError::REQUEST`](crate::TimeoutError::REQUEST)
+        /// or [`TimeoutError::SESSION_TTL`](crate::TimeoutError::SESSION_TTL).
         op: &'static str,
         /// The limit that ran out.
         limit: Duration,
@@ -162,6 +163,12 @@ pub trait Transport: Send + Sized {
     fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> {
         Vec::new()
     }
+
+    /// Whether the transport can no longer run a command: its connection has ended or its
+    /// lifetime has passed. `false` by default, for a transport that cannot tell.
+    fn is_closed(&self) -> bool {
+        false
+    }
 }
 
 /// The type of an SSH host key, by the name OpenSSH gives it.
@@ -210,54 +217,72 @@ impl fmt::Display for HostKeyType {
 }
 
 impl FromStr for HostKeyType {
-    type Err = String;
+    type Err = ConfigError;
 
-    fn from_str(name: &str) -> Result<Self, String> {
+    fn from_str(name: &str) -> Result<Self, ConfigError> {
         HostKeyType::ALL
             .iter()
             .copied()
             .find(|t| t.name() == name)
             .ok_or_else(|| {
-                format!(
+                ConfigError::new(format!(
                     "«{}» is not a host-key type — one of ssh-ed25519, ecdsa-sha2-nistp256, \
                      ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, ssh-rsa",
                     printable(name)
-                )
+                ))
             })
     }
 }
 
-/// A host key: its type and its SHA-256 fingerprint, in the form OpenSSH shows it —
-/// `SHA256:` followed by 43 base64 characters. As a pin it is what the device must
-/// present; observed, it is what the device did present.
+/// A host key: its SHA-256 fingerprint, in the form OpenSSH shows it — `SHA256:`
+/// followed by 43 base64 characters — and, when known, its type. As a pin it is what the
+/// device must present; observed, it is what the device did present, always with its
+/// type.
 ///
-/// It reads and writes as `<type> <fingerprint>`:
-/// `ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`.
+/// It reads and writes as `<type> <fingerprint>`, or as the bare fingerprint:
+/// `ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`, or
+/// `SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`. An application may store either
+/// form; the typed form is stricter. Pinned with a type, the negotiation offers only that
+/// type's host-key algorithms. Pinned without, every type is offered and the fingerprint
+/// alone is compared: RouterOS presents one host key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HostKey {
-    key_type: HostKeyType,
+    key_type: Option<HostKeyType>,
     fingerprint: String,
+}
+
+fn checked_fingerprint(fingerprint: &str) -> Result<String, ConfigError> {
+    if is_fingerprint(fingerprint) {
+        Ok(fingerprint.to_string())
+    } else {
+        Err(ConfigError::new(
+            "the host-key fingerprint is not of the form SHA256: followed by 43 base64 \
+             characters, as OpenSSH and observe_host_key give it",
+        ))
+    }
 }
 
 impl HostKey {
     /// A host key from its type and fingerprint. A fingerprint not of the form
     /// `SHA256:` and 43 base64 characters is refused, without echoing it.
-    pub fn new(key_type: HostKeyType, fingerprint: &str) -> Result<HostKey, String> {
-        if !is_fingerprint(fingerprint) {
-            return Err(
-                "the host-key fingerprint is not of the form SHA256: followed by 43 \
-                 base64 characters, as OpenSSH and observe_host_key give it"
-                    .to_string(),
-            );
-        }
+    pub fn new(key_type: HostKeyType, fingerprint: &str) -> Result<HostKey, ConfigError> {
         Ok(HostKey {
-            key_type,
-            fingerprint: fingerprint.to_string(),
+            key_type: Some(key_type),
+            fingerprint: checked_fingerprint(fingerprint)?,
         })
     }
 
-    /// The key's type.
-    pub fn key_type(&self) -> HostKeyType {
+    /// A host key from its fingerprint alone, as an application may have stored it. A
+    /// fingerprint not of the form `SHA256:` and 43 base64 characters is refused.
+    pub fn fingerprint_only(fingerprint: &str) -> Result<HostKey, ConfigError> {
+        Ok(HostKey {
+            key_type: None,
+            fingerprint: checked_fingerprint(fingerprint)?,
+        })
+    }
+
+    /// The key's type, when known. An observed key always has one.
+    pub fn key_type(&self) -> Option<HostKeyType> {
         self.key_type
     }
 
@@ -267,23 +292,25 @@ impl HostKey {
     }
 }
 
+/// `<type> <fingerprint>`, or the bare fingerprint when the type is not known.
 impl fmt::Display for HostKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.key_type, self.fingerprint)
+        match self.key_type {
+            Some(key_type) => write!(f, "{key_type} {}", self.fingerprint),
+            None => f.write_str(&self.fingerprint),
+        }
     }
 }
 
 impl FromStr for HostKey {
-    type Err = String;
+    type Err = ConfigError;
 
-    /// `<type> <fingerprint>`, separated by one space.
-    fn from_str(text: &str) -> Result<Self, String> {
-        let (key_type, fingerprint) = text.split_once(' ').ok_or_else(|| {
-            "a host key is written as its type, a space and its fingerprint: \
-             ssh-ed25519 SHA256:…"
-                .to_string()
-        })?;
-        HostKey::new(key_type.parse()?, fingerprint)
+    /// `<type> <fingerprint>`, separated by one space, or the bare fingerprint.
+    fn from_str(text: &str) -> Result<Self, ConfigError> {
+        match text.split_once(' ') {
+            Some((key_type, fingerprint)) => HostKey::new(key_type.parse()?, fingerprint),
+            None => HostKey::fingerprint_only(text),
+        }
     }
 }
 
@@ -334,6 +361,21 @@ pub enum ExtraAlgorithm {
 }
 
 impl ExtraAlgorithm {
+    /// The SHA-1 and CBC algorithms an older device may need: the SHA-1 key exchanges,
+    /// the AES-CBC ciphers and the SHA-1 MACs. An application that stores a per-device
+    /// «legacy» flag maps it in one line:
+    /// `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec();`.
+    pub const LEGACY: &'static [ExtraAlgorithm] = &[
+        ExtraAlgorithm::KexDhGroup14Sha1,
+        ExtraAlgorithm::KexDhGroupExchangeSha1,
+        ExtraAlgorithm::KexDhGroup1Sha1,
+        ExtraAlgorithm::CipherAes128Cbc,
+        ExtraAlgorithm::CipherAes192Cbc,
+        ExtraAlgorithm::CipherAes256Cbc,
+        ExtraAlgorithm::MacHmacSha1,
+        ExtraAlgorithm::MacHmacSha1Etm,
+    ];
+
     /// Every algorithm a consumer can allow outside the default set.
     pub const ALL: &'static [ExtraAlgorithm] = &[
         ExtraAlgorithm::KexEcdhNistp256,
@@ -376,18 +418,18 @@ impl fmt::Display for ExtraAlgorithm {
 }
 
 impl FromStr for ExtraAlgorithm {
-    type Err = String;
+    type Err = ConfigError;
 
-    fn from_str(name: &str) -> Result<Self, String> {
+    fn from_str(name: &str) -> Result<Self, ConfigError> {
         ExtraAlgorithm::ALL
             .iter()
             .copied()
             .find(|a| a.name() == name)
             .ok_or_else(|| {
-                format!(
+                ConfigError::new(format!(
                     "«{}» is not an algorithm a consumer can allow outside the default set",
                     printable(name)
-                )
+                ))
             })
     }
 }
@@ -420,30 +462,30 @@ impl Timeouts {
 
     /// Check every limit, fail-closed. The message names the limit, the value given and
     /// the range.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), ConfigError> {
         if self.max_total < Self::MIN_CEILING || self.max_total > Self::MAX_CEILING {
-            return Err(format!(
+            return Err(ConfigError::new(format!(
                 "Timeouts::max_total is {:?} — the ceiling must be between {:?} and {:?}; \
                  nothing is clamped",
                 self.max_total,
                 Self::MIN_CEILING,
                 Self::MAX_CEILING
-            ));
+            )));
         }
         if self.total < Duration::from_secs(1) || self.total > self.max_total {
-            return Err(format!(
+            return Err(ConfigError::new(format!(
                 "Timeouts::total is {:?} — a session's lifetime must be at least 1s and at \
                  most max_total ({:?}); nothing is clamped",
                 self.total, self.max_total
-            ));
+            )));
         }
         for (name, value) in [("connect", self.connect), ("per_request", self.per_request)] {
             if value < Duration::from_secs(1) || value > Self::MAX_CEILING {
-                return Err(format!(
+                return Err(ConfigError::new(format!(
                     "Timeouts::{name} is {value:?} — it must be at least 1s and at most {:?}; \
                      nothing is clamped",
                     Self::MAX_CEILING
-                ));
+                )));
             }
         }
         Ok(())
@@ -583,13 +625,24 @@ mod tests {
     const FP: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
 
     #[test]
-    fn a_host_key_reads_and_writes_as_type_and_fingerprint() {
+    fn a_host_key_reads_and_writes_typed_or_bare() {
         let key: HostKey = format!("ssh-ed25519 {FP}").parse().unwrap();
-        assert_eq!(key.key_type(), HostKeyType::Ed25519);
+        assert_eq!(key.key_type(), Some(HostKeyType::Ed25519));
         assert_eq!(key.to_string(), format!("ssh-ed25519 {FP}"));
-        assert!("ssh-ed25519 SHA256:short".parse::<HostKey>().is_err());
-        assert!(format!("ssh-dss {FP}").parse::<HostKey>().is_err());
-        assert!(FP.parse::<HostKey>().is_err());
+        // The bare fingerprint, as an application may have stored it.
+        let bare: HostKey = FP.parse().unwrap();
+        assert_eq!(bare.key_type(), None);
+        assert_eq!(bare.to_string(), FP);
+        assert_eq!(bare.fingerprint(), key.fingerprint());
+        // Every refusal is a ConfigError, an std::error::Error that names no value.
+        for text in [
+            "ssh-ed25519 SHA256:short",
+            "ssh-dss SHA256:x",
+            "SHA256:short",
+        ] {
+            let e: Box<dyn std::error::Error> = Box::new(text.parse::<HostKey>().unwrap_err());
+            assert!(!e.to_string().contains("short"), "{e}");
+        }
     }
 
     #[test]

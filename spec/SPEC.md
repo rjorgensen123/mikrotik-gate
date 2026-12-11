@@ -259,9 +259,10 @@ it to.
 
 - **A connection that authenticates requires a pinned host key.** The consumer supplies the key it
   expects. A connection without one is refused before anything is sent.
-- **The pin carries the key type as well as the fingerprint**, and negotiation is restricted to
-  the pinned type. A device that also holds a key of another type can therefore not produce a
-  false mismatch by presenting that one.
+- **The pin is the fingerprint, and may carry the key type.** With a type, negotiation is
+  restricted to it, so a device that also holds a key of another type cannot produce a false
+  mismatch by presenting that one. Without one, the fingerprint alone is compared: RouterOS
+  presents one host key. An application may store the pin in either form.
 - **A different key is a failure**, never a silent acceptance. The error carries the fingerprint
   the device presented, so the consumer does not need to connect again to see it.
 - **No trust on first use.** The crate never pins a key by itself.

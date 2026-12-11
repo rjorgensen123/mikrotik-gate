@@ -80,8 +80,16 @@ fn parse_args() -> Result<Args, String> {
                     .parse()
                     .map_err(|_| "--port takes a number".to_string())?;
             }
-            "--key-type" => key_type = Some(value("--key-type")?.parse()?),
-            "--allow-algorithm" => extra.push(value("--allow-algorithm")?.parse()?),
+            "--key-type" => {
+                key_type = Some(value("--key-type")?.parse().map_err(|e| format!("{e}"))?);
+            }
+            "--allow-algorithm" => {
+                extra.push(
+                    value("--allow-algorithm")?
+                        .parse()
+                        .map_err(|e| format!("{e}"))?,
+                );
+            }
             "--password" => {
                 return Err("the password is never taken on the command line".to_string());
             }
@@ -97,7 +105,7 @@ fn parse_args() -> Result<Args, String> {
         (false, [host, user, key]) => Mode::Inventory {
             host: host.clone(),
             user: user.clone(),
-            key: key.parse()?,
+            key: key.parse().map_err(|e| format!("{e}"))?,
             password_stdin,
         },
         _ => return Err(USAGE.to_string()),

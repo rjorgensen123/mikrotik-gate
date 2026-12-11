@@ -46,7 +46,17 @@ Every notable change to this crate is recorded here. The format follows
   `/system/routerboard` (`routerboard`), `/ipv6/address` (`ipv6`) and `/system/ntp/key` (`key`).
 - The error model (`GateError` with `PolicyError`, `TransportError`, `DeviceError`,
   `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
-  says how much device output it dropped and where.
+  says how much device output it dropped and where. `DeviceError::kind` (`DeviceErrorKind`)
+  says which console error line it was. `TransportError::Closed` is a connection that ended
+  under a session; `AuthRejected::partial_success` says the password was accepted and more is
+  required. Timeouts are tagged `"ssh-connect"`, `"request"` and `"session-ttl"`
+  (`TimeoutError::CONNECT`, `REQUEST`, `SESSION_TTL`); a session-ttl refusal of a request
+  names the menu. Parsing a host key, key type or algorithm name, and `Timeouts::validate`,
+  return `ConfigError`, an `std::error::Error`.
+- `Session::is_closed`, and the lifecycle in `docs/API.md` §5: which errors leave a session
+  usable and which end it. `ssh_session_closed` and `ssh_session_failed` are logged.
+- `pub use krypto`: an application names the password type as
+  `mikrotik_gate::krypto::SecretString`.
 - The transport abstraction (`Transport`, `Command`, `Output`), with the SSH transport as its
   implementation. A transport builds an `Output`; only the crate can read it, through the parser
   and redaction, so running a transport directly gives no raw device text. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
@@ -65,7 +75,10 @@ Every notable change to this crate is recorded here. The format follows
   status and end-of-file — is an error, never a complete output. A host certificate is
   refused, and the host-key error says so (`certificate`).
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
-  device's host-key type and fingerprint and disconnects without logging in.
+  device's host-key type and fingerprint and disconnects without logging in. A pin may be the
+  typed form, `ssh-ed25519 SHA256:…`, which restricts the negotiation to that type, or the bare
+  fingerprint (`HostKey::fingerprint_only`), compared alone. `ExtraAlgorithm::LEGACY` is the
+  SHA-1 and CBC set an older device needs. Compression is set to none explicitly.
 - `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,
   interfaces with type and state, bonding with members and mode, IPv4 and IPv6 addresses
   with their interfaces, and its version, under a policy of exactly those menus and no
