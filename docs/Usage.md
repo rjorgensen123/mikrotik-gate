@@ -210,7 +210,7 @@ Match on `GateError` without parsing text:
 
 | Variant | What it means | What the device saw |
 |---|---|---|
-| `Policy` | refused by the floor or the policy, or a policy that could not be built | nothing |
+| `Policy` | refused by the floor or the policy, a policy that could not be built, or the output of another command handed to a read | nothing; for the output of another command, that command |
 | `Transport` | options, network, SSH, host key, negotiation, login | a connection; the command only when the failure came while it ran (`Refused`, `Closed`, `Io` on an established connection) |
 | `Device` | the console's own error line, made printable | the command |
 | `Protocol` | output the strict parser could not read | the command |
@@ -249,11 +249,22 @@ assert!(policy.authorize(Request::list(Menu::IpAddress)).is_err()); // nothing t
 let authorized = policy.authorize(Request::list(Menu::SystemIdentity)).unwrap();
 assert_eq!(authorized.command().as_str(), "/system identity print");
 
-// Output captured from a device, with identifying data replaced.
-let output = Output::new(b"  name: router-1\r\n".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+// Output captured from a device, with identifying data replaced, as the answer to the command.
+let output = Output::new(
+    authorized.command(),
+    b"  name: router-1\r\n".to_vec(),
+    Vec::new(),
+    Some(0),
+    OutputEnd::Complete,
+);
 let reply = authorized.read(output).unwrap();
 assert_eq!(reply.records().unwrap().records()[0].text("name"), Some("router-1"));
 ```
+
+An output is bound to the command it answers, and `Authorized::read` reads only the output of
+its own command: the output of another, handed to it, is refused as
+`Policy(OutputOfAnotherCommand)` before anything of it is read, so one menu's secrets are never
+shown under another menu's policy.
 
 The crate has no mock transport and no test mode. What needs a device — the login, the version
 read, absent menus end to end — needs a real device; the automated suite does not cover it.
@@ -329,7 +340,8 @@ flags such as `I` (inactive) and `H` (hardware-offloaded) as the device's legend
 
 **Testing the application without a device.** The crate ships no mock. An application that wants
 offline tests writes its own `Transport` — a few lines that answer `run` with captured output
-through `Output::new` — and opens a session over it with `Session::establish`. **The first `run`
+through `Output::new`, bound to the command `run` was given: the session refuses an output bound
+to another command — and opens a session over it with `Session::establish`. **The first `run`
 is the version read at open** (`VERSION_COMMAND`): answer it with a `/system resource print`
 capture that holds a `version:` line, such as `  version: 7.16.2 (stable)\r\n`; the reads follow
 in order.
@@ -343,9 +355,9 @@ struct Captured(Vec<&'static str>);
 
 #[async_trait]
 impl Transport for Captured {
-    async fn run(&mut self, _command: &Command) -> Result<Output, GateError> {
+    async fn run(&mut self, command: &Command) -> Result<Output, GateError> {
         let text = self.0.remove(0);
-        Ok(Output::new(text.as_bytes().to_vec(), Vec::new(), Some(0), OutputEnd::Complete))
+        Ok(Output::new(command, text.as_bytes().to_vec(), Vec::new(), Some(0), OutputEnd::Complete))
     }
     async fn close(self) -> Result<(), GateError> {
         Ok(())

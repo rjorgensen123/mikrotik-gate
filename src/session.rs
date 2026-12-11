@@ -16,7 +16,9 @@
 //! order, one at a time.
 
 use crate::catalogue::{Menu, Shape};
-use crate::error::{DeviceError, Dropped, GateError, ProtocolError, TimeoutError, TransportError};
+use crate::error::{
+    DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
+};
 use crate::parse::{self, RawRecord};
 use crate::policy::Policy;
 use crate::reply::{Record, Records, Reply};
@@ -157,6 +159,10 @@ impl Authorized {
     /// Read what the device wrote in answer to [`command`](Self::command): through the
     /// strict parser, redacted under the policy. In order:
     ///
+    /// 0. an output bound to another command than [`command`](Self::command) is refused,
+    ///    before anything of it is read, as [`PolicyError::OutputOfAnotherCommand`] with
+    ///    this menu: one menu's output is never read, nor its secrets shown, under another
+    ///    menu's policy;
     /// 1. [`OutputEnd::TimedOut`] is a [`GateError::Timeout`] with the complete records
     ///    of what had arrived (list form only);
     /// 2. [`OutputEnd::Overflow`], or more than [`MAX_OUTPUT_BYTES`], is a
@@ -175,6 +181,9 @@ impl Authorized {
     /// no values.
     pub fn read(self, output: Output) -> Result<Reply, GateError> {
         let menu = self.menu;
+        if output.command != self.command {
+            return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
+        }
         let reply = interpret(menu, output, self.show_secrets).inspect_err(|e| {
             if let GateError::Protocol(p) = e {
                 tracing::debug!(
@@ -227,7 +236,7 @@ impl<T: Transport> Session<T> {
             }
             other => other,
         })?;
-        let version = read_version(output)?;
+        let version = read_version(&command, output)?;
         let facts = Facts {
             version,
             host_key: transport.host_key(),
@@ -440,9 +449,15 @@ fn device_error(menu: Option<Menu>, message: parse::DeviceMessage) -> GateError 
     })
 }
 
-/// The version from the output of [`VERSION_COMMAND`]. Nothing else of it is kept, and
-/// no error carries any of it.
-fn read_version(output: Output) -> Result<String, GateError> {
+/// The version from the output of [`VERSION_COMMAND`], `command`. An output bound to
+/// another command is refused, as a read refuses it, under the menu whose command
+/// [`VERSION_COMMAND`] is. Nothing else of it is kept, and no error carries any of it.
+fn read_version(command: &Command, output: Output) -> Result<String, GateError> {
+    if output.command != *command {
+        return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(
+            Menu::SystemResource,
+        )));
+    }
     let total = output.stdout.len() + output.stderr.len();
     let text = match select(&output, None, false)? {
         Selected::Form(text) => text,
@@ -564,12 +579,18 @@ fn with_shape(
 
 #[cfg(test)]
 mod tests {
-    use super::read_version;
-    use crate::error::GateError;
-    use crate::transport::{Output, OutputEnd};
+    use super::{VERSION_COMMAND, read_version};
+    use crate::catalogue::Menu;
+    use crate::error::{GateError, PolicyError};
+    use crate::transport::{Command, Output, OutputEnd};
+
+    fn version_command() -> Command {
+        Command::new(VERSION_COMMAND.to_string())
+    }
 
     fn out(text: &str) -> Output {
         Output::new(
+            &version_command(),
             text.as_bytes().to_vec(),
             Vec::new(),
             Some(0),
@@ -581,30 +602,53 @@ mod tests {
     /// that gives none, or cannot be read, opens no session and carries nothing of it.
     #[test]
     fn the_version_read_keeps_only_the_version() {
+        let command = version_command();
         let resource = "  uptime: 1d\r\n  version: 6.49.7 (long-term)\r\n  board-name: CHR\r\n";
-        assert_eq!(read_version(out(resource)).unwrap(), "6.49.7 (long-term)");
+        assert_eq!(
+            read_version(&command, out(resource)).unwrap(),
+            "6.49.7 (long-term)"
+        );
         assert!(matches!(
-            read_version(out("bad command name resource (line 1 column 9)\r\n")),
+            read_version(
+                &command,
+                out("bad command name resource (line 1 column 9)\r\n")
+            ),
             Err(GateError::Device(_))
         ));
         // Standard error alone, not in a form the crate recognises, is refused too.
         let on_stderr = Output::new(
+            &command,
             Vec::new(),
             b"  version: 7.1\r\n".to_vec(),
             Some(1),
             OutputEnd::Complete,
         );
         assert!(matches!(
-            read_version(on_stderr),
+            read_version(&command, on_stderr),
             Err(GateError::Protocol(_))
         ));
         for text in ["  uptime: 1d\r\n", "secret-garbage\r\n", "  version: \r\n"] {
-            match read_version(out(text)) {
+            match read_version(&command, out(text)) {
                 Err(GateError::Protocol(e)) => {
                     assert!(e.records.is_empty() && !format!("{e:?}").contains("garbage"));
                 }
                 other => panic!("{text:?}: expected a protocol error, got {other:?}"),
             }
         }
+        // The output of another command is refused before anything of it is read.
+        let identity = Command::new("/system identity print".to_string());
+        let other = Output::new(
+            &identity,
+            resource.as_bytes().to_vec(),
+            Vec::new(),
+            Some(0),
+            OutputEnd::Complete,
+        );
+        assert!(matches!(
+            read_version(&command, other),
+            Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(
+                Menu::SystemResource
+            )))
+        ));
     }
 }

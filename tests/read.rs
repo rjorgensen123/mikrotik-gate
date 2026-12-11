@@ -9,9 +9,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use mikrotik_gate::{
-    DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, Output, OutputEnd, Reply, Value,
-};
+use mikrotik_gate::{DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, OutputEnd, Reply, Value};
 
 const DATA_POINTS: &[Menu] = &[
     Menu::SystemIdentity,
@@ -230,7 +228,7 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
         Reply::Absent(Menu::SystemNtpKey)
     );
     // On standard error, as the whole output, it reads the same.
-    let on_stderr = Output::new(Vec::new(), NO_IPV6.into(), Some(1), OutputEnd::Complete);
+    let on_stderr = written(Vec::new(), NO_IPV6.into(), Some(1), OutputEnd::Complete);
     assert!(
         read(&policy, Menu::Ipv6Address, on_stderr)
             .unwrap()
@@ -288,7 +286,7 @@ fn hostile_output_is_an_error_without_the_unparsed_text() {
         long_legend.push_str(&format!("  {letter} - y\r\n"));
     }
     long_legend.push_str(" 0  A name=\"a\"\r\n");
-    let cases: Vec<(Menu, Output)> = vec![
+    let cases: Vec<(Menu, Written)> = vec![
         (Menu::Interface, out(&long_legend)),
         (
             Menu::Interface,
@@ -323,11 +321,11 @@ fn hostile_output_is_an_error_without_the_unparsed_text() {
         ),
         (
             Menu::Interface,
-            Output::new(big, Vec::new(), Some(0), OutputEnd::Complete),
+            written(big, Vec::new(), Some(0), OutputEnd::Complete),
         ),
         (
             Menu::Interface,
-            Output::new(
+            written(
                 b"HOSTILE".to_vec(),
                 b"HOSTILE".to_vec(),
                 Some(0),
@@ -358,7 +356,7 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
         other => panic!("expected a protocol error, got {other:?}"),
     }
     let partial = " 0  R name=\"ether1\"\r\n 1  R name=\"ether2\"\r\n 2  R name=\"HOSTILE";
-    let timed_out = Output::new(
+    let timed_out = written(
         partial.into(),
         Vec::new(),
         None,
@@ -407,7 +405,7 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
         ),
         (" 0  R last-link-up-time=jan/02\r\n 1", 0),
     ] {
-        let timed_out = Output::new(
+        let timed_out = written(
             partial.into(),
             Vec::new(),
             None,
@@ -466,7 +464,7 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
         "secretname",
         "hunter2",
     ];
-    let probes: Vec<(Menu, Output)> = vec![
+    let probes: Vec<(Menu, Written)> = vec![
         // A wrapped comment line.
         (
             Menu::Interface,
@@ -475,7 +473,7 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
         // Standard error.
         (
             Menu::Interface,
-            Output::new(
+            written(
                 Vec::new(),
                 b"12 secret words here\r\n".to_vec(),
                 Some(1),
@@ -531,7 +529,7 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
     // Structure shows only on a line the parser started a record on: a second record 0,
     // out of order, is masked whole, its number and flags included.
     let bearing = allowing(&[Menu::SystemLicense, Menu::SnmpCommunity]);
-    let shape_of = |menu: Menu, output: Output| match read(
+    let shape_of = |menu: Menu, output: Written| match read(
         if menu.is_secret_bearing() {
             &bearing
         } else {
@@ -584,7 +582,7 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
         "{community}"
     );
     // Standard error in a secret-bearing menu: masked whole, without lengths or classes.
-    let on_stderr = Output::new(
+    let on_stderr = written(
         Vec::new(),
         b"public a1b2c3\r\n".to_vec(),
         Some(1),

@@ -50,7 +50,10 @@ spec/                 the specification, the policy model and the surveys (not p
 - **`session`** is where the pieces meet. `Session::request` calls `Policy::authorize` before it
   touches the transport, runs the authorized command, and hands the output to
   `Authorized::read`: the choice between the console error, the list form and the properties
-  form, redaction, and the errors that carry only what the parser accepted. `Authorized::read`
+  form, redaction, and the errors that carry only what the parser accepted. An `Output` is
+  bound to the `Command` the transport was given, and `Authorized::read` refuses one bound to
+  another command, so one menu's output is never read, nor its secrets shown, under another
+  menu's authorization; the version read checks the same. `Authorized::read`
   depends only on the output (it also emits log events), which is what the tests call. The version read at open is here
   too.
 - **`transport`** is the boundary below the session. A transport gets a `Command`, which only the
@@ -189,7 +192,7 @@ What each test file covers:
   per single allowed menu, branches and `describe`.
 - `tests/redact.rs` — a listed field, the name rule and unknown fields (any name in a
   secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
-  and a timeout carry.
+  and a timeout carry, and a read that refuses the output of another menu's command.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
   offer, `ExtraAlgorithm::LEGACY` by name, their text form, the refusals before connecting, and

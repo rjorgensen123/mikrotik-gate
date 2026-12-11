@@ -3,7 +3,7 @@
 //!
 //! | Case | Meaning | What the device saw |
 //! |---|---|---|
-//! | [`GateError::Policy`] | The policy refused the request, or a policy could not be built | Nothing |
+//! | [`GateError::Policy`] | The policy refused the request, a policy could not be built, or a read was handed the output of another command | Nothing; for the output of another command, that command |
 //! | [`GateError::Transport`] | The network, SSH, negotiation, the login or the host key failed, or the options were refused | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 //! | [`GateError::Device`] | The device refused or failed the command, in an error form the crate recognises | The command |
 //! | [`GateError::Protocol`] | The device's output could not be read with certainty | The command |
@@ -32,8 +32,8 @@ use crate::wire::printable;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum GateError {
-    /// The policy refused the request, or a policy could not be built. The device saw
-    /// nothing.
+    /// The policy refused the request, or a policy could not be built: the device saw
+    /// nothing. Or a read was handed the output of another command, which it refuses.
     Policy(PolicyError),
     /// The connection: the options were refused before anything was sent, or the
     /// network, SSH, the negotiation, the host key or the login failed.
@@ -46,7 +46,8 @@ pub enum GateError {
     Timeout(TimeoutError),
 }
 
-/// A policy refused, or a policy that could not be built.
+/// A policy refused, a policy that could not be built, or the output of another command
+/// refused by a read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PolicyError {
@@ -61,6 +62,10 @@ pub enum PolicyError {
     RefusedByFloor(Menu),
     /// A request for a menu the policy does not allow.
     NotAllowed(Menu),
+    /// The read of a menu was handed the output of another command: it reads only the
+    /// output of its own command, so one menu's output is never read, nor its secrets
+    /// shown, under another menu's policy. Nothing of the output was read.
+    OutputOfAnotherCommand(Menu),
 }
 
 impl fmt::Display for PolicyError {
@@ -97,6 +102,12 @@ impl fmt::Display for PolicyError {
                      policy, if the application should read it"
                 )
             }
+            PolicyError::OutputOfAnotherCommand(menu) => write!(
+                f,
+                "the read of {menu} was handed the output of another command, and refused \
+                 it; nothing of the output was read — hand each authorization the output of \
+                 its own command"
+            ),
         }
     }
 }
@@ -1051,6 +1062,10 @@ mod tests {
             ),
             (
                 GateError::Policy(PolicyError::FloorMenuNamed(Menu::User)),
+                FixConfig,
+            ),
+            (
+                GateError::Policy(PolicyError::OutputOfAnotherCommand(Menu::Radius)),
                 FixConfig,
             ),
             (io(true), ReconnectLater),

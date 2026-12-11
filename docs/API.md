@@ -106,7 +106,7 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 `GateError` and `TransportError` are `Debug`. `GateError`, `PolicyError`, `TransportError`,
 `DeviceError`, `ProtocolError`, `TimeoutError` and `ConfigError` implement `Display` and
 `std::error::Error`; `Recovery` implements `Display`, a short text for an operator. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
-only `Debug`, which prints lengths, never the device's text: it has no `Clone`, `PartialEq` or
+only `Debug`, which prints the command and lengths, never the device's text: it has no `Clone`, `PartialEq` or
 `Eq`, so the raw text cannot be copied out or probed by comparison. `Session`, `RusshTransport` and
 `ConnectOptions` are not `Clone`. `Session<T>` is `Send`, as every `Transport` is, and so are the
 futures of `Session::connect`, `establish`, `read`, `request` and `close`.
@@ -374,7 +374,7 @@ impl Authorized {
     pub fn menu(&self) -> Menu;
     pub fn shows_secrets(&self) -> bool;
     pub fn command(&self) -> &Command;
-    pub fn read(self, output: Output) -> Result<Reply, GateError>;
+    pub fn read(self, output: Output) -> Result<Reply, GateError>; // only its own command's output
 }
 
 pub struct Session<T: Transport> { /* private */ }
@@ -402,7 +402,9 @@ impl Facts {
 ```
 
 - **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps only the `version` field
-  and discards the rest. A failure of that read — a device error, unrecognised output on standard error, output the parser cannot read,
+  and discards the rest. An output bound to another command is refused as a read refuses it,
+  `Policy(OutputOfAnotherCommand)` with `Menu::SystemResource`, whose command `VERSION_COMMAND`
+  is. A failure of that read — a device error, unrecognised output on standard error, output the parser cannot read,
   no `version` field, a version that is empty or not printable — is the open's error, and the
   session does not exist. Such an error carries no records.
 - **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
@@ -411,6 +413,9 @@ impl Facts {
   `Policy::authorize` first: a floor menu is `Policy(RefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, and the transport is not touched. Then the transport runs
   `Authorized::command`, and `Authorized::read` reads the output:
+  0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`
+     with the authorization's menu, before anything of it is read: one menu's output is never
+     read, nor its secrets shown, under another menu's policy;
   1. `OutputEnd::TimedOut` → `Timeout`, with the complete records of what had arrived (list
      form only) and what was dropped;
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
@@ -481,11 +486,12 @@ pub struct Command { /* private; built only by the crate */ }
 impl Command { pub fn as_str(&self) -> &str; }
 impl Display for Command;
 
-pub struct Output { /* private: standard output, standard error, exit status, end */ }
+pub struct Output { /* private: the command, standard output, standard error, exit status, end */ }
 impl Output {
-    pub fn new(stdout: Vec<u8>, stderr: Vec<u8>, exit_status: Option<u32>, end: OutputEnd) -> Output;
+    pub fn new(command: &Command, stdout: Vec<u8>, stderr: Vec<u8>, exit_status: Option<u32>,
+               end: OutputEnd) -> Output;
 }
-impl Debug for Output; // lengths only, never the device's text
+impl Debug for Output; // the command and lengths, never the device's text
 
 #[non_exhaustive]
 pub enum OutputEnd {
@@ -502,14 +508,21 @@ no clock. A transport the consumer writes gets the same guarantees: it cannot ob
 the policy did not allow, and what it returns goes through the parser and redaction. The crate's
 own implementation is `russh_transport::RusshTransport`.
 
-`Output::new` is how a transport returns what the device wrote; `Command::as_str` is the line to
-send. **An `Output` cannot be read outside the crate**: its fields are private and it has no
+`Output::new` is how a transport returns what the device wrote, bound to the command it was
+given; `Command::as_str` is the line to send. **An output is read only as the answer to its own
+command**: `Authorized::read` refuses an output bound to another command as
+`Policy(OutputOfAnotherCommand)`, and the version read at open does the same, so a transport —
+the crate's or the consumer's — cannot have one menu's output read, or its secrets shown, under
+another menu's policy. **An `Output` cannot be read outside the crate**: its fields are private and it has no
 accessor, so a consumer that runs a transport itself — `RusshTransport::connect` and `run` —
 still gets the device's text only through `Authorized::read`, the parser and redaction:
 
 ```rust,compile_fail,E0616
-use mikrotik_gate::{Output, OutputEnd};
-let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+use mikrotik_gate::{Access, Menu, Output, OutputEnd, Policy, Request};
+let policy = Policy::builder(Access::ReadOnly).allow(Menu::SystemIdentity).build().unwrap();
+let authorized = policy.authorize(Request::list(Menu::SystemIdentity)).unwrap();
+let output = Output::new(authorized.command(), b"secret".to_vec(), Vec::new(), Some(0),
+                         OutputEnd::Complete);
 let raw = output.stdout;
 ```
 
@@ -675,6 +688,7 @@ pub enum PolicyError {
     SecretsForMenuNotAllowed(Menu),
     RefusedByFloor(Menu),
     NotAllowed(Menu),
+    OutputOfAnotherCommand(Menu), // a read handed the output of another command
 }
 
 #[non_exhaustive]
@@ -740,7 +754,7 @@ impl GateError {
 
 | Case | When | What the device saw |
 |---|---|---|
-| `Policy` | A policy could not be built, or the policy refused a request | Nothing |
+| `Policy` | A policy could not be built, the policy refused a request, or a read was handed the output of another command (`OutputOfAnotherCommand`) | Nothing; for the output of another command, that command |
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |

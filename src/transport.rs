@@ -85,40 +85,56 @@ pub enum OutputEnd {
 }
 
 /// What the device wrote in answer to one command. A transport builds it with
-/// [`Output::new`]; only the crate can read it, through the strict parser and
-/// redaction ([`Authorized::read`](crate::Authorized::read)). Nothing of it reaches the
-/// consumer any other way — a consumer that runs a transport itself cannot read the
-/// device's raw text:
+/// [`Output::new`], bound to the command it was given; only the crate can read it, through
+/// the strict parser and redaction ([`Authorized::read`](crate::Authorized::read)), and
+/// only as the answer to that command: an authorization refuses the output of another
+/// command, so one menu's output is never read, nor its secrets shown, under another
+/// menu's policy. Nothing of it reaches the consumer any other way — a consumer that runs
+/// a transport itself cannot read the device's raw text:
 ///
 /// ```compile_fail,E0616
-/// use mikrotik_gate::{Output, OutputEnd};
-/// let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+/// use mikrotik_gate::{Access, Menu, Output, OutputEnd, Policy, Request};
+/// let policy = Policy::builder(Access::ReadOnly).allow(Menu::SystemIdentity).build().unwrap();
+/// let authorized = policy.authorize(Request::list(Menu::SystemIdentity)).unwrap();
+/// let output = Output::new(
+///     authorized.command(),
+///     b"secret".to_vec(),
+///     Vec::new(),
+///     Some(0),
+///     OutputEnd::Complete,
+/// );
 /// let raw = output.stdout;
 /// ```
 ///
 /// It has no `Clone`, `PartialEq` or `Eq`, so the raw text cannot be probed by comparison
 /// either.
 pub struct Output {
+    /// The command the output answers: the one the transport was given.
+    pub(crate) command: Command,
     /// What the device wrote on standard output.
     pub(crate) stdout: Vec<u8>,
     /// What the device wrote on standard error.
     pub(crate) stderr: Vec<u8>,
-    /// The command's exit status, if the device sent one. The session does not read
-    /// meaning into it.
+    /// The command's exit status, if the device sent one. A status other than 0 with
+    /// output that is not a console error the crate recognises is a protocol error.
     pub(crate) exit_status: Option<u32>,
     /// How the output ended.
     pub(crate) end: OutputEnd,
 }
 
 impl Output {
-    /// An output, for a transport to return.
+    /// An output, for a transport to return: what the device wrote in answer to
+    /// `command`, the command the transport was given. It is read only as the answer to
+    /// that command.
     pub fn new(
+        command: &Command,
         stdout: Vec<u8>,
         stderr: Vec<u8>,
         exit_status: Option<u32>,
         end: OutputEnd,
     ) -> Output {
         Output {
+            command: command.clone(),
             stdout,
             stderr,
             exit_status,
@@ -131,6 +147,7 @@ impl Output {
 impl fmt::Debug for Output {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Output")
+            .field("command", &self.command.as_str())
             .field("stdout_len", &self.stdout.len())
             .field("stderr_len", &self.stderr.len())
             .field("exit_status", &self.exit_status)
@@ -145,8 +162,9 @@ impl fmt::Debug for Output {
 /// The time limits in [`Timeouts`] are the transport's to keep; the session has no clock.
 #[async_trait]
 pub trait Transport: Send + Sized {
-    /// Run `command` and return what the device wrote. Commands are run one at a time,
-    /// in order, and an output never holds what belongs to another command.
+    /// Run `command` and return what the device wrote, built with `Output::new(command, …)`:
+    /// the session refuses an output bound to another command. Commands are run one at a
+    /// time, in order, and an output never holds what belongs to another command.
     async fn run(&mut self, command: &Command) -> Result<Output, GateError>;
 
     /// End the connection. It returns no device text.
@@ -736,9 +754,9 @@ impl ConnectOptions {
     /// Check the options without connecting: the host (not empty, no whitespace or
     /// control character), the port (not 0), the user name (not empty, no `+` or control
     /// character) and the time limits ([`Timeouts::validate`]). The first problem is the
-    /// error; its message echoes neither the host nor the user name. Connecting checks the
-    /// same, and refuses with [`TransportError::InvalidOptions`](crate::TransportError)
-    /// before anything is sent.
+    /// error; its message echoes neither the host nor the user name. Connecting runs this
+    /// check, and refuses with [`TransportError::InvalidOptions`](crate::TransportError)
+    /// holding exactly its message, before anything is sent.
     pub fn validate(&self) -> Result<(), ConfigError> {
         check_host(&self.host, self.port)
             .and_then(|()| check_username(&self.username))

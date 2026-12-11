@@ -337,9 +337,33 @@ pub const CHR_LICENSE: &str = "\
          password: chr-account-secret\r
 ";
 
+/// What the device wrote, before a transport binds it to the command it answers with
+/// [`Output::new`]: [`read`] binds it to the command of the authorization it reads with.
+pub struct Written {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    exit_status: Option<u32>,
+    end: OutputEnd,
+}
+
+/// What the device wrote: the arguments of [`Output::new`] after the command.
+pub fn written(
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    exit_status: Option<u32>,
+    end: OutputEnd,
+) -> Written {
+    Written {
+        stdout,
+        stderr,
+        exit_status,
+        end,
+    }
+}
+
 /// A complete output: `text` on standard output, exit status 0.
-pub fn out(text: &str) -> Output {
-    Output::new(
+pub fn out(text: &str) -> Written {
+    written(
         text.as_bytes().to_vec(),
         Vec::new(),
         Some(0),
@@ -347,12 +371,20 @@ pub fn out(text: &str) -> Output {
     )
 }
 
-/// Read `output` as the device's answer to a request for `menu` that `policy` allows:
-/// the policy's authorization, then [`Authorized::read`], as the session does.
-pub fn read(policy: &Policy, menu: Menu, output: Output) -> Result<Reply, GateError> {
+/// Read `written` as the device's answer to a request for `menu` that `policy` allows:
+/// the policy's authorization, the output bound to its command as a transport binds it,
+/// then [`Authorized::read`], as the session does.
+pub fn read(policy: &Policy, menu: Menu, written: Written) -> Result<Reply, GateError> {
     let authorized = policy
         .authorize(Request::list(menu))
         .unwrap_or_else(|e| panic!("the policy refused {menu}: {e}"));
+    let output = Output::new(
+        authorized.command(),
+        written.stdout,
+        written.stderr,
+        written.exit_status,
+        written.end,
+    );
     authorized.read(output)
 }
 

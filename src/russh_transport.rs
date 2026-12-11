@@ -806,7 +806,13 @@ impl Transport for RusshTransport {
             },
             Ok(Ok(())) => OutputEnd::Complete,
         };
-        Ok(Output::new(out.stdout, out.stderr, out.exit_status, end))
+        Ok(Output::new(
+            command,
+            out.stdout,
+            out.stderr,
+            out.exit_status,
+            end,
+        ))
     }
 
     async fn close(self) -> Result<(), GateError> {

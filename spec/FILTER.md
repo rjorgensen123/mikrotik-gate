@@ -269,7 +269,8 @@ Rules for building a policy:
   floor menus it does not cover.
 - **Showing secrets names single menus only** — never a subtree, never globally — and only menus
   the policy also allows. A program that needs one menu's secrets does not get another's because
-  it sits nearby.
+  it sits nearby. Nor through another menu's read: a read takes only the output of its own
+  menu's command, and refuses one bound to another command before anything of it is read.
 - **Named sets** for common cases may be offered by the crate. The one it offers is the inventory
   set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
   meaning across releases — a later release does not add to it. The consumer allows its menus one

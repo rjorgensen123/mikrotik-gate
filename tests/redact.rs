@@ -8,7 +8,9 @@ mod common;
 use common::*;
 use std::time::Duration;
 
-use mikrotik_gate::{Access, GateError, Menu, Output, OutputEnd, Policy, REDACTED, Value};
+use mikrotik_gate::{
+    Access, GateError, Menu, Output, OutputEnd, Policy, PolicyError, REDACTED, Request, Value,
+};
 
 fn radius(show: bool) -> Policy {
     let builder = Policy::builder(Access::ReadOnly).allow(Menu::Radius);
@@ -47,6 +49,39 @@ fn a_listed_field_is_redacted_in_place_unless_shown() {
     let record = &shown.records().unwrap().records()[0];
     assert_eq!(record.text("secret"), Some("s3cr3t-radius"));
     assert_eq!(record.text("new-auth-token"), Some("tok-123"));
+}
+
+/// Secrets shown for one menu never show another's: the output of the `/radius` command,
+/// handed to the read of `/snmp/community`, whose secrets the policy shows, is refused
+/// before anything of it is read.
+#[test]
+fn a_read_refuses_the_output_of_another_command() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Radius)
+        .allow(Menu::SnmpCommunity)
+        .show_secrets(Menu::SnmpCommunity)
+        .build()
+        .unwrap();
+    let radius = policy.authorize(Request::list(Menu::Radius)).unwrap();
+    let snmp = policy
+        .authorize(Request::list(Menu::SnmpCommunity))
+        .unwrap();
+    let output = Output::new(
+        radius.command(),
+        RADIUS.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    match snmp.read(output) {
+        Err(e @ GateError::Policy(PolicyError::OutputOfAnotherCommand(Menu::SnmpCommunity))) => {
+            let shown = format!("{e} {e:?}");
+            for word in ["s3cr3t", "tok-123", "192.0.2.10", "/radius"] {
+                assert!(!shown.contains(word), "{word} in {shown}");
+            }
+        }
+        other => panic!("expected the output to be refused, got {other:?}"),
+    }
 }
 
 #[test]
@@ -119,7 +154,7 @@ fn redaction_reaches_the_records_an_error_carries() {
     }
     // The records a timeout carries are redacted the same way.
     let partial = format!("{RADIUS} 1   service=login secret=\"s3cr3t-two");
-    let timed_out = Output::new(
+    let timed_out = written(
         partial.into_bytes(),
         Vec::new(),
         None,
