@@ -786,6 +786,12 @@ from reading.
   have to establish. Scheduled self-restore has known pitfalls [MI §10].
 - A decision, stated in its own specification, on whether writing needs any escape from the floor.
 
+### 12.5 SNMP v3 configuration
+
+Reading the SNMP v3 configuration in full. Its authentication and encryption passwords
+(`authentication-password`, `encryption-password` in `/snmp/community`) stay redacted until SNMP v3
+is taken up; the crate's SNMP scope is v2c, whose community name is shown (FILTER-v1 §5).
+
 ## 13. Non-goals
 
 These are not gaps. They keep the crate small enough to reason about.

@@ -188,7 +188,8 @@ fn a_branch_with_floor_menus_is_accepted_and_says_what_it_does_not_cover() {
         [
             Menu::SystemIdentity,
             Menu::SystemResource,
-            Menu::SystemRouterboard
+            Menu::SystemRouterboard,
+            Menu::SystemNtpKey
         ]
     );
     let text = policy.describe();

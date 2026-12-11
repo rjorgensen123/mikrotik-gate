@@ -13,7 +13,7 @@ Every notable change to this crate is recorded here. The format follows
 - The catalogue (`Menu`, `Branch`, `MenuClass`, `Shape`). Allowable: `/system/identity`,
   `/system/resource`, `/system/routerboard` (may be absent: `routerboard`), `/interface`,
   `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address` (may be absent:
-  `ipv6`), `/radius` and `/snmp/community`. Under the floor, refused under every policy:
+  `ipv6`), `/radius`, `/snmp/community` and `/system/ntp/key`. Under the floor, refused under every policy:
   `/user`, `/user/group`, `/user/ssh-keys`, `/file`, `/system/backup`, `/system/script`,
   `/system/script/environment` and `/system/scheduler`. Each menu gives the exact command the
   crate sends for it.
@@ -22,10 +22,17 @@ Every notable change to this crate is recorded here. The format follows
   show secrets for. A policy that names a floor menu, or any access level other than
   read-only, fails to build; `Access::ReadWrite` fails as not implemented.
 - Redaction by the crate's own list (`SENSITIVE_FIELDS`, `SECRET_HINTS`, `REDACTED`):
-  MikroTik's list of menus with sensitive parameters, and the crate's additions — the SNMP
-  community name, the change history's `action`, `undo` and `redo`, and fields that hold
-  script source. Unknown fields are redacted in a secret-bearing menu, and elsewhere when
+  MikroTik's list of menus with sensitive parameters, and the crate's additions — the change
+  history's `action`, `undo` and `redo`, and fields that hold script source. Unknown fields are redacted in a secret-bearing menu, and elsewhere when
   their name suggests a secret; the reply lists them.
+- Two fields are deliberately shown, not redacted (FILTER §5): the SNMP community `name` in
+  `/snmp/community`, and the NTP authentication key `key-val` in `/system/ntp/key`, which
+  MikroTik's list marks sensitive. Both are commonly treated as sensitive, and both must be
+  readable: an operator needs the value to troubleshoot, to put it on new devices and to roll
+  out new devices; anyone who can log in to the device can almost always see it anyway; and a
+  v2c community grants read access only. They are ordinary fields of their menus, so the name rule for unknown
+  fields does not catch them; `community` is not among `SECRET_HINTS`. The SNMP v3
+  `authentication-password` and `encryption-password` stay redacted.
 - The strict parser for the console's list form (`print detail without-paging`) and
   properties form (`print`), and for the console's own error lines.
 - The session (`Session`, `Request`, `Operation`, `Facts`): opened with a policy, it reads

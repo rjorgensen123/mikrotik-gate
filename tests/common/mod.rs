@@ -231,6 +231,21 @@ Flags: X - disabled \r
      accounting-port=1813 timeout=300ms new-auth-token=\"tok-123\" \r
 ";
 
+/// CONSTRUCTED: `/snmp community print detail without-paging`: a v2c community and the two
+/// SNMP v3 passwords, sent in clear.
+pub const SNMP_COMMUNITY: &str = "\
+Flags: * - default \r
+ 0 * name=\"public-ro\" addresses=192.0.2.0/24 security=none read-access=yes write-access=no \r
+     authentication-protocol=SHA1 encryption-protocol=AES \r
+     authentication-password=\"v3-auth-secret\" encryption-password=\"v3-priv-secret\" \r
+";
+
+/// CONSTRUCTED: `/system ntp key print detail without-paging` (v7): one NTP
+/// authentication key.
+pub const NTP_KEYS: &str = "\
+ 0   key-id=1 key-type=sha1 key-val=\"ntp-shared-value\" \r
+";
+
 /// A complete output on standard output.
 pub fn out(text: &str) -> Output {
     Output::stdout(text)

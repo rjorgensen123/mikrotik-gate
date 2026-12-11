@@ -168,9 +168,22 @@ The crate adds, by its own decision:
 
 | Where | Field | Reason |
 |---|---|---|
-| SNMP communities | the community name | For SNMP v1 and v2c the community is the credential [MI §11] |
 | `/system/history` | `action`, `undo`, `redo` [MI §9] | They record changes, and a change can set a secret |
 | Any menu | a field that holds script source or command text | Code and commands can carry any secret |
+
+**Deliberately not treated as secret, by the owner's decision.** Both fields below are commonly
+treated as highly sensitive, but they must be readable. An operator must be able to see the value
+to troubleshoot when SNMP, or NTP authentication, does not answer, to put it on new devices, and
+to roll out new devices. Anyone who can log in to the device can almost always see the value
+anyway, so redacting it in what this crate returns protects nothing and only gets in the way. An
+SNMP v2c community grants read access to the device's SNMP data, not write, and the crate's SNMP
+scope is v2c; SNMP v3 is a later direction (SPEC §12.5), and its authentication and encryption
+passwords stay redacted until it is taken up.
+
+| Where | Field | Reason |
+|---|---|---|
+| `/snmp/community` | `name`, the community name | It must be visible to whoever reads the SNMP configuration. The SNMP v3 passwords in the same menu, `authentication-password` and `encryption-password`, stay on the list |
+| `/system/ntp/key` | `key-val`, the NTP authentication key | It must be shown, although MikroTik's list marks it sensitive. It is classified as an ordinary field, so the name rule for unknown fields (section 6) does not catch it either |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
@@ -191,8 +204,9 @@ So:
 - **In a secret-bearing menu, an unknown field is redacted.** The menu is known to hold secrets,
   and a new field in it is treated as one until classified.
 - **In any other menu, an unknown field is redacted if its name suggests a secret** — it contains
-  `password`, `pass`, `secret`, `key`, `passphrase`, `psk`, `pin`, `token`, `community` or
-  `credential`. Otherwise it is passed.
+  `password`, `pass`, `secret`, `key`, `passphrase`, `psk`, `pin`, `token` or `credential`.
+  Otherwise it is passed. `community` is not among them: the community name is not treated as
+  secret (section 5).
 - **The reply makes visible which fields the crate did not know**, so the catalogue can be brought
   up to date. How is the developer's choice.
 

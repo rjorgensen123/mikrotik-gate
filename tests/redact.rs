@@ -6,9 +6,7 @@
 mod common;
 
 use common::*;
-use mikrotik_gate::{
-    Access, GateError, Menu, Output, OutputEnd, Policy, REDACTED, SENSITIVE_FIELDS, Value,
-};
+use mikrotik_gate::{Access, GateError, Menu, Output, OutputEnd, Policy, REDACTED, Value};
 
 fn radius(show: bool) -> Policy {
     let builder = Policy::builder(Access::ReadOnly).allow(Menu::Radius);
@@ -105,12 +103,9 @@ async fn every_listed_field_of_a_catalogued_menu_is_redacted() {
             "{menu}"
         );
     }
-    // The community name is the crate's own addition.
-    assert!(
-        SENSITIVE_FIELDS
-            .iter()
-            .any(|s| s.menu == "/snmp/community" && s.field == "name")
-    );
+    // The owner's exceptions are not on the list (FILTER §5).
+    assert!(!mikrotik_gate::is_sensitive("/snmp/community", "name"));
+    assert!(!mikrotik_gate::is_sensitive("/system/ntp/key", "key-val"));
 }
 
 #[tokio::test]
@@ -149,4 +144,42 @@ async fn redaction_reaches_the_records_an_error_carries() {
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn the_snmp_community_name_is_shown_and_the_v3_passwords_are_redacted() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SnmpCommunity)
+        .build()
+        .unwrap();
+    let (mut session, _) = open(V7_HAP_RESOURCE, vec![out(SNMP_COMMUNITY)], policy).await;
+    let reply = session.read(Menu::SnmpCommunity).await.unwrap();
+    let record = &reply.records().unwrap().records()[0];
+    assert_eq!(record.text("name"), Some("public-ro"));
+    // `*` marks the default entry.
+    assert_eq!(record.flags(), "*");
+    assert!(record.field("name").unwrap().is_known());
+    assert!(record.get("authentication-password").unwrap().is_redacted());
+    assert!(record.get("encryption-password").unwrap().is_redacted());
+    assert!(!format!("{reply:?}").contains("v3-"));
+}
+
+#[tokio::test]
+async fn the_ntp_key_value_is_shown() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemNtpKey)
+        .build()
+        .unwrap();
+    let (mut session, sent) = open(V7_HAP_RESOURCE, vec![out(NTP_KEYS)], policy).await;
+    let reply = session.read(Menu::SystemNtpKey).await.unwrap();
+    let record = &reply.records().unwrap().records()[0];
+    // `key-val` holds `key`, which the name rule would catch in an unknown field; it is
+    // a known, ordinary field of this menu.
+    assert_eq!(record.text("key-val"), Some("ntp-shared-value"));
+    assert!(record.field("key-val").unwrap().is_known());
+    assert!(reply.records().unwrap().unknown_fields().is_empty());
+    assert_eq!(
+        sent_commands(&sent)[1],
+        "/system ntp key print detail without-paging"
+    );
 }

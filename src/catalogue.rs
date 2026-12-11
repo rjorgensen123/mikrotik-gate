@@ -47,9 +47,13 @@ pub enum Menu {
     Ipv6Address,
     /// `/radius` — the RADIUS servers. Secret-bearing: `secret`.
     Radius,
-    /// `/snmp/community` — the SNMP communities. Secret-bearing: the community `name`,
-    /// which is the credential for SNMP v1 and v2c, and the v3 passwords.
+    /// `/snmp/community` — the SNMP communities. Secret-bearing: the SNMP v3
+    /// `authentication-password` and `encryption-password`. The community `name` is
+    /// ordinary and shown, by the owner's decision (FILTER §5).
     SnmpCommunity,
+    /// `/system/ntp/key` — the NTP authentication keys. `key-val` is ordinary and shown,
+    /// by the owner's decision (FILTER §5), although MikroTik's list marks it sensitive.
+    SystemNtpKey,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -273,7 +277,9 @@ const RADIUS_FIELDS: &[&str] = &[
     "require-message-auth",
 ];
 
+/// The community `name` is listed here, as ordinary, by the owner's decision (FILTER §5).
 const SNMP_COMMUNITY_FIELDS: &[&str] = &[
+    "name",
     "addresses",
     "security",
     "read-access",
@@ -282,6 +288,10 @@ const SNMP_COMMUNITY_FIELDS: &[&str] = &[
     "encryption-protocol",
     "default",
 ];
+
+/// The fields of `/system/ntp/key`, all ordinary — `key-val` included, by the owner's
+/// decision (FILTER §5), so neither the sensitive list nor the name rule hides it.
+const NTP_KEY_FIELDS: &[&str] = &["key-id", "key-type", "key-val"];
 
 const fn allowable(
     menu: Menu,
@@ -377,6 +387,13 @@ const CATALOGUE: &[Entry] = &[
         None,
         SNMP_COMMUNITY_FIELDS,
     ),
+    allowable(
+        Menu::SystemNtpKey,
+        "/system/ntp/key",
+        Shape::List,
+        None,
+        NTP_KEY_FIELDS,
+    ),
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -417,6 +434,7 @@ impl Menu {
         Menu::Ipv6Address,
         Menu::Radius,
         Menu::SnmpCommunity,
+        Menu::SystemNtpKey,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,

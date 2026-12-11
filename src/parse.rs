@@ -6,7 +6,8 @@
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend line, then the records. A record begins on a line that
-//!   starts with its number — 0, 1, 2, in order — followed by its flag letters, and then
+//!   starts with its number — 0, 1, 2, in order — followed by its flags (letters, and `*`
+//!   for a default entry), and then
 //!   either a `;;;` comment, which takes the rest of that line, or its first fields. Its
 //!   further fields are on lines that begin with a space. Blank lines separate records.
 //!   A field is `name=value`; a value is either quoted, `"…"`, with the console's
@@ -125,6 +126,11 @@ fn trim_start(line: &[u8]) -> &[u8] {
 fn trim_end(line: &[u8]) -> &[u8] {
     let keep = line.len() - line.iter().rev().take_while(|b| **b == b' ').count();
     &line[..keep]
+}
+
+/// A flag as the console prints it: a letter, or `*`, which marks a default entry.
+fn is_flag(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'*'
 }
 
 fn is_name_start(b: u8) -> bool {
@@ -265,7 +271,7 @@ impl List {
             if token.contains(&b'=') {
                 return self.fields(at, &rest[pos..]);
             }
-            if !token.iter().all(u8::is_ascii_alphabetic) {
+            if !token.iter().all(|b| is_flag(*b)) {
                 return Err(self.fail("something in the flag column that is not a flag", at));
             }
             if let Some((_, record)) = self.current.as_mut() {
@@ -372,7 +378,7 @@ fn parse_legend(text: &[u8]) -> Option<Vec<Flag>> {
         let mut chars = item.chars();
         let letter = chars.next()?;
         let meaning = chars.as_str().strip_prefix(" - ")?;
-        if !letter.is_ascii_alphabetic() || meaning.is_empty() {
+        if !u8::try_from(letter).is_ok_and(is_flag) || meaning.is_empty() {
             return None;
         }
         legend.push(Flag::new(letter, meaning.to_string()));

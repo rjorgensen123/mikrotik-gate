@@ -47,12 +47,17 @@ pub const SECRET_HINTS: &[&str] = &[
     "psk",
     "pin",
     "token",
-    "community",
     "credential",
 ];
 
 /// The crate's list of secret fields: MikroTik's list of menus with sensitive
 /// parameters, as the v7 manual gives it, and the crate's own additions (FILTER §5).
+///
+/// Two fields are deliberately left out, by the owner's decision (FILTER §5): the SNMP
+/// community `name`, and the NTP authentication key `key-val` in `/system/ntp/key`,
+/// although MikroTik's list marks it sensitive. An operator needs both to troubleshoot and
+/// to set up devices, and anyone who can log in to the device can almost always see them. Both are ordinary fields of their catalogued menus, so the name
+/// rule for unknown fields does not catch them either.
 /// A menu with any field here is secret-bearing. The list is public, and may be
 /// tightened in any release.
 pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
@@ -162,7 +167,6 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     s("/snmp/community", "encryption-password"),
     s("/system/backup", "password"),
     s("/system/license", "password"),
-    s("/system/ntp/key", "key-val"),
     s("/system/package/local-update/mirror", "password"),
     s("/system/ssh-exec", "password"),
     s("/system/swos/password", "new-password"),
@@ -181,10 +185,9 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     s("/user-manager/advanced", "paypal-password"),
     s("/user-manager/advanced", "web-private-password"),
     s("/zerotier", "identity"),
-    // The crate's own additions (FILTER §5): the SNMP community is the credential for
-    // v1 and v2c; the change history records changes, and a change can set a secret;
-    // fields that hold script source or command text can carry any secret.
-    s("/snmp/community", "name"),
+    // The crate's own additions (FILTER §5): the change history records changes, and a
+    // change can set a secret; fields that hold script source or command text can carry
+    // any secret.
     s("/system/history", "action"),
     s("/system/history", "undo"),
     s("/system/history", "redo"),
@@ -258,12 +261,19 @@ mod tests {
         // `secret` is on the list for `/radius`, not for `/ip/address`: there it is an
         // unknown field whose name suggests a secret.
         assert_eq!(classify(Menu::IpAddress, "secret"), Class::UnknownSuspect);
+        // The owner's exceptions (FILTER §5): ordinary, not caught by the name rule.
+        assert_eq!(classify(Menu::SnmpCommunity, "name"), Class::Ordinary);
+        assert_eq!(classify(Menu::SystemNtpKey, "key-val"), Class::Ordinary);
+        assert_eq!(
+            classify(Menu::SnmpCommunity, "authentication-password"),
+            Class::Secret
+        );
     }
 
     #[test]
     fn hints_match_inside_a_name() {
         assert!(suggests_secret("wpa-pre-shared-key"));
-        assert!(suggests_secret("snmp-community"));
+        assert!(!suggests_secret("snmp-community"));
         assert!(!suggests_secret("mtu"));
     }
 }
