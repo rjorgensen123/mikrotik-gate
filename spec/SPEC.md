@@ -456,7 +456,8 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   failed".
 - **It is allowed only where the catalogue allows it.** A catalogue entry marked as possibly
   absent names the path word that may be missing. In 0.1.0 these are `/system/routerboard`
-  (`routerboard`) and `/ipv6/address` (`ipv6`). No other menu can give the absent outcome.
+  (`routerboard`), `/ipv6/address` (`ipv6`) and `/system/ntp/key` (`key`, which v6 may lack).
+  No other menu can give the absent outcome.
 - **It is given only when the device's error names exactly that path word**, in the error form
   the implementation has established. The implementation must establish the exact error text on
   v6 and v7.
