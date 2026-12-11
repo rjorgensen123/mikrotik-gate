@@ -784,8 +784,8 @@ offers no host key of the pinned type <type> (it offered <names>)" — "(the SSH
 say what it offered)" when `offered` is empty — that the password was not sent, and to treat it
 as a host-key change; from the probe, "the device has no host key of type <type> (…)" and to
 enroll without a key type, or with the type it offers. `UnusableHostKey` says what the device
-presented and that nothing was pinned; without `certificate`, that no password was sent and to
-report it. `AuthRejected` says to check the user and the password, with no `+`
+presented: with `certificate`, that nothing was pinned; without it, that no key was accepted,
+that no password was sent, and to report it. `AuthRejected` says to check the user and the password, with no `+`
 in the user name and no SSH key assigned to the account, or, with `partial_success`, that the
 account must log in with a password alone. `Negotiation`, when `suggests_legacy()`, ends "connect
 with SshPolicy::Legacy", after "the device offers only older algorithms (<names>)" when the offer

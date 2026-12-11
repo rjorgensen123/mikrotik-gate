@@ -374,7 +374,7 @@ impl fmt::Display for TransportError {
             ),
             TransportError::UnusableHostKey { detail, .. } => write!(
                 f,
-                "the device's host key cannot be used: {detail}; nothing was pinned and no \
+                "the device's host key cannot be used: {detail}; no key was accepted and no \
                  password was sent — report it with the device's version"
             ),
             TransportError::AuthRejected {
