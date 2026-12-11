@@ -324,126 +324,49 @@ fn whole(len: usize) -> Option<Dropped> {
     (len > 0).then_some(Dropped { at: 0, len })
 }
 
-/// The version from the output of [`VERSION_COMMAND`]. Nothing else of it is kept, and
-/// no error carries any of it.
-fn read_version(output: Output) -> Result<String, GateError> {
-    let protocol = |detail: &str, dropped| {
-        GateError::Protocol(ProtocolError {
-            menu: None,
-            detail: detail.to_string(),
-            records: Vec::new(),
-            dropped,
-            shape: None,
-        })
-    };
-    let total = output.stdout.len() + output.stderr.len();
-    match output.end {
-        OutputEnd::Complete => {}
-        OutputEnd::TimedOut { op, limit } => {
-            return Err(GateError::Timeout(TimeoutError {
-                op,
-                limit,
-                menu: None,
-                records: Vec::new(),
-                dropped: whole(total),
-                reached: false,
-            }));
-        }
-        OutputEnd::Overflow { dropped } => {
-            return Err(protocol(
-                "the output passed the bound on output",
-                whole(total + dropped),
-            ));
-        }
-    }
-    if total > MAX_OUTPUT_BYTES {
-        return Err(protocol(
-            "the output passed the bound on output",
-            whole(total),
-        ));
-    }
-    let text = if output.stdout.is_empty() {
-        &output.stderr
-    } else if output.stderr.is_empty() {
-        &output.stdout
-    } else {
-        return Err(protocol(
-            "the device wrote on both standard output and standard error",
-            whole(total),
-        ));
-    };
-    if let Some(message) = parse::device_message(text) {
-        return Err(GateError::Device(DeviceError {
-            menu: None,
-            kind: message.kind,
-            message: message.line,
-        }));
-    }
-    if output.stdout.is_empty() && !output.stderr.is_empty() {
-        return Err(with_shape(
-            protocol(
-                "the device wrote on standard error, and not in a form the crate recognises",
-                whole(total),
-            ),
-            text,
-            0,
-            &parse::ShapeAllow::none(),
-        ));
-    }
-    let parsed = parse::parse_single(text).map_err(|f| {
-        let resource = parse::ShapeAllow {
-            names: Menu::SystemResource.ordinary_fields().to_vec(),
-            starts: f.starts,
-            stop: Some(f.stop),
-            ..parse::ShapeAllow::none()
-        };
-        with_shape(protocol(f.reason, whole(total)), text, f.line, &resource)
-    })?;
-    let version = parsed
-        .records
-        .into_iter()
-        .flat_map(|r| r.fields)
-        .find(|(name, _)| name == "version")
-        .map(|(_, value)| value)
-        .ok_or_else(|| protocol("the version read gave no version field", whole(total)))?;
-    match String::from_utf8(version) {
-        Ok(version)
-            if !version.is_empty()
-                && version.bytes().all(|b| b.is_ascii_graphic() || b == b' ') =>
-        {
-            Ok(version)
-        }
-        _ => Err(protocol(
-            "the version field is empty or not printable text",
-            whole(total),
-        )),
-    }
-}
-
 fn redact_all(menu: Menu, raw: Vec<RawRecord>, show_secrets: bool) -> Vec<Record> {
     raw.into_iter()
         .map(|r| Record::redacted(menu, r, show_secrets))
         .collect()
 }
 
-/// A request's output, read through the parser and redacted: a reply, or an error that
-/// carries only what the parser accepted.
-fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, GateError> {
+/// A protocol error for `menu` (`None` for the version read) that carries no records.
+fn protocol(menu: Option<Menu>, detail: &str, dropped: Option<Dropped>) -> GateError {
+    GateError::Protocol(ProtocolError {
+        menu,
+        detail: detail.to_string(),
+        records: Vec::new(),
+        dropped,
+        shape: None,
+    })
+}
+
+/// What an output holds once the steps every read shares have passed.
+enum Selected<'a> {
+    /// One of the console's error lines, as the whole output.
+    Message(parse::DeviceMessage),
+    /// Standard output, to be read in the form the command prints.
+    Form(&'a [u8]),
+}
+
+/// The steps the version read and a request's read share, in order: how the output
+/// ended, the bound on output, standard output or standard error, and the console's error
+/// lines. `menu` is `None` for the version read; with a menu, a timeout carries the
+/// complete records of what had arrived (list form only), redacted under `show_secrets`.
+fn select(
+    output: &Output,
+    menu: Option<Menu>,
+    show_secrets: bool,
+) -> Result<Selected<'_>, GateError> {
     let total = output.stdout.len() + output.stderr.len();
-    let protocol = |detail: &str, records: Vec<RawRecord>, dropped| {
-        GateError::Protocol(ProtocolError {
-            menu: Some(menu),
-            detail: detail.to_string(),
-            records: redact_all(menu, records, show_secrets),
-            dropped,
-            shape: None,
-        })
-    };
     match output.end {
         OutputEnd::Complete => {}
         OutputEnd::TimedOut { op, limit } => {
-            let (records, at) = match menu.shape() {
-                Shape::List if output.stderr.is_empty() => parse::parse_list_prefix(&output.stdout),
+            let (records, at) = match menu {
+                Some(menu) if menu.shape() == Shape::List && output.stderr.is_empty() => {
+                    let (raw, at) = parse::parse_list_prefix(&output.stdout);
+                    (redact_all(menu, raw, show_secrets), at)
+                }
                 _ => (Vec::new(), 0),
             };
             let dropped = (at < total).then_some(Dropped {
@@ -453,24 +376,24 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             return Err(GateError::Timeout(TimeoutError {
                 op,
                 limit,
-                menu: Some(menu),
-                records: redact_all(menu, records, show_secrets),
+                menu,
+                records,
                 dropped,
                 reached: false,
             }));
         }
         OutputEnd::Overflow { dropped } => {
             return Err(protocol(
+                menu,
                 "the output passed the bound on output",
-                Vec::new(),
                 whole(total + dropped),
             ));
         }
     }
     if total > MAX_OUTPUT_BYTES {
         return Err(protocol(
+            menu,
             "the output passed the bound on output",
-            Vec::new(),
             whole(total),
         ));
     }
@@ -480,41 +403,103 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
         (&output.stdout, false)
     } else {
         return Err(protocol(
+            menu,
             "the device wrote on both standard output and standard error",
-            Vec::new(),
             whole(total),
         ));
     };
     if let Some(message) = parse::device_message(text) {
-        let absent = message
-            .bad_command
-            .as_deref()
-            .is_some_and(|word| menu.may_be_absent().contains(&word));
-        if absent {
-            return Ok(Reply::Absent(menu));
-        }
-        return Err(GateError::Device(DeviceError {
-            menu: Some(menu),
-            kind: message.kind,
-            message: message.line,
-        }));
+        return Ok(Selected::Message(message));
     }
     if on_stderr {
+        let allow = menu.map_or_else(parse::ShapeAllow::none, |menu| parse::ShapeAllow {
+            secret_names: menu.secret_fields(),
+            secret_bearing: menu.is_secret_bearing(),
+            ..parse::ShapeAllow::none()
+        });
         return Err(with_shape(
             protocol(
+                menu,
                 "the device wrote on standard error, and not in a form the crate recognises",
-                Vec::new(),
                 whole(total),
             ),
             text,
             0,
-            &parse::ShapeAllow {
-                secret_names: menu.secret_fields(),
-                secret_bearing: menu.is_secret_bearing(),
-                ..parse::ShapeAllow::none()
-            },
+            &allow,
         ));
     }
+    Ok(Selected::Form(text))
+}
+
+/// The device error for one of the console's error lines.
+fn device_error(menu: Option<Menu>, message: parse::DeviceMessage) -> GateError {
+    GateError::Device(DeviceError {
+        menu,
+        kind: message.kind,
+        message: message.line,
+    })
+}
+
+/// The version from the output of [`VERSION_COMMAND`]. Nothing else of it is kept, and
+/// no error carries any of it.
+fn read_version(output: Output) -> Result<String, GateError> {
+    let total = output.stdout.len() + output.stderr.len();
+    let text = match select(&output, None, false)? {
+        Selected::Form(text) => text,
+        Selected::Message(message) => return Err(device_error(None, message)),
+    };
+    let parsed = parse::parse_single(text).map_err(|f| {
+        let resource = parse::ShapeAllow {
+            names: Menu::SystemResource.ordinary_fields().to_vec(),
+            starts: f.starts,
+            stop: Some(f.stop),
+            ..parse::ShapeAllow::none()
+        };
+        with_shape(
+            protocol(None, f.reason, whole(total)),
+            text,
+            f.line,
+            &resource,
+        )
+    })?;
+    let version = parsed
+        .records
+        .into_iter()
+        .flat_map(|r| r.fields)
+        .find(|(name, _)| name == "version")
+        .map(|(_, value)| value)
+        .ok_or_else(|| protocol(None, "the version read gave no version field", whole(total)))?;
+    match String::from_utf8(version) {
+        Ok(version)
+            if !version.is_empty()
+                && version.bytes().all(|b| b.is_ascii_graphic() || b == b' ') =>
+        {
+            Ok(version)
+        }
+        _ => Err(protocol(
+            None,
+            "the version field is empty or not printable text",
+            whole(total),
+        )),
+    }
+}
+
+/// A request's output, read through the parser and redacted: a reply, or an error that
+/// carries only what the parser accepted.
+fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, GateError> {
+    let text = match select(&output, Some(menu), show_secrets)? {
+        Selected::Form(text) => text,
+        Selected::Message(message) => {
+            let absent = message
+                .bad_command
+                .as_deref()
+                .is_some_and(|word| menu.may_be_absent().contains(&word));
+            if absent {
+                return Ok(Reply::Absent(menu));
+            }
+            return Err(device_error(Some(menu), message));
+        }
+    };
     let parsed = match menu.shape() {
         Shape::List => parse::parse_list(text),
         Shape::Single => parse::parse_single(text),
@@ -542,14 +527,16 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 flags: parse::legend_letters(text),
             };
             Err(with_shape(
-                protocol(
-                    failure.reason,
-                    failure.accepted,
-                    Some(Dropped {
+                GateError::Protocol(ProtocolError {
+                    menu: Some(menu),
+                    detail: failure.reason.to_string(),
+                    records: redact_all(menu, failure.accepted, show_secrets),
+                    dropped: Some(Dropped {
                         at: failure.at,
                         len: text.len() - failure.at,
                     }),
-                ),
+                    shape: None,
+                }),
                 text,
                 failure.line,
                 &allow,
