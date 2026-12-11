@@ -151,7 +151,7 @@ impl Display for Branch;
 | `Ipv6Address` | `/ipv6/address` | allowable | `List` | `ipv6` | no |
 | `Radius` | `/radius` | allowable | `List` | — | yes |
 | `SnmpCommunity` | `/snmp/community` | allowable | `List` | — | yes (the v3 passwords; `name` is shown) |
-| `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | — | no (`key-val` is shown) |
+| `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | `key` | no (`key-val` is shown) |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | — | — | — |
 | `File` | `/file` | floor | — | — | — |
 | `SystemBackup` | `/system/backup` | floor | — | — | — |

@@ -101,9 +101,11 @@ pub const NO_IPV6: &str = "bad command name ipv6 (line 1 column 2)\r\n";
 /// CONSTRUCTED: `/interface print detail without-paging` on v7: Ethernet ports, two of
 /// them bonding members (S), a bond with a comment, a port renamed from its
 /// `default-name` and disabled (X), a dynamic PPPoE session (D), and the loopback and a
-/// VRF that v7 shows from 7.14 (DP §3, §5, §7).
+/// VRF that v7 shows from 7.14 (DP §3, §5, §7). The `Flags:` legend wraps onto a second
+/// line.
 pub const V7_INTERFACES: &str = "\
-Flags: D - dynamic; X - disabled, R - running; S - slave; P - passthrough \r
+Flags: D - dynamic; X - disabled, R - running; S - slave; \r
+  P - passthrough \r
  0  R  name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 \r
        l2mtu=1568 max-l2mtu=9214 mac-address=48:A9:8A:00:00:01 \r
        last-link-up-time=2026-12-01 10:11:12 link-downs=0 \r

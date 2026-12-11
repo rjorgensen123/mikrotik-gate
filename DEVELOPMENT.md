@@ -113,8 +113,8 @@ whether the forms hold on a given version:
 - `print detail` quotes every string value, on v6 and v7, and escapes `"`, `\` and non-ASCII
   bytes in the console's escapes;
 - the console wraps detail lines only between fields;
-- the absent menus answer `bad command name routerboard` / `bad command name ipv6`, on standard
-  output or standard error, as the whole output;
+- the absent menus answer `bad command name routerboard` / `bad command name ipv6` /
+  `bad command name key`, on standard output or standard error, as the whole output;
 - `/system routerboard print`, `/system identity print` and `/system resource print` print one
   `name: value` per line;
 - several exec channels may be opened in turn on one SSH connection;

@@ -5,7 +5,8 @@
 //! It reads two forms (`DEVELOPMENT.md` says why these two):
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
-//!   optional `Flags:` legend line, then the records. A record begins on a line that
+//!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
+//!   entries, then the records. A record begins on a line that
 //!   starts with its number — 0, 1, 2, in order — followed by its flags (letters, and `*`
 //!   for a default entry), and then
 //!   either a `;;;` comment, which takes the rest of that line, or its first fields. Its
@@ -27,6 +28,8 @@
 //! included. Bytes from 0x80 up are taken as they are, inside a value. The parser never
 //! skips what it cannot read; on failure it says where, and hands back only the records
 //! that were complete before that point.
+
+use std::collections::HashSet;
 
 use crate::reply::Flag;
 
@@ -196,6 +199,8 @@ struct List {
     records: Vec<RawRecord>,
     /// The record being read, and the offset of its first line.
     current: Option<(usize, RawRecord)>,
+    /// The field names of the record being read, for the duplicate check.
+    names: HashSet<String>,
     /// Whether the last value read was unquoted, so a word with no `=` continues it.
     continues: bool,
 }
@@ -226,6 +231,17 @@ impl List {
             self.legend_read = true;
             return Ok(());
         }
+        // The console may wrap the legend: a line of `L - meaning` entries before the
+        // first record continues it.
+        if self.legend_read
+            && self.current.is_none()
+            && self.records.is_empty()
+            && record_start(text).is_none()
+            && let Some(more) = parse_legend(trimmed).filter(|l| !l.is_empty())
+        {
+            self.legend.extend(more);
+            return Ok(());
+        }
         if let Some((number, rest)) = record_start(text) {
             let expected = self.records.len() + usize::from(self.current.is_some());
             if usize::try_from(number).ok() != Some(expected) {
@@ -235,6 +251,7 @@ impl List {
                 self.records.push(done);
             }
             self.current = Some((at, RawRecord::default()));
+            self.names.clear();
             self.continues = false;
             return self.first_line(at, rest);
         }
@@ -324,13 +341,15 @@ impl List {
                 Ok(read) => read,
                 Err(reason) => return Err(self.fail(reason, at)),
             };
-            let Some((_, record)) = self.current.as_mut() else {
+            if self.current.is_none() {
                 return Err(self.fail("a field outside a record", at));
-            };
-            if record.fields.iter().any(|(n, _)| *n == name) {
+            }
+            if !self.names.insert(name.clone()) {
                 return Err(self.fail("a field that appears twice in one record", at));
             }
-            record.fields.push((name, value));
+            if let Some((_, record)) = self.current.as_mut() {
+                record.fields.push((name, value));
+            }
             self.continues = !quoted;
             pos = next;
         }
@@ -474,6 +493,7 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
         at,
     };
     let mut record = RawRecord::default();
+    let mut names = HashSet::new();
     for line in Lines::new(out) {
         let (at, text) = line.map_err(|(reason, at)| fail(reason, at))?;
         if is_blank(text) {
@@ -491,7 +511,7 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
             Some(_) => return Err(fail("a property whose name is not followed by ': '", at)),
         };
         let name = String::from_utf8_lossy(&trimmed[..name_len]).into_owned();
-        if record.fields.iter().any(|(n, _)| *n == name) {
+        if !names.insert(name.clone()) {
             return Err(fail("a property that appears twice", at));
         }
         record.fields.push((name, value.to_vec()));

@@ -243,13 +243,13 @@ impl Records {
     /// The names of the fields the catalogue does not know, each once, in the order
     /// first met: what the catalogue needs to classify.
     pub fn unknown_fields(&self) -> Vec<&str> {
-        let mut names: Vec<&str> = Vec::new();
-        for field in self.records.iter().flat_map(|r| &r.fields) {
-            if !field.known && !names.contains(&field.name.as_str()) {
-                names.push(&field.name);
-            }
-        }
-        names
+        let mut seen = std::collections::HashSet::new();
+        self.records
+            .iter()
+            .flat_map(|r| &r.fields)
+            .filter(|field| !field.known && seen.insert(field.name.as_str()))
+            .map(|field| field.name.as_str())
+            .collect()
     }
 
     /// The records, taken out.

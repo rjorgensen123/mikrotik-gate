@@ -58,6 +58,7 @@ pub enum Menu {
     SnmpCommunity,
     /// `/system/ntp/key` — the NTP authentication keys. `key-val` is ordinary and shown,
     /// by the owner's decision (FILTER §5), although MikroTik's list marks it sensitive.
+    /// May be absent (path word `key`): v6 may not have the menu.
     SystemNtpKey,
     /// `/user` — under the floor.
     User,
@@ -396,7 +397,7 @@ const CATALOGUE: &[Entry] = &[
         Menu::SystemNtpKey,
         "/system/ntp/key",
         Shape::List,
-        None,
+        Some("key"),
         NTP_KEY_FIELDS,
     ),
     floor(Menu::User, "/user", ACCOUNTS),
@@ -489,8 +490,8 @@ impl Menu {
 
     /// The path word that may be missing on some versions or platforms, for a menu that
     /// may be absent: `routerboard` for `/system/routerboard`, `ipv6` for
-    /// `/ipv6/address`. `None` for every other menu: no other menu can give the absent
-    /// outcome.
+    /// `/ipv6/address`, `key` for `/system/ntp/key`. `None` for every other menu: no
+    /// other menu can give the absent outcome.
     pub fn may_be_absent(self) -> Option<&'static str> {
         self.entry().may_be_absent
     }

@@ -138,8 +138,9 @@ if let Some(interfaces) = reply.records() {
   UTF-8 through `as_str`, and always available as bytes through `as_bytes`.
 - **State is flags.** `record.flags()` holds the letters the device printed (`D`, `X`, `R`, `S`,
   …), and `flag_legend()` says what each means on that device.
-- **Absent is not empty.** `/system/routerboard` on a v7 CHR or x86 and `/ipv6/address` on a v6
-  without the IPv6 package give `Reply::Absent(menu)`. An empty menu is `Reply::Records` with no
+- **Absent is not empty.** `/system/routerboard` on a v7 CHR or x86, `/ipv6/address` on a v6
+  without the IPv6 package, and `/system/ntp/key` where the device has no NTP keys menu give
+  `Reply::Absent(menu)`. An empty menu is `Reply::Records` with no
   records.
 - **Secrets are redacted** unless the policy shows them for that menu: the field keeps its name
   and place, its value is `Value::Redacted`. `unknown_fields()` lists fields the catalogue does

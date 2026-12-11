@@ -13,7 +13,7 @@ Every notable change to this crate is recorded here. The format follows
 - The catalogue (`Menu`, `Branch`, `MenuClass`, `Shape`). Allowable: `/system/identity`,
   `/system/resource`, `/system/routerboard` (may be absent: `routerboard`), `/interface`,
   `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address` (may be absent:
-  `ipv6`), `/radius`, `/snmp/community` and `/system/ntp/key`. Under the floor, refused under every policy:
+  `ipv6`), `/radius`, `/snmp/community` and `/system/ntp/key` (may be absent: `key`). Under the floor, refused under every policy:
   `/user`, `/user/group`, `/user/ssh-keys`, `/file`, `/system/backup`, `/system/script`,
   `/system/script/environment` and `/system/scheduler`. Each menu gives the exact command the
   crate sends for it.
@@ -39,7 +39,8 @@ Every notable change to this crate is recorded here. The format follows
   it reads the version with one fixed command (`VERSION_COMMAND`) and keeps only that. Each
   request goes to `Policy::authorize` before the transport is touched; only an `Authorized`
   request holds a command, and `Authorized::read` reads the device's output. A reply holds the records as the device gave them, or the
-  distinct absent outcome (`Reply::Absent`) for the two menus that may be missing.
+  distinct absent outcome (`Reply::Absent`) for the three menus that may be missing:
+  `/system/routerboard` (`routerboard`), `/ipv6/address` (`ipv6`) and `/system/ntp/key` (`key`).
 - The error model (`GateError` with `PolicyError`, `TransportError`, `DeviceError`,
   `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
   says how much device output it dropped and where.
