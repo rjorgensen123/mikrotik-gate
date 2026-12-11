@@ -135,12 +135,11 @@
 //!
 //! # 6. The password, and connecting
 //!
-//! The password is taken only as a [`SecretString`], krypto's type ([its
-//! documentation][secretstring]), built with
+//! The password is taken only as a [`SecretString`], krypto's type, built with
 //! `pub fn from_string(s: String) -> Result<SecretString, SecretError>`. It moves the
 //! `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes the
 //! `String` it took — on every path, the error path included. It fails with a
-//! [`SecretError`] ([krypto's `Error`][secreterror]) when that memory cannot be had or
+//! [`SecretError`] (krypto's [`Error`](krypto::Error)) when that memory cannot be had or
 //! locked (`LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the secret is
 //! then not made, and never placed in ordinary memory instead) or the text is longer than
 //! krypto's limit (`Format`). Either is [`Recovery::FixConfig`]: raise the process's
@@ -405,11 +404,11 @@
     "\n\n[api]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/docs/API.md",
     "\n[usage]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/docs/Usage.md",
     "\n[embed]: ", env!("CARGO_PKG_REPOSITORY"), "/blob/", env!("CARGO_PKG_VERSION"), "/examples/embed.rs",
-    "\n[secretstring]: https://docs.rs/krypto/0.10.0-rc4/krypto/struct.SecretString.html",
-    "\n[secreterror]: https://docs.rs/krypto/0.10.0-rc4/krypto/enum.Error.html",
 )]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+// On docs.rs (`--cfg docsrs`), each feature-gated item shows the feature it needs.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod catalogue;
 pub mod error;

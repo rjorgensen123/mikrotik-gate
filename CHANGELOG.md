@@ -8,6 +8,21 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `krypto` is held to exactly `0.10.0-rc4` (`=`): it is a pre-release, and the crate
+  re-exports its `SecretString`, so a later pre-release could change the crate's own API. Every
+  other dependency names the release `Cargo.lock` holds as its lowest version.
+- The `tokio` features the crate asks for are the two its code uses, `net` and `time`.
+- The published crate holds only the files `include` names: the code, the tests and the files
+  they read, the examples, `docs/API.md`, `docs/Usage.md` and the licences. Repository files —
+  CI, the specification, the development notes — no longer ship.
+- docs.rs marks each item of the `russh-transport` feature with the feature, and the crate
+  documentation links krypto's items through the re-exports instead of fixed URLs.
+- `deny.toml` also bans `openssl-sys`, refuses wildcard version requirements, fails on an
+  unsoundness advisory anywhere in the tree, and skips the three duplicate versions upstream
+  crates hold.
+
 ## [0.1.0-rc1] — 2026-12-11
 
 The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready for production.

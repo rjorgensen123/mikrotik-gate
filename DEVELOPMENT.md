@@ -132,7 +132,7 @@ whether the forms hold on a given version:
 | With the transport | `cargo build --features russh-transport` | adds `russh_transport` and `Session::connect` |
 
 The examples need the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
-feature.
+feature and `--cfg docsrs`, which marks each feature-gated item with its feature.
 
 ## Tests
 
@@ -164,7 +164,7 @@ What each test file covers:
   signature with the type it belongs to, the log events, and the features; `docs/API.md`
   declares nothing the code lacks.
 - `tests/version.rs` — `VERSION` and the changelog entry.
-- `tests/repository.rs` — SPDX lines, SECURITY.md, the `rust-version` comment, the CI segments.
+- `tests/repository.rs` — SPDX lines, SECURITY.md, the CI segments.
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
 - Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
   walked with a representative error of every case and held character for character in the
@@ -226,8 +226,18 @@ job. The local gates above build both forms. `cargo doc` is a local gate.
 | `async-trait` | the `Transport` trait is async |
 | `tracing` | the logging facade; the consumer attaches the subscriber |
 | `russh` (feature) | SSH. `default-features = false` with `ring`, so aws-lc is never in the tree (`deny.toml` bans it). Features: DH and ECDH key exchange, the SHA-1 names a consumer may allow for one device, AES-CTR/GCM/CBC, ECDSA and RSA host keys |
-| `tokio` (feature) | the runtime russh needs; TCP and timers |
+| `tokio` (feature) | the runtime russh needs; the crate itself uses its TCP stream and timers (`net`, `time`) |
 | `zeroize` (feature) | wipes the transient copy of the password made for the login |
 
-crates.io only: no `path`, no `git`, no `registry` in `Cargo.toml`; `deny.toml` enforces it.
-`THIRD_PARTY_LICENSES.md` lists every crate in `Cargo.lock` with its license.
+Each dependency in `Cargo.toml` names, as its lowest version, the release `Cargo.lock` holds;
+`krypto`, a pre-release whose type the crate re-exports, is held to exactly that release with
+`=`. `Cargo.lock` is committed, and CI builds with `--locked`. When a dependency moves, its line
+in `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_LICENSES.md` move together.
+
+crates.io only: no `path`, no `git`, no `registry` in `Cargo.toml`; `deny.toml` enforces it,
+refuses wildcard requirements, and bans aws-lc and OpenSSL so ring stays the one cryptographic
+backend. `THIRD_PARTY_LICENSES.md` lists every crate in `Cargo.lock` with its license.
+
+The published crate holds what `include` in `Cargo.toml` names: the code, the tests and the
+files they read, the examples, `docs/API.md` and `docs/Usage.md`, the licences and
+`Cargo.lock`, so its tests can run from the extracted package.

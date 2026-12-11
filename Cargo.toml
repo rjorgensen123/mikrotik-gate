@@ -2,8 +2,8 @@
 name = "mikrotik-gate"
 version = "0.1.0-rc1"
 edition = "2024"
-# The crate follows the newest stable Rust it is built with and asks for it: 1.100.0, with
-# edition 2024. CI installs exactly this version.
+# The crate follows the newest stable Rust it is built with and asks for it, with edition
+# 2024. CI installs exactly the version named here.
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
 description = "First release candidate, not ready for production. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
@@ -12,29 +12,48 @@ documentation = "https://docs.rs/mikrotik-gate"
 authors = ["Roger Jørgensen <rogerj@gmail.com>"]
 keywords = ["mikrotik", "routeros", "network-automation"]
 categories = ["network-programming"]
-# The design documents in spec/, the CI configuration and the agent setup are not part of the
-# crate.
-exclude = [".gitea/", ".github/", ".claude/", "spec/", "AGENTS.md", "CLAUDE.md"]
+# What the published crate holds, named file by file, so a file committed for the repository
+# alone never ships: the code, the tests and the files they read, the examples, the contract
+# and the guide, and the licences.
+include = [
+    "src/**",
+    "tests/**",
+    "examples/**",
+    "docs/API.md",
+    "docs/Usage.md",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "THIRD_PARTY_LICENSES.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "Cargo.toml",
+    "Cargo.lock",
+]
 # The crate is published on crates.io, and only there: the list refuses any other
 # destination outright.
 publish = ["crates-io"]
 
 [dependencies]
+# Each dependency names, as its lowest version, the release Cargo.lock holds. krypto is a
+# pre-release, and its next release may change the API the crate re-exports: `=` holds it to
+# exactly that release.
+#
 # krypto: the secret type the device password is taken as, and nothing else. The crate
 # re-exports that one type, `SecretString`, so an application needs no krypto line of its own.
 # It comes from crates.io, as published: no `path`, so no build depends on a local
 # checkout, and no `registry`, so the packaged crate names no other source.
-krypto = "0.10.0-rc4"
-async-trait = "0.1"
+krypto = "=0.10.0-rc4"
+async-trait = "0.1.92"
 # Structured logging as a FACADE: the crate emits events (connecting, host-key
 # verification, policy refusals, algorithms outside the default set), and never decides
 # where they end up. The consumer attaches a subscriber.
-tracing = "0.1"
+tracing = "0.1.44"
 # The russh transport (real SSH against a device) is feature-gated, so the crate and its
 # direct tests of the parser, the policy and redaction build without russh and tokio.
 #
-# At least russh 0.66.0: it has the fixes for the advisories GHSA-x27v-4rm5-89m6 and
-# GHSA-x28r-6p66-v6mv, and no 0.65 release has them.
+# russh 0.66 has the fixes for the advisories GHSA-x27v-4rm5-89m6 and GHSA-x28r-6p66-v6mv,
+# and no 0.65 release has them.
 #
 # `default-features = false` is not decoration: russh runs on ring, and its defaults
 # include aws-lc-rs, which would add a second cryptographic backend to the tree. We pick
@@ -47,21 +66,26 @@ tracing = "0.1"
 # per-device choice), and ECDSA and RSA host keys. Not taken: the post-quantum key
 # exchanges, which RouterOS does not offer; DSA host keys, which RouterOS does not have;
 # compression; and `cipher-3des`, which protects nothing.
-russh = { version = "0.66.0", optional = true, default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "hash-sha1", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-aes-cbc", "key-ecdsa", "key-rsa"] }
-tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"], optional = true }
+russh = { version = "0.66.1", optional = true, default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "hash-sha1", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-aes-cbc", "key-ecdsa", "key-rsa"] }
+# tokio: the TCP connection and the time limits, the two parts of it the crate's own code uses.
+tokio = { version = "1.54.1", features = ["net", "time"], optional = true }
 # Zeroizes the transient copy of the password made before russh takes it (feature-gated,
 # as the transport itself is).
-zeroize = { version = "1", optional = true }
+zeroize = { version = "1.9.2", optional = true }
 
 [features]
 russh-transport = ["dep:russh", "dep:tokio", "dep:zeroize"]
 
-# docs.rs builds with every feature, so the russh transport is documented too.
+# docs.rs builds with every feature, so the russh transport is documented too, and marks
+# each feature-gated item with its feature (`--cfg docsrs`). One target: the crate has no
+# platform-specific API.
 [package.metadata.docs.rs]
 all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread"] }
 
 # The examples read a real device, so they need the SSH transport.
 [[example]]

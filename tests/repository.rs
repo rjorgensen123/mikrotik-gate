@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Repository guard: rules about the files around the code. They cover the SPDX line of
-//! every source file, the version SECURITY.md states by hand, the comment on
-//! `rust-version` in the manifest, and the CI workflows.
+//! every source file, the version SECURITY.md states by hand, and the CI workflows.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,19 +10,6 @@ const SPDX_LINE: &str = "// SPDX-License-Identifier: MIT OR Apache-2.0";
 fn read(rel: &str) -> String {
     fs::read_to_string(format!("{}/{rel}", env!("CARGO_MANIFEST_DIR")))
         .unwrap_or_else(|e| panic!("cannot read {rel}: {e}"))
-}
-
-/// The manifest as it was written, and its file name: the published crate carries it as
-/// `Cargo.toml.orig` beside a rewritten `Cargo.toml` without comments, so
-/// `Cargo.toml.orig` is read when it exists and `Cargo.toml` otherwise.
-fn manifest() -> (&'static str, String) {
-    let orig = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml.orig");
-    let name = if orig.exists() {
-        "Cargo.toml.orig"
-    } else {
-        "Cargo.toml"
-    };
-    (name, read(name))
 }
 
 /// Every `.rs` file under `dir`, at any depth.
@@ -103,32 +89,6 @@ fn security_md_names_this_version() {
         rows.first(),
         Some(&vec![format!("{major}.{minor}.x"), "yes".to_string()]),
         "the first row under '## Supported versions' in SECURITY.md does not name this version"
-    );
-}
-
-#[test]
-fn the_rust_version_comment_matches_rust_version() {
-    let (name, manifest) = manifest();
-    let lines: Vec<&str> = manifest.lines().collect();
-    let (at, version) = lines
-        .iter()
-        .enumerate()
-        .find_map(|(at, line)| {
-            let version = line.strip_prefix("rust-version = \"")?.strip_suffix('"')?;
-            (!version.is_empty()).then_some((at, version))
-        })
-        .unwrap_or_else(|| panic!("{name} has no line `rust-version = \"…\"`"));
-    let mut comment: Vec<&str> = lines[..at]
-        .iter()
-        .rev()
-        .take_while(|line| line.trim_start().starts_with('#'))
-        .copied()
-        .collect();
-    comment.reverse();
-    assert!(
-        comment.iter().any(|line| line.contains(version)),
-        "the comment lines directly above `rust-version = \"{version}\"` in {name} do not \
-         name {version}: {comment:?}"
     );
 }
 

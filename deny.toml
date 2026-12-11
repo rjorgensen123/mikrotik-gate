@@ -12,6 +12,8 @@ yanked = "deny"
 # An unmaintained crate anywhere in the tree fails the check, not only a direct
 # dependency: cargo-deny's own default covers the direct ones alone.
 unmaintained = "all"
+# An advisory that a crate is unsound fails the check wherever the crate sits in the tree.
+unsound = "all"
 
 [licenses]
 # The crate is MIT OR Apache-2.0; the tree stays within the permissive norms.
@@ -26,12 +28,21 @@ allow = [
 confidence-threshold = 0.9
 
 [bans]
-# Duplicate versions are noise rather than errors — but we want to see them.
+# A second version of a crate is reported. The three below come from upstream crates and are
+# skipped by name, so a new duplicate stands out.
 multiple-versions = "warn"
+skip = [
+    { crate = "getrandom:<0.4", reason = "two versions held by upstream crates" },
+    { crate = "syn:<3", reason = "two versions held by upstream crates" },
+    { crate = "windows-sys:<0.61", reason = "two versions held by upstream crates" },
+]
+# A wildcard version requirement (`*`) is refused: every dependency names its version.
+wildcards = "deny"
 # The aws-lc fence: russh's defaults pull in aws-lc-rs. The crate chooses ring
 # explicitly (`default-features = false` in Cargo.toml), and this turns a regression
-# into a build failure rather than a second cryptographic backend in the tree.
-deny = [{ name = "aws-lc-rs" }, { name = "aws-lc-sys" }]
+# into a build failure rather than a second cryptographic backend in the tree. OpenSSL is
+# refused for the same reason: ring is the one backend.
+deny = [{ name = "aws-lc-rs" }, { name = "aws-lc-sys" }, { name = "openssl-sys" }]
 
 [sources]
 # crates.io and nothing else: a dependency from any other registry or from a git
