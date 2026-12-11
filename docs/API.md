@@ -355,7 +355,7 @@ impl Facts {
 ```
 
 - **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps only the `version` field
-  and discards the rest. A failure of that read — a device error, output the parser cannot read,
+  and discards the rest. A failure of that read — a device error, unrecognised output on standard error, output the parser cannot read,
   no `version` field, a version that is empty or not printable — is the open's error, and the
   session does not exist. Such an error carries no records.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
@@ -402,13 +402,7 @@ pub struct Command { /* private; built only by the crate */ }
 impl Command { pub fn as_str(&self) -> &str; }
 impl Display for Command;
 
-#[non_exhaustive]
-pub struct Output {
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-    pub exit_status: Option<u32>,
-    pub end: OutputEnd,
-}
+pub struct Output { /* private: standard output, standard error, exit status, end */ }
 impl Output {
     pub fn new(stdout: Vec<u8>, stderr: Vec<u8>, exit_status: Option<u32>, end: OutputEnd) -> Output;
 }
@@ -430,7 +424,21 @@ the policy did not allow, and what it returns goes through the parser and redact
 own implementation is `russh_transport::RusshTransport`.
 
 `Output::new` is how a transport returns what the device wrote; `Command::as_str` is the line to
-send. `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
+send. **An `Output` cannot be read outside the crate**: its fields are private and it has no
+accessor, so a consumer that runs a transport itself — `RusshTransport::connect` and `run` —
+still gets the device's text only through `Authorized::read`, the parser and redaction:
+
+```rust,compile_fail
+use mikrotik_gate::{Output, OutputEnd};
+let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+let raw = output.stdout;
+```
+
+Neither `Command` nor `Authorized` can be built outside the crate:
+
+```rust,compile_fail
+let command = mikrotik_gate::Command { text: String::from("/user print") };
+``` `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
 (the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
 `<type> <fingerprint>`, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
 name. `ConnectOptions::new` sets port 22, no extra algorithms and `Timeouts::default()`; it checks
@@ -540,6 +548,8 @@ pub enum GateError {
     Timeout(TimeoutError),
 }
 impl Display for GateError; impl std::error::Error for GateError;
+impl Display for PolicyError; impl Display for TransportError; impl Display for DeviceError;
+impl Display for ProtocolError; impl Display for TimeoutError; impl Display for Dropped;
 impl From<PolicyError> for GateError; impl From<TransportError> for GateError;
 
 #[non_exhaustive]
@@ -609,14 +619,20 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
 - **`connect`**, in order: host, port, user name and `Timeouts` checked (`InvalidOptions`,
   nothing sent); TCP; key exchange offering only the host-key algorithms of the pinned type;
   the host key compared with the pin, type and fingerprint, in constant time — a host
-  certificate is refused; the login as `<username>+ct`, with the password taken out of its
+  certificate is refused (logged as `ssh_host_key_mismatch`, `observed` naming the certificate's
+  key); the login as `<username>+ct`, with the password taken out of its
   secret type into a copy that is wiped after it, and the secret type dropped after the login.
-  Every step runs under `Timeouts::connect`, never past `total`.
+  A rejected login is `AuthRejected`; a login that fails naming no method on a connection that
+  has ended is `Io`. Every step runs under `Timeouts::connect`, never past `total`.
 - **`run`**: a session channel of its own per command, `exec`, then standard output, standard
-  error (extended data) and the exit status until the device closes the channel. The command
-  runs under `per_request`, never past `total`; past `total` nothing is sent
-  (`Timeout`, `session-ttl`). An exec the device refuses, or a channel it will not open, is
-  `Refused`. Output past `MAX_OUTPUT_BYTES` is dropped and the channel closed (`Overflow`).
+  error (extended data) and the exit status until the command ends: the device closes the
+  channel, or has sent both its exit status and end-of-file. A channel that goes away without
+  either — the connection ended — is `Io`, never a complete output. The command runs under
+  `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
+  when time runs out the channel is closed and the output so far ends `TimedOut`. An exec the
+  device refuses, or a channel open it refuses, is `Refused`; a channel that cannot be opened
+  because the connection is gone is `Io`. Output past `MAX_OUTPUT_BYTES` is dropped and the
+  channel closed (`Overflow`).
 - **`close`** sends an SSH disconnect, waits at most five seconds, and returns `Ok`.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;

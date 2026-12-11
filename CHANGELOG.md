@@ -44,7 +44,8 @@ Every notable change to this crate is recorded here. The format follows
   `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
   says how much device output it dropped and where.
 - The transport abstraction (`Transport`, `Command`, `Output`), with the SSH transport as its
-  implementation. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
+  implementation. A transport builds an `Output`; only the crate can read it, through the parser
+  and redaction, so running a transport directly gives no raw device text. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
   `ExtraAlgorithm` and `Timeouts` describe a connection; the password is a
   `krypto::SecretString` and nothing else.
 - The SSH transport, behind the feature `russh-transport` (`russh_transport::RusshTransport`,
@@ -55,7 +56,9 @@ Every notable change to this crate is recorded here. The format follows
   the login, into a copy that is wiped. The algorithms are russh's defaults, and others only
   as the consumer's choice per device (`ExtraAlgorithm`), logged and kept in the session's
   facts; `russh_transport::algorithms` gives the lists. Time limits for connecting, for each
-  request and for the session are kept by the transport.
+  request and for the session are kept by the transport; a command that runs out of time has
+  its channel closed. A command whose channel goes away before it ends — no close, nor exit
+  status and end-of-file — is an error, never a complete output.
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
   device's host-key type and fingerprint and disconnects without logging in.
 - `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,

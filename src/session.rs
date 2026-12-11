@@ -111,7 +111,13 @@ impl Request {
 
 /// A request the policy has allowed: the menu, whether its secrets are shown, and the
 /// one command the crate built for it. [`Policy::authorize`] is the only way to obtain
-/// one, so a command for a menu exists only once the policy has said yes.
+/// one, so a command for a menu exists only once the policy has said yes; it cannot be
+/// built outside the crate:
+///
+/// ```compile_fail
+/// use mikrotik_gate::{Authorized, Menu};
+/// let authorized = Authorized { menu: Menu::User, show_secrets: true, command: todo!() };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authorized {
     menu: Menu,
@@ -316,6 +322,12 @@ fn read_version(output: Output) -> Result<String, GateError> {
             menu: None,
             message: message.line,
         }));
+    }
+    if output.stdout.is_empty() && !output.stderr.is_empty() {
+        return Err(protocol(
+            "the device wrote on standard error, and not in a form the crate recognises",
+            whole(total),
+        ));
     }
     let parsed = parse::parse_single(text).map_err(|f| protocol(f.reason, whole(total)))?;
     let version = parsed

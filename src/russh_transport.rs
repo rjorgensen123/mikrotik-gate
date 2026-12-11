@@ -212,9 +212,16 @@ impl russh::client::Handler for ClientHandler {
     ) -> Result<bool, Self::Error> {
         let key = match server_key {
             PublicKeyOrCertificate::PublicKey { key, .. } => key,
-            PublicKeyOrCertificate::Certificate(_) => {
+            PublicKeyOrCertificate::Certificate(certificate) => {
+                // A certificate proves nothing the pin can check, pinned or not.
+                let key = certificate.public_key();
+                let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+                let observed = key_type_of(key).and_then(|t| HostKey::new(t, &fingerprint).ok());
+                *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = observed.clone();
                 tracing::warn!(
                     event = "ssh_host_key_mismatch",
+                    pinned = %self.pinned.as_ref().map_or_else(|| "none (enrollment)".to_string(), ToString::to_string),
+                    observed = %observed.map_or_else(|| "a key of an unknown type".to_string(), |k| format!("a certificate for {k}")),
                     "the device presented a host certificate, which is not accepted"
                 );
                 return Ok(false);
@@ -484,9 +491,17 @@ impl RusshTransport {
         drop(password);
         let result = result?.map_err(io_err)?;
         if let russh::client::AuthResult::Failure {
-            remaining_methods, ..
+            remaining_methods,
+            partial_success,
         } = result
         {
+            // A failure that names no method, from a connection that has ended, judged no
+            // password: the connection ended during the login.
+            if remaining_methods.iter().next().is_none() && !partial_success && handle.is_closed() {
+                return Err(GateError::Transport(TransportError::Io(
+                    "the connection ended during the login".to_string(),
+                )));
+            }
             let methods: Vec<String> = remaining_methods
                 .iter()
                 .map(|m| printable(&String::from(m)))
@@ -545,38 +560,57 @@ impl Collected {
 }
 
 /// Run `command` on a channel of its own, and collect what it writes until the device
-/// closes the channel — or the output passes the bound.
+/// ends the command — or the output passes the bound. The channel is put in `slot` as
+/// soon as it is open, so the caller can close it when time runs out.
+///
+/// The command has ended when the device closes the channel, or has sent both its exit
+/// status and end-of-file. A channel that goes away without either — the connection
+/// ended — is an error, never a complete output.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
     out: &mut Collected,
+    slot: &mut Option<russh::Channel<russh::client::Msg>>,
 ) -> Result<(), GateError> {
-    let mut channel = handle.channel_open_session().await.map_err(|e| {
-        GateError::Transport(TransportError::Refused(format!(
-            "no channel for the command: {}",
-            russh_text(e)
-        )))
+    let opened = handle.channel_open_session().await.map_err(|e| match e {
+        russh::Error::ChannelOpenFailure(_) => {
+            GateError::Transport(TransportError::Refused(format!(
+                "the device opened no channel for the command: {}",
+                russh_text(&e)
+            )))
+        }
+        other => io_err(other),
     })?;
+    let channel = slot.insert(opened);
     channel.exec(true, command.as_str()).await.map_err(io_err)?;
-    while let Some(message) = channel.wait().await {
+    let mut eof = false;
+    loop {
+        let Some(message) = channel.wait().await else {
+            if eof && out.exit_status.is_some() {
+                return Ok(());
+            }
+            return Err(GateError::Transport(TransportError::Io(
+                "the connection ended before the command did".to_string(),
+            )));
+        };
         match message {
             russh::ChannelMsg::Data { data } => out.take(&data, false),
             russh::ChannelMsg::ExtendedData { data, .. } => out.take(&data, true),
             russh::ChannelMsg::ExitStatus { exit_status } => out.exit_status = Some(exit_status),
+            russh::ChannelMsg::Eof => eof = true,
             russh::ChannelMsg::Failure => {
                 return Err(GateError::Transport(TransportError::Refused(
                     "the device refused to run a command over SSH".to_string(),
                 )));
             }
-            russh::ChannelMsg::Close => break,
+            russh::ChannelMsg::Close => return Ok(()),
             _ => {}
         }
         if out.dropped > 0 {
             let _ = channel.close().await;
-            break;
+            return Ok(());
         }
     }
-    Ok(())
 }
 
 #[async_trait]
@@ -597,8 +631,20 @@ impl Transport for RusshTransport {
             (left, "session-ttl", self.timeouts.total)
         };
         let mut out = Collected::default();
-        let end = match timeout(budget, exchange(&self.handle, command, &mut out)).await {
-            Err(_) => OutputEnd::TimedOut { op, limit },
+        let mut channel = None;
+        let result = timeout(
+            budget,
+            exchange(&self.handle, command, &mut out, &mut channel),
+        )
+        .await;
+        let end = match result {
+            Err(_) => {
+                // Time ran out: close the channel, so the device stops the command.
+                if let Some(channel) = channel {
+                    let _ = timeout(Duration::from_secs(1), channel.close()).await;
+                }
+                OutputEnd::TimedOut { op, limit }
+            }
             Ok(Err(e)) => return Err(e),
             Ok(Ok(())) if out.dropped > 0 => OutputEnd::Overflow {
                 dropped: out.dropped,

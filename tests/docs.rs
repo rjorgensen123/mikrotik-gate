@@ -145,7 +145,7 @@ fn every_public_name_is_in_the_contract() {
         "authorize",
         "observe_host_key",
         "RefusedByFloor",
-        "exit_status",
+        "dropped",
         "deny_all",
     ] {
         assert!(names.contains(name), "the extractor did not collect {name}");

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The real SSH transport against russh's own SSH server on the loopback interface.
 //!
-//! The server does SSH only — the key exchange and the password login — and runs no
-//! command: what a RouterOS device answers is verified on real devices. Its host key is
+//! The server does SSH only — the key exchange, the password login and, for one test,
+//! an exec channel it drops with the connection — and writes no RouterOS output: what a
+//! RouterOS device answers needs a real device; the automated suite does not cover it. Its host key is
 //! made in memory from a fixed seed. These tests show what only a connection can: that
 //! the host key is checked, by type and fingerprint, before the password is sent; that
 //! enrollment reads the key with no credential; and that the crate logs in with its own
@@ -14,16 +15,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
-use mikrotik_gate::{ConnectOptions, GateError, HostKey, HostKeyType, Timeouts, TransportError};
-use russh::server::Auth as ServerAuth;
-use russh::{MethodKind, MethodSet};
+use mikrotik_gate::{
+    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, Policy, Request, Timeouts,
+    Transport, TransportError,
+};
+use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
+use russh::{Channel, ChannelId, MethodKind, MethodSet};
 
 /// The password the server accepts.
 const PASSWORD: &str = "test-password";
 
-/// An SSH server that records every login attempt, and accepts only `PASSWORD`.
+/// An SSH server that records every login attempt, and accepts only `PASSWORD`. It
+/// opens a session channel when asked, and ends the connection at an exec request.
 struct Server {
     logins: Arc<Mutex<Vec<String>>>,
+    channels: Vec<Channel<Msg>>,
 }
 
 impl russh::server::Handler for Server {
@@ -43,6 +49,28 @@ impl russh::server::Handler for Server {
                 partial_success: false,
             }
         })
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        channel: Channel<Msg>,
+        reply: ChannelOpenHandle,
+        _: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        self.channels.push(channel);
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        _: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        // An error from the handler ends the session, and the connection with it.
+        Err(russh::Error::Disconnect)
     }
 }
 
@@ -72,6 +100,7 @@ async fn start() -> (u16, Arc<Mutex<Vec<String>>>) {
     let logins = Arc::new(Mutex::new(Vec::new()));
     let server = Server {
         logins: Arc::clone(&logins),
+        channels: Vec::new(),
     };
     tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -154,5 +183,25 @@ async fn the_login_carries_the_crates_suffix_and_a_rejection_names_the_methods()
         }
         Err(e) => panic!("expected a rejected login, got {e}"),
         Ok(_) => panic!("logged in with the wrong password"),
+    }
+}
+
+#[tokio::test]
+async fn a_connection_that_ends_before_the_command_does_is_an_error() {
+    let (port, _) = start().await;
+    let mut transport = RusshTransport::connect(options(port, server_pin(), PASSWORD))
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemIdentity)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::list(Menu::SystemIdentity))
+        .unwrap();
+    match transport.run(authorized.command()).await {
+        Err(GateError::Transport(TransportError::Io(_))) => {}
+        other => panic!("expected an I/O error, got {other:?}"),
     }
 }

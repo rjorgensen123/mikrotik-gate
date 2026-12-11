@@ -32,7 +32,11 @@ pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 pub const TERMINAL_SUFFIX: &str = "ct";
 
 /// A command the crate built: one line, from the crate's own text. It cannot be made
-/// outside the crate, so a transport can only ever carry what the session built.
+/// outside the crate, so a transport can only ever carry what the session built:
+///
+/// ```compile_fail
+/// let command = mikrotik_gate::Command { text: String::from("/user print") };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     text: String,
@@ -79,20 +83,28 @@ pub enum OutputEnd {
     },
 }
 
-/// What the device wrote in answer to one command. The session reads it through the
-/// strict parser; nothing of it reaches the consumer any other way.
+/// What the device wrote in answer to one command. A transport builds it with
+/// [`Output::new`]; only the crate can read it, through the strict parser and
+/// redaction ([`Authorized::read`](crate::Authorized::read)). Nothing of it reaches the
+/// consumer any other way — a consumer that runs a transport itself cannot read the
+/// device's raw text:
+///
+/// ```compile_fail
+/// use mikrotik_gate::{Output, OutputEnd};
+/// let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
+/// let raw = output.stdout;
+/// ```
 #[derive(Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Output {
     /// What the device wrote on standard output.
-    pub stdout: Vec<u8>,
+    pub(crate) stdout: Vec<u8>,
     /// What the device wrote on standard error.
-    pub stderr: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
     /// The command's exit status, if the device sent one. The session does not read
     /// meaning into it.
-    pub exit_status: Option<u32>,
+    pub(crate) exit_status: Option<u32>,
     /// How the output ended.
-    pub end: OutputEnd,
+    pub(crate) end: OutputEnd,
 }
 
 impl Output {
