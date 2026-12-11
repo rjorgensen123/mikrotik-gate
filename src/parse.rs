@@ -10,7 +10,10 @@
 //!   starts with its number — 0, 1, 2, in order — followed by its flags (letters, and `*`
 //!   for a default entry), and then
 //!   either a `;;;` comment, which takes the rest of that line, or its first fields. Its
-//!   further fields are on lines that begin with a space. Blank lines separate records.
+//!   further fields are on lines that begin with a space. A record's number begins no
+//!   further right than the first record's number ended — the console aligns them — so a
+//!   line indented past that, a wrapped comment holding digits among them, starts no
+//!   record. Blank lines separate records.
 //!   A field is `name=value`; a value is either quoted, `"…"`, with the console's
 //!   escapes, or a run of characters up to a space. A word with no `=` after an unquoted
 //!   value continues that value, joined by one space: dates print as
@@ -62,6 +65,9 @@ pub(crate) struct Failure {
     pub(crate) at: usize,
     /// The offset of the line, or the byte, the parser stopped at: what [`shape`] shows.
     pub(crate) line: usize,
+    /// The offsets of the lines the parser accepted as the start of a record (list form)
+    /// or as a property (properties form): the only lines [`shape`] shows structure on.
+    pub(crate) starts: Vec<usize>,
 }
 
 /// One of the console's error lines, as the crate recognises it.
@@ -185,9 +191,11 @@ pub(crate) fn parse_list_prefix(out: &[u8]) -> (Vec<RawRecord>, usize) {
     let next = list.records.len() + 1;
     // The number and the space after it: a tail of digits alone may be the start of a
     // longer word that continues the last value.
-    let tail_begins_next = record_start(&out[ended..]).is_some_and(|(number, rest)| {
-        !rest.is_empty() && usize::try_from(number).ok() == Some(next)
-    });
+    let tail_begins_next = list
+        .record_start(&out[ended..])
+        .is_some_and(|(number, rest)| {
+            !rest.is_empty() && usize::try_from(number).ok() == Some(next)
+        });
     if tail_begins_next {
         list.records.push(last);
         (list.records, ended)
@@ -207,6 +215,12 @@ struct List {
     names: HashSet<String>,
     /// Whether the last value read was unquoted, so a word with no `=` continues it.
     continues: bool,
+    /// The offsets of the lines that started a record.
+    starts: Vec<usize>,
+    /// The column where the first record's number ended. A later record's number begins
+    /// no further right: the console aligns the numbers, and a line indented past that is
+    /// a continuation — a wrapped comment that holds digits does not start a record.
+    number_end: Option<usize>,
 }
 
 impl List {
@@ -217,6 +231,17 @@ impl List {
             accepted: std::mem::take(&mut self.records),
             at,
             line,
+            starts: std::mem::take(&mut self.starts),
+        }
+    }
+
+    /// [`record_start`], for a line at a record number's place: indented no further than
+    /// the first record's number ended.
+    fn record_start<'t>(&self, text: &'t [u8]) -> Option<(u64, &'t [u8])> {
+        let indent = text.len() - trim_start(text).len();
+        match self.number_end {
+            Some(end) if indent > end => None,
+            _ => record_start(text),
         }
     }
 
@@ -247,7 +272,7 @@ impl List {
             self.legend.extend(more);
             return Ok(());
         }
-        if let Some((number, rest)) = record_start(text) {
+        if let Some((number, rest)) = self.record_start(text) {
             let expected = self.records.len() + usize::from(self.current.is_some());
             if usize::try_from(number).ok() != Some(expected) {
                 return Err(self.fail("a record number out of order", at));
@@ -255,6 +280,10 @@ impl List {
             if let Some((_, done)) = self.current.take() {
                 self.records.push(done);
             }
+            if self.number_end.is_none() {
+                self.number_end = Some(text.len() - rest.len());
+            }
+            self.starts.push(at);
             self.current = Some((at, RawRecord::default()));
             self.names.clear();
             self.continues = false;
@@ -492,15 +521,17 @@ fn unescape(after: &[u8]) -> Result<(u8, usize), &'static str> {
 
 /// Read the properties form: `print` of a menu that holds one record.
 pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
-    let fail = |reason, at| Failure {
-        reason,
-        accepted: Vec::new(),
-        at,
-        line: at,
-    };
+    let mut starts = Vec::new();
     let mut record = RawRecord::default();
     let mut names = HashSet::new();
     for line in Lines::new(out) {
+        let fail = |reason, at| Failure {
+            reason,
+            accepted: Vec::new(),
+            at,
+            line: at,
+            starts: starts.clone(),
+        };
         let (at, text) = line.map_err(|(reason, at)| fail(reason, at))?;
         if is_blank(text) {
             continue;
@@ -521,9 +552,16 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
             return Err(fail("a property that appears twice", at));
         }
         record.fields.push((name, value.to_vec()));
+        starts.push(at);
     }
     if record.fields.is_empty() {
-        return Err(fail("no properties in the output", 0));
+        return Err(Failure {
+            reason: "no properties in the output",
+            accepted: Vec::new(),
+            at: 0,
+            line: 0,
+            starts,
+        });
     }
     Ok(Parsed {
         legend: Vec::new(),
@@ -603,19 +641,25 @@ fn strip_position(line: &str) -> &str {
 /// The longest part of a line [`shape`] shows.
 const SHAPE_LINE: usize = 200;
 
-/// What [`shape`] may show as it is: the field names the catalogue lists for the menu,
-/// the record numbers that are due, and the flag letters of the reply's own legend.
-/// Everything else is masked. [`ShapeAllow::none`] shows no word at all.
+/// What [`shape`] may show as it is, and what it redacts. Everything else is masked.
+/// [`ShapeAllow::none`] shows no word at all.
 #[derive(Default)]
 pub(crate) struct ShapeAllow<'a> {
-    /// Whether the output is in the list form: names then show before `=` on a record's
-    /// first line; otherwise, the properties form, before `:` as a line's first word.
+    /// Whether the output is in the list form: names then show before `=` on a line that
+    /// started a record; otherwise, the properties form, before `:` on a line the parser
+    /// accepted as a property.
     pub(crate) list: bool,
-    /// Field names, shown at a field's place.
+    /// The field names the catalogue lists for the menu, shown at a field's place.
     pub(crate) names: Vec<&'a str>,
-    /// Record numbers, shown as a line's first word in the list form.
-    pub(crate) numbers: Vec<usize>,
-    /// Flag letters, shown in a word of at most four of them right after a shown number.
+    /// The menu's secret field names: their values are redacted.
+    pub(crate) secret_names: Vec<&'a str>,
+    /// Whether the menu is secret-bearing: every value, and every line without structure,
+    /// is redacted.
+    pub(crate) secret_bearing: bool,
+    /// The offsets of the lines the parser accepted as a record's start or a property
+    /// ([`Failure::starts`]): the only lines that show structure.
+    pub(crate) starts: Vec<usize>,
+    /// Flag letters, shown in a word of at most four of them right after a record number.
     pub(crate) flags: String,
 }
 
@@ -624,7 +668,19 @@ impl ShapeAllow<'_> {
     pub(crate) fn none() -> Self {
         ShapeAllow::default()
     }
+
+    /// Whether the value of the field `name` is redacted in the shape: in a secret-bearing
+    /// menu, for a secret field of the menu, and for a name that suggests a secret.
+    fn redacts(&self, name: &[u8]) -> bool {
+        let name = std::str::from_utf8(name).unwrap_or("");
+        self.secret_bearing
+            || self.secret_names.contains(&name)
+            || crate::redact::suggests_secret(name)
+    }
 }
+
+/// What [`shape`] writes for a redacted value: no length, no class.
+const REDACTED_SHAPE: &str = "[redacted]";
 
 /// The letters of the `Flags:` legend on the output's first line, if it has one.
 pub(crate) fn legend_letters(out: &[u8]) -> String {
@@ -658,6 +714,7 @@ pub(crate) fn shape(out: &[u8], at: usize, allow: &ShapeAllow<'_>) -> Option<Str
         let line = &out[from..end];
         line.strip_suffix(b"\r").unwrap_or(line)
     };
+    let structured = |from: usize| allow.starts.contains(&from);
     let mut shown = Vec::new();
     if start > 0 {
         let before = out[..start - 1]
@@ -667,12 +724,12 @@ pub(crate) fn shape(out: &[u8], at: usize, allow: &ShapeAllow<'_>) -> Option<Str
         shown.push(format!(
             "line {}: «{}»",
             number - 1,
-            mask_line(line_at(before), allow)
+            mask_line(line_at(before), structured(before), allow)
         ));
     }
     shown.push(format!(
         "line {number}: «{}»",
-        mask_line(line_at(start), allow)
+        mask_line(line_at(start), structured(start), allow)
     ));
     Some(shown.join("; "))
 }
@@ -721,35 +778,56 @@ fn word_end(line: &[u8], from: usize) -> usize {
     k.min(line.len())
 }
 
+/// The length of the field name that begins `word` and is followed by `end`, if it is.
+fn field_name(word: &[u8], end: u8) -> Option<usize> {
+    let n = word.iter().take_while(|b| is_name_char(**b)).count();
+    (n > 0 && is_name_start(word[0]) && word.get(n) == Some(&end)).then_some(n)
+}
+
 /// `line` with every byte replaced by its [`class`], cut at [`SHAPE_LINE`] bytes — but
-/// for what `allow` lets through as it is. In the list form, only a line whose first word
-/// is a due record number shows anything: that number, the legend's flags right after it
-/// (a word of at most four), and on the rest of the line each catalogued field name
-/// directly before its `=`, and the `;;;` marker with its comment masked. In the
-/// properties form, only a catalogued name as a line's first word, directly before its
-/// `:`. Every other line — standard error, a continuation line, a comment's wrapped
-/// text, a line no rule matches — is masked whole. A quote is followed to its close, so
-/// nothing inside a value can pass as a name.
-fn mask_line(line: &[u8], allow: &ShapeAllow<'_>) -> String {
+/// for what `allow` lets through as it is, and what it redacts.
+///
+/// Only a `structured` line — one the parser accepted as a record's start or a property —
+/// shows anything of its own. In the list form: its record number, the legend's flags
+/// right after it (a word of at most four), the `;;;` marker with its comment masked, and
+/// each catalogued field name directly before its `=`. In the properties form: a
+/// catalogued name as its first word, directly before its `:`. Every other line is masked
+/// whole. Wherever a field's value stands, a value [`ShapeAllow::redacts`] is
+/// [`REDACTED_SHAPE`], without its length; in a secret-bearing menu so is every word
+/// that is not a name, and every line without structure. A quote is followed to its
+/// close, so nothing inside a value can pass as a name.
+fn mask_line(line: &[u8], structured: bool, allow: &ShapeAllow<'_>) -> String {
     let cut = line.len() > SHAPE_LINE;
     let line = &line[..line.len().min(SHAPE_LINE)];
-    let mut out = masked(&line[..line.iter().take_while(|b| **b == b' ').count()]);
-    let mut i = out.len();
-    let listed = |word: &[u8], end: u8| {
-        let n = word.iter().take_while(|b| is_name_char(**b)).count();
-        let name = std::str::from_utf8(&word[..n]).unwrap_or("");
-        (n > 0 && word.get(n) == Some(&end) && allow.names.contains(&name)).then_some(n)
+    let indent = line.iter().take_while(|b| **b == b' ').count();
+    let mut out = masked(&line[..indent]);
+    let shown_name = |name: &[u8]| {
+        let text = std::str::from_utf8(name).unwrap_or("");
+        if allow.names.contains(&text) {
+            text.to_string()
+        } else {
+            masked(name)
+        }
     };
+    // A `name=value` word: the name as `shown_name` gives it, the value masked or redacted.
+    let field = |word: &[u8], n: usize, show: bool| {
+        let name = if show {
+            shown_name(&word[..n])
+        } else {
+            masked(&word[..n])
+        };
+        let value = if allow.redacts(&word[..n]) {
+            REDACTED_SHAPE.to_string()
+        } else {
+            masked(&word[n + 1..])
+        };
+        format!("{name}={value}")
+    };
+    let mut i = indent;
     let first_end = word_end(line, i);
     let first = &line[i..first_end];
-    let due_number = !first.is_empty()
-        && first.len() <= 9
-        && first.iter().all(u8::is_ascii_digit)
-        && std::str::from_utf8(first)
-            .ok()
-            .and_then(|t| t.parse::<usize>().ok())
-            .is_some_and(|n| allow.numbers.contains(&n));
-    if allow.list && due_number {
+    if allow.list && structured {
+        // The parser accepted this line as a record's start: its first word is the number.
         out.push_str(std::str::from_utf8(first).unwrap_or(""));
         i = first_end;
         let mut after_number = true;
@@ -771,20 +849,50 @@ fn mask_line(line: &[u8], allow: &ShapeAllow<'_>) -> String {
                 && word.iter().all(|b| allow.flags.as_bytes().contains(b))
             {
                 out.push_str(std::str::from_utf8(word).unwrap_or(""));
-            } else if let Some(n) = listed(word, b'=') {
-                out.push_str(std::str::from_utf8(&word[..=n]).unwrap_or(""));
-                out.push_str(&masked(&word[n + 1..]));
+            } else if let Some(n) = field_name(word, b'=') {
+                out.push_str(&field(word, n, true));
+            } else if allow.secret_bearing {
+                out.push_str(REDACTED_SHAPE);
             } else {
                 out.push_str(&masked(word));
             }
             after_number = false;
             i = end;
         }
-    } else if let (false, Some(n)) = (allow.list, listed(first, b':')) {
-        out.push_str(std::str::from_utf8(&first[..=n]).unwrap_or(""));
-        out.push_str(&masked(&line[i + n + 1..]));
+    } else if let (false, true, Some(n)) = (allow.list, structured, field_name(first, b':')) {
+        out.push_str(&shown_name(&first[..n]));
+        out.push(':');
+        let rest = &line[i + n + 1..];
+        if allow.redacts(&first[..n]) && !rest.is_empty() {
+            out.push(' ');
+            out.push_str(REDACTED_SHAPE);
+        } else {
+            out.push_str(&masked(rest));
+        }
+    } else if allow.secret_bearing && i < line.len() {
+        out.push_str(REDACTED_SHAPE);
     } else {
-        out.push_str(&masked(&line[i..]));
+        // Masked whole; a value that looks like a secret's is redacted all the same.
+        while i < line.len() {
+            if line[i] == b' ' {
+                out.push(' ');
+                i += 1;
+                continue;
+            }
+            let end = word_end(line, i);
+            let word = &line[i..end];
+            match (field_name(word, b'='), field_name(word, b':')) {
+                (Some(n), _) => out.push_str(&field(word, n, false)),
+                (None, Some(n)) if i == indent && allow.redacts(&word[..n]) => {
+                    out.push_str(&masked(&word[..=n]));
+                    out.push(' ');
+                    out.push_str(REDACTED_SHAPE);
+                    break;
+                }
+                _ => out.push_str(&masked(word)),
+            }
+            i = end;
+        }
     }
     if cut {
         out.push_str(" [cut]");
@@ -815,11 +923,14 @@ mod tests {
 
     #[test]
     fn the_shape_keeps_only_what_is_allowed() {
-        let allow = super::ShapeAllow {
+        use super::{ShapeAllow, mask_line};
+        let allow = ShapeAllow {
             list: true,
-            names: vec!["name", "mtu", "user"],
-            numbers: vec![0, 1],
+            names: vec!["name", "mtu", "user", "password"],
+            secret_names: vec!["password"],
+            starts: vec![0, 33],
             flags: "RXS".to_string(),
+            ..ShapeAllow::none()
         };
         let out = b" 0  R name=\"secret one\" mtu=1500\n 1  X ;;; private note\n  user: alice\n";
         let shape = super::shape(out, 40, &allow).unwrap();
@@ -827,21 +938,49 @@ mod tests {
             shape,
             "line 1: « 0  R name=\"aaaaaa aaa\" mtu=9999»; line 2: « 1  X ;;; aaaaaaa aaaa»"
         );
-        // A continuation line in the list form shows nothing.
+        // A line the parser did not start a record on shows nothing, a number included.
         let wrapped = super::shape(out, out.len() - 2, &allow).unwrap();
         assert!(wrapped.ends_with("line 3: «  aaaa: aaaaa»"), "{wrapped}");
-        // The properties form: a listed name as the line's first word, before `:`.
-        let single = super::ShapeAllow {
+        assert_eq!(
+            mask_line(b" 0 RXSD name=hunter2", false, &allow),
+            " 9 aaaa aaaa=aaaaaa9"
+        );
+        // A secret's value is redacted without its length, wherever it stands.
+        assert_eq!(
+            mask_line(b" 2 R password=\"hunter2\" name=x", true, &allow),
+            " 2 R password=[redacted] name=a"
+        );
+        assert_eq!(
+            mask_line(b"  api-token=abc123 x", false, &allow),
+            "  aaa*aaaaa=[redacted] a"
+        );
+        // The properties form: a listed name as an accepted line's first word, before `:`.
+        let single = ShapeAllow {
             list: false,
             ..allow
         };
-        assert_eq!(super::mask_line(b"  user: alice", &single), "  user: aaaaa");
+        assert_eq!(mask_line(b"  user: alice", true, &single), "  user: aaaaa");
+        assert_eq!(mask_line(b"  user: alice", false, &single), "  aaaa: aaaaa");
         assert_eq!(
-            super::mask_line(b"  name=alice user: x", &single),
-            "  aaaa=aaaaa aaaa: a"
+            mask_line(b"  password: s3cret", true, &single),
+            "  password: [redacted]"
         );
         assert_eq!(
-            super::mask_line(b"junk \x1b[31m", &super::ShapeAllow::none()),
+            mask_line(b"apikey: abc123", false, &ShapeAllow::none()),
+            "aaaaaa: [redacted]"
+        );
+        // A secret-bearing menu: every value, and every line without structure.
+        let bearing = ShapeAllow {
+            secret_bearing: true,
+            ..single
+        };
+        assert_eq!(
+            mask_line(b"  name: x", true, &bearing),
+            "  name: [redacted]"
+        );
+        assert_eq!(mask_line(b"   any 12", false, &bearing), "   [redacted]");
+        assert_eq!(
+            mask_line(b"junk \x1b[31m", false, &ShapeAllow::none()),
             "aaaa ^*99a"
         );
     }

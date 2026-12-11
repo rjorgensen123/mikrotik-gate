@@ -89,7 +89,9 @@ Why these:
 How the list form is read (`parse::parse_list`):
 
 - An optional `Flags: L - meaning, …` line (entries separated by `,` or `;`) is the legend.
-- A record starts on a line whose first token is its number; numbers must run 0, 1, 2 in order.
+- A record starts on a line whose first token is its number; numbers must run 0, 1, 2 in order,
+  and a number begins no further right than the first record's number ended (the console
+  right-aligns them), so a deeper-indented line that begins with digits continues a record.
   Then come its flags (ASCII letters, and `*` for a default entry), then either `;;; comment` to
   the end of the line or fields. Lines that begin with a space continue the record, so a record
   the console wraps at field boundaries reads the same whatever the width.

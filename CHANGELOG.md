@@ -41,7 +41,9 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   fields does not catch them; `community` is not among `SECRET_HINTS`. The SNMP v3
   `authentication-password` and `encryption-password` stay redacted.
 - The strict parser for the console's list form (`print detail without-paging`) and
-  properties form (`print`), and for the console's own error lines.
+  properties form (`print`), and for the console's own error lines. A record's number begins no
+  further right than the first record's number ended, so a deeper-indented line — a wrapped
+  comment holding digits — starts no record.
 - The session (`Session`, `Request`, `Operation`, `Authorized`, `Facts`): opened with a policy,
   it reads the version with one fixed command (`VERSION_COMMAND`) and keeps only that. Each
   request goes to `Policy::authorize` before the transport is touched; only an `Authorized`
@@ -77,13 +79,15 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
 - Every error's `Display` ends with what to do, consistent with that table. The error types
   implement `std::error::Error`.
 - `ProtocolError::shape`: the shape of what could not be read — the offending line and the one
-  before, each cut at 200 bytes — kept by an allow-list: the due record number as a line's first
-  word in the list form, the legend's flag letters right after it, a field name the catalogue
-  lists for the menu before `=` on a record's first line or before `:` as a line's first word in
-  the properties form, and `=`, `:`, quotes, backslashes, spaces and `;;;`. Every other byte
-  becomes its class (`a`, `9`, `*`, `^` for a control byte), lengths kept; standard error,
-  comment text and continuation lines are masked whole. It is in the error's text and in the `reply_not_understood` debug event, so a format
-  mismatch can be fixed from an application's log without device data.
+  before, each cut at 200 bytes — kept by an allow-list. Structure shows only on a line the
+  parser itself accepted as a record's start or a property: its record number, the legend's flag
+  letters right after it, `;;;`, and a field name the catalogue lists for the menu before `=` or
+  `:`; `=`, `:`, quotes, backslashes and spaces stay everywhere. Every other byte becomes its
+  class (`a`, `9`, `*`, `^` for a control byte), lengths kept; standard error, comment text and
+  continuation lines are masked whole. A secret's value is `[redacted]`, without its length or
+  classes, and in a secret-bearing menu every value and every line without structure is. It is
+  in the error's text and in the `reply_not_understood` debug event, so a format mismatch can be
+  fixed from an application's log without device data.
 - `Reply::rows` and `Reply::single`.
 - `pub use krypto::Error as SecretError`, the error of `SecretString::from_string`.
 - `Session::is_closed`, and the lifecycle in `docs/API.md` §5: which errors leave a session

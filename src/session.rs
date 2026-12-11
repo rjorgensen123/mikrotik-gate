@@ -371,12 +371,14 @@ fn read_version(output: Output) -> Result<String, GateError> {
             &parse::ShapeAllow::none(),
         ));
     }
-    let resource = parse::ShapeAllow {
-        names: Menu::SystemResource.ordinary_fields().to_vec(),
-        ..parse::ShapeAllow::none()
-    };
-    let parsed = parse::parse_single(text)
-        .map_err(|f| with_shape(protocol(f.reason, whole(total)), text, f.line, &resource))?;
+    let parsed = parse::parse_single(text).map_err(|f| {
+        let resource = parse::ShapeAllow {
+            names: Menu::SystemResource.ordinary_fields().to_vec(),
+            starts: f.starts,
+            ..parse::ShapeAllow::none()
+        };
+        with_shape(protocol(f.reason, whole(total)), text, f.line, &resource)
+    })?;
     let version = parsed
         .records
         .into_iter()
@@ -483,7 +485,11 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             ),
             text,
             0,
-            &parse::ShapeAllow::none(),
+            &parse::ShapeAllow {
+                secret_names: menu.secret_fields(),
+                secret_bearing: menu.is_secret_bearing(),
+                ..parse::ShapeAllow::none()
+            },
         ));
     }
     let parsed = match menu.shape() {
@@ -497,18 +503,18 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
             parsed.legend,
         ))),
         Err(failure) => {
-            // Only the catalogue's own field names for this menu, the record numbers that
-            // were due, and the reply's own flag letters can show in the shape.
+            // Structure shows only on the lines the parser accepted, with only the
+            // catalogue's own field names for this menu and the reply's own flag letters;
+            // a secret's value is redacted without its length.
+            let secrets = menu.secret_fields();
             let mut names: Vec<&str> = menu.ordinary_fields().to_vec();
-            names.extend(menu.secret_fields());
-            let due = failure.accepted.len();
+            names.extend(&secrets);
             let allow = parse::ShapeAllow {
                 list: menu.shape() == Shape::List,
                 names,
-                numbers: match menu.shape() {
-                    Shape::List => vec![due.saturating_sub(1), due],
-                    _ => Vec::new(),
-                },
+                secret_names: secrets,
+                secret_bearing: menu.is_secret_bearing(),
+                starts: failure.starts.clone(),
                 flags: parse::legend_letters(text),
             };
             Err(with_shape(

@@ -403,4 +403,60 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
         }
         other => panic!("expected a protocol error, got {other:?}"),
     }
+
+    // Structure shows only on a line the parser started a record on: a second record 0,
+    // out of order, is masked whole, its number and flags included.
+    let bearing = allowing(&[Menu::SystemLicense, Menu::SnmpCommunity]);
+    let shape_of = |menu: Menu, output: Output| match read(
+        if menu.is_secret_bearing() {
+            &bearing
+        } else {
+            &policy
+        },
+        menu,
+        output,
+    ) {
+        Err(GateError::Protocol(e)) => e.shape.expect("a shape"),
+        other => panic!("{menu}: expected a protocol error, got {other:?}"),
+    };
+    assert_eq!(
+        shape_of(
+            Menu::Interface,
+            out(
+                "Flags: X - disabled, R - running, S - slave, D - dynamic\r\n \
+                 0  R ;;; door code\r\n 0 RXSD name=hunter2 mtu=4711 comment=x\r\n"
+            ),
+        ),
+        "line 2: « 0  R ;;; aaaa aaaa»; line 3: « 9 aaaa aaaa=aaaaaa9 aaa=9999 aaaaaaa=a»"
+    );
+    // A line indented past the record numbers after a comment starts no record, however
+    // it begins: the parser refuses it, and it shows nothing.
+    assert_eq!(
+        shape_of(
+            Menu::Interface,
+            out(" 0  R ;;; note\r\n      1 RX name=\"x\"\r\n 1 R name=\"y\"\r\n"),
+        ),
+        "line 1: « 0  a ;;; aaaa»; line 2: «      9 aa aaaa=\"a\"»"
+    );
+
+    // A secret's value is redacted without its length or classes, and in a
+    // secret-bearing menu so is every value and every line without structure.
+    let license = shape_of(
+        Menu::SystemLicense,
+        out("  software-id: X\r\n     password: s3cret9\r\n2024 junk\r\n"),
+    );
+    assert_eq!(
+        license,
+        "line 2: «     password: [redacted]»; line 3: «[redacted]»"
+    );
+    let community = shape_of(
+        Menu::SnmpCommunity,
+        out(" 0 name=\"public\" authentication-password=\"a1b2c3\" x\r\n"),
+    );
+    assert!(
+        community.contains("authentication-password=[redacted]")
+            && community.contains("name=[redacted]")
+            && !community.contains("a9a9a9"),
+        "{community}"
+    );
 }
