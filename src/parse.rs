@@ -98,8 +98,12 @@ impl<'a> Lines<'a> {
     }
 }
 
+/// Why a line could not be read: the reason, the offset of the line's start, and the
+/// offset of the byte the line stops being readable at.
+type LineError = (&'static str, usize, usize);
+
 impl<'a> Iterator for Lines<'a> {
-    type Item = Result<(usize, &'a [u8]), (&'static str, usize)>;
+    type Item = Result<(usize, &'a [u8]), LineError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.at >= self.out.len() {
@@ -112,6 +116,7 @@ impl<'a> Iterator for Lines<'a> {
             return Some(Err((
                 "the output does not end with a line end: it is cut off",
                 start,
+                start,
             )));
         };
         self.at = start + end + 1;
@@ -123,6 +128,7 @@ impl<'a> Iterator for Lines<'a> {
             self.at = self.out.len();
             return Some(Err((
                 "a control character or terminal escape sequence in the output",
+                start,
                 start + bad,
             )));
         }
@@ -163,7 +169,7 @@ pub(crate) fn parse_list(out: &[u8]) -> Result<Parsed, Failure> {
     for line in Lines::new(out) {
         match line {
             Ok((at, text)) => list.line(at, text)?,
-            Err((reason, at)) => return Err(list.fail(reason, at)),
+            Err((reason, at, stop)) => return Err(list.fail_at(reason, at, stop)),
         }
     }
     Ok(list.finish())
@@ -182,7 +188,7 @@ pub(crate) fn parse_list_prefix(out: &[u8]) -> (Vec<RawRecord>, usize) {
     for line in Lines::new(&out[..ended]) {
         let step = match line {
             Ok((at, text)) => list.line(at, text),
-            Err((reason, at)) => Err(list.fail(reason, at)),
+            Err((reason, at, stop)) => Err(list.fail_at(reason, at, stop)),
         };
         if let Err(failure) = step {
             return (failure.accepted, failure.at);
@@ -207,10 +213,16 @@ pub(crate) fn parse_list_prefix(out: &[u8]) -> (Vec<RawRecord>, usize) {
     }
 }
 
+/// The most entries a `Flags:` legend may hold. RouterOS legends hold a dozen or so; a
+/// legend past this is not one the crate reads.
+const MAX_LEGEND: usize = 64;
+
 #[derive(Default)]
 struct List {
     legend: Vec<Flag>,
     legend_read: bool,
+    /// The legend's letters as a set, bit `b` for the ASCII letter `b`.
+    letters: u128,
     records: Vec<RawRecord>,
     /// The record being read, and the offset of its first line.
     current: Option<(usize, RawRecord)>,
@@ -258,9 +270,25 @@ impl List {
         if b == b'*' || !self.legend_read {
             return is_flag(b);
         }
-        self.legend
-            .iter()
-            .any(|f| u32::from(f.letter()) == u32::from(b))
+        b < 128 && self.letters & (1 << b) != 0
+    }
+
+    /// Add legend entries: refused when a letter repeats or the legend passes
+    /// [`MAX_LEGEND`] entries.
+    fn add_legend(&mut self, entries: Vec<Flag>, at: usize) -> Result<(), Failure> {
+        for flag in entries {
+            // `parse_legend` takes only ASCII letters, so the bit fits.
+            let bit = 1u128 << (u32::from(flag.letter()) & 0x7f);
+            if self.letters & bit != 0 || self.legend.len() == MAX_LEGEND {
+                return Err(self.fail(
+                    "a Flags: legend with a repeated letter or more than 64 entries",
+                    at,
+                ));
+            }
+            self.letters |= bit;
+            self.legend.push(flag);
+        }
+        Ok(())
     }
 
     /// [`record_start`], for a line at a record number's place: indented no further than
@@ -285,8 +313,9 @@ impl List {
             && !self.legend_read
             && let Some(legend) = trimmed.strip_prefix(b"Flags:")
         {
-            self.legend = parse_legend(legend)
+            let entries = parse_legend(legend)
                 .ok_or_else(|| self.fail("a Flags: line that is not a legend", at))?;
+            self.add_legend(entries, at)?;
             self.legend_read = true;
             return Ok(());
         }
@@ -298,7 +327,7 @@ impl List {
             && record_start(text).is_none()
             && let Some(more) = parse_legend(trimmed).filter(|l| !l.is_empty())
         {
-            self.legend.extend(more);
+            self.add_legend(more, at)?;
             return Ok(());
         }
         if let Some((number, rest)) = self.record_start(text) {
@@ -563,32 +592,40 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
     let mut record = RawRecord::default();
     let mut names = HashSet::new();
     for line in Lines::new(out) {
-        let fail = |reason, at| Failure {
+        // The one record is accepted only once the output has ended: on a failure nothing
+        // is accepted, and what is dropped begins at the output's start.
+        let fail = |reason, line, stop| Failure {
             reason,
             accepted: Vec::new(),
-            at,
-            line: at,
+            at: 0,
+            line,
             starts: starts.clone(),
-            stop: at,
+            stop,
         };
-        let (at, text) = line.map_err(|(reason, at)| fail(reason, at))?;
+        let (at, text) = line.map_err(|(reason, line, stop)| fail(reason, line, stop))?;
         if is_blank(text) {
             continue;
         }
         let trimmed = trim_start(text);
         let name_len = trimmed.iter().take_while(|b| is_name_char(**b)).count();
         if name_len == 0 || !is_name_start(trimmed[0]) || trimmed.get(name_len) != Some(&b':') {
-            return Err(fail("a line that is not a name: value property", at));
+            return Err(fail("a line that is not a name: value property", at, at));
         }
         let rest = &trimmed[name_len + 1..];
         let value = match rest.first() {
             None => &[][..],
             Some(b' ') => trim_end(&rest[1..]),
-            Some(_) => return Err(fail("a property whose name is not followed by ': '", at)),
+            Some(_) => {
+                return Err(fail(
+                    "a property whose name is not followed by ': '",
+                    at,
+                    at,
+                ));
+            }
         };
         let name = String::from_utf8_lossy(&trimmed[..name_len]).into_owned();
         if !names.insert(name.clone()) {
-            return Err(fail("a property that appears twice", at));
+            return Err(fail("a property that appears twice", at, at));
         }
         record.fields.push((name, value.to_vec()));
         starts.push(at);

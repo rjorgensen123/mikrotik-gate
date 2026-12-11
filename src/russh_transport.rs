@@ -320,17 +320,25 @@ fn classify_connect_err(
     let probe = pinned.is_none();
     let detail = russh_text(&e);
     match (e, pinned) {
-        (
-            russh::Error::UnknownKey
-            | russh::Error::WrongServerSig
-            | russh::Error::KeyChanged { .. },
-            Some(pinned),
-        ) => GateError::Transport(TransportError::HostKey {
-            pinned: pinned.clone(),
-            observed: seen.key,
-            certificate: seen.certificate,
-            detail,
-        }),
+        // A bad signature in the key exchange: the device did not prove it holds the key it
+        // presented. russh checks it before the key is compared with the pin, so it says
+        // nothing about which key the device has.
+        (russh::Error::WrongServerSig, _) => {
+            GateError::Transport(TransportError::UnusableHostKey {
+                certificate: false,
+                detail: format!(
+                    "the device did not prove it holds the key it presented ({detail})"
+                ),
+            })
+        }
+        (russh::Error::UnknownKey | russh::Error::KeyChanged { .. }, Some(pinned)) => {
+            GateError::Transport(TransportError::HostKey {
+                pinned: pinned.clone(),
+                observed: seen.key,
+                certificate: seen.certificate,
+                detail,
+            })
+        }
         (russh::Error::NoCommonAlgo { kind, theirs, .. }, _) => {
             GateError::Transport(TransportError::Negotiation {
                 kind: match kind {
@@ -355,23 +363,18 @@ fn classify_connect_err(
                 detail,
             })
         }
-        // The probe refuses only a key it cannot use: a certificate, a key of an unknown
-        // type, or a key the device did not prove it holds.
-        (
-            russh::Error::UnknownKey
-            | russh::Error::WrongServerSig
-            | russh::Error::KeyChanged { .. },
-            None,
-        ) => GateError::Transport(TransportError::UnusableHostKey {
-            certificate: seen.certificate,
-            detail: if seen.certificate {
-                format!("a host certificate ({detail})")
-            } else if seen.key.is_none() {
-                format!("a key of a type this crate does not know ({detail})")
-            } else {
-                format!("the device did not prove it holds the key it presented ({detail})")
-            },
-        }),
+        // The probe refuses only a key it cannot use: a certificate, or a key of an
+        // unknown type.
+        (russh::Error::UnknownKey | russh::Error::KeyChanged { .. }, None) => {
+            GateError::Transport(TransportError::UnusableHostKey {
+                certificate: seen.certificate,
+                detail: if seen.certificate {
+                    format!("a host certificate ({detail})")
+                } else {
+                    format!("a key of a type this crate does not know ({detail})")
+                },
+            })
+        }
         (other, _) => connect_io_err(other),
     }
 }

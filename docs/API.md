@@ -639,8 +639,10 @@ The parser is crate-internal. It reads:
   optional ` (line <n> column <n>)`, as the whole output.
 
 Anything else fails: a line it cannot place, an unclosed quote, an unknown escape, a record
-number out of order, a field twice in a record, output that does not end with a line end, and
-every control character but the line end.
+number out of order, a field twice in a record, a legend that names a letter twice or holds more
+than 64 entries, output that does not end with a line end, and every control character but the
+line end. What a failure drops begins where the first unaccepted record began — in the
+properties form, at the output's start — and runs to the output's end.
 
 ---
 
@@ -682,7 +684,7 @@ pub enum TransportError {
         probe: bool,                        // from observe_host_key: nothing was pinned
         detail: String,
     },
-    UnusableHostKey { certificate: bool, detail: String }, // the probe: a key it cannot use
+    UnusableHostKey { certificate: bool, detail: String }, // a host key that cannot be used
     AuthRejected { username: String, remaining_methods: Vec<String>, partial_success: bool },
     Refused(String),
     Closed { detail: String, session_ended: bool }, // false: only the command's channel closed
@@ -735,7 +737,7 @@ impl GateError {
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); the enrollment probe saw a host certificate, a key of an unknown type, or a key the device did not prove it holds (`UnusableHostKey`); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`); a command that ended early (`Closed`: `session_ended` when the connection ended, not when only its channel closed); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
@@ -777,8 +779,9 @@ host key. A host-key negotiation under a typed pin, unless `suggests_legacy()`, 
 offers no host key of the pinned type <type> (it offered <names>)" — "(the SSH library did not
 say what it offered)" when `offered` is empty — that the password was not sent, and to treat it
 as a host-key change; from the probe, "the device has no host key of type <type> (…)" and to
-enroll without a key type, or with the type it offers. `UnusableHostKey` says what the probe saw
-and that nothing was pinned. `AuthRejected` says to check the user and the password, with no `+`
+enroll without a key type, or with the type it offers. `UnusableHostKey` says what the device
+presented and that nothing was pinned; without `certificate`, that no password was sent and to
+report it. `AuthRejected` says to check the user and the password, with no `+`
 in the user name and no SSH key assigned to the account, or, with `partial_success`, that the
 account must log in with a password alone. `Negotiation`, when `suggests_legacy()`, ends "connect
 with SshPolicy::Legacy", after "the device offers only older algorithms (<names>)" when the offer
@@ -864,7 +867,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   type when the pin is a bare fingerprint; the host key compared with the pin — its type when
   the pin has one, and its fingerprint, in constant time — a host
   certificate is refused — `TransportError::HostKey` with `certificate: true`, logged as
-  `ssh_host_key_mismatch` with `observed` naming the certificate's key; the login as `<username>+ct`, with the password taken out of its
+  `ssh_host_key_mismatch` with `observed` naming the certificate's key; a bad signature in the
+  key exchange, which russh checks before the pin, is `UnusableHostKey` (`Report`); the login as `<username>+ct`, with the password taken out of its
   secret type into a copy that is wiped after it, and the secret type dropped after the login.
   A rejected login is `AuthRejected`; a login that fails naming no method on a connection that
   has ended is `Io`. Any other failure of TCP, the handshake or the login is `Io` with

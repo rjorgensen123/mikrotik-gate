@@ -158,9 +158,10 @@ pub enum TransportError {
         /// What happened, in words.
         detail: String,
     },
-    /// The enrollment probe saw a host key it cannot use: a host certificate, which is
-    /// never accepted, a key of a type the crate does not know, or a key the device did not
-    /// prove it holds. Nothing was pinned.
+    /// The device presented a host key the crate cannot use: to the enrollment probe, a
+    /// host certificate, which is never accepted, or a key of a type the crate does not
+    /// know; to the probe or a connection, a key the device did not prove it holds (a bad
+    /// signature in the key exchange). Nothing was pinned, and no password was sent.
     UnusableHostKey {
         /// Whether the device presented a host certificate.
         certificate: bool,
@@ -373,8 +374,8 @@ impl fmt::Display for TransportError {
             ),
             TransportError::UnusableHostKey { detail, .. } => write!(
                 f,
-                "the enrollment probe cannot use the device's host key: {detail}; nothing was \
-                 pinned — report it with the device's version"
+                "the device's host key cannot be used: {detail}; nothing was pinned and no \
+                 password was sent — report it with the device's version"
             ),
             TransportError::AuthRejected {
                 username,

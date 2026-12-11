@@ -244,7 +244,23 @@ fn hostile_output_is_an_error_without_the_unparsed_text() {
     let mut big = b" 0  R name=\"".to_vec();
     big.extend(std::iter::repeat_n(b'x', MAX_OUTPUT_BYTES));
     big.extend_from_slice(b"HOSTILE\"\r\n");
+    // A legend of 65 entries, wrapped as the console wraps one — past the bound, and past
+    // the 52 letters there are — and a legend that names a letter twice: both refused.
+    let letters: Vec<char> = ('A'..='Z').chain('a'..='z').collect();
+    let mut long_legend = format!("Flags: {} - HOSTILE\r\n", letters[0]);
+    for letter in &letters[1..] {
+        long_legend.push_str(&format!("  {letter} - x\r\n"));
+    }
+    for letter in &letters[..13] {
+        long_legend.push_str(&format!("  {letter} - y\r\n"));
+    }
+    long_legend.push_str(" 0  A name=\"a\"\r\n");
     let cases: Vec<(Menu, Output)> = vec![
+        (Menu::Interface, out(&long_legend)),
+        (
+            Menu::Interface,
+            out("Flags: R - running, R - HOSTILE\r\n 0  R name=\"a\"\r\n"),
+        ),
         (Menu::Interface, out(" 0  R name=\"ether1\" HOSTILE=\"cut")),
         (
             Menu::Interface,
@@ -318,6 +334,27 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
             limit: Duration::from_secs(60),
         },
     );
+    // A control character: what is dropped begins where the record it falls in began, and
+    // covers everything after.
+    let bell = " 0  R name=\"ether1\"\r\n 1  R name=\"ether2\"\r\n 2  R name=\"x\x07y\"\r\n";
+    match read(&policy, Menu::Interface, out(bell)) {
+        Err(GateError::Protocol(e)) => {
+            assert_eq!(e.records.len(), 1);
+            let dropped = e.dropped.unwrap();
+            assert_eq!(dropped.at, bell.find(" 1").unwrap());
+            assert_eq!(dropped.at + dropped.len, bell.len());
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
+    // The properties form accepts its one record only whole: all of it is dropped.
+    let single = "  name: router\r\n  bad line\r\n";
+    match read(&policy, Menu::SystemIdentity, out(single)) {
+        Err(GateError::Protocol(e)) => {
+            let dropped = e.dropped.unwrap();
+            assert_eq!((dropped.at, dropped.len), (0, single.len()));
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
     match read(&policy, Menu::Interface, timed_out) {
         Err(GateError::Timeout(e)) => {
             // The third record had begun, so the first two ended.

@@ -18,8 +18,18 @@ Every notable change to this crate is recorded here. The format follows
 - `deny.toml` also bans `openssl-sys` and wildcard requirements and denies unsoundness advisories.
 - CI runs each workflow when its own files change, runs the feature doctests and `cargo doc`, and
   audits dependencies weekly.
+- A bad host-key signature in the key exchange is `UnusableHostKey` (`Report`), no longer
+  `HostKey` with "re-enroll": it does not show which key the device has.
 - The documentation and the specification state device behaviour the crate relies on as
   assumptions; `DEVELOPMENT.md` lists each with the error an application sees if it is wrong.
+
+### Fixed
+
+- A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
+  and flags are checked against the legend in constant time: a hostile legend no longer makes
+  one reply cost minutes of CPU.
+- `Dropped` begins where the unaccepted output begins: at the line of a control character, and
+  at the start of a properties-form output.
 
 ## [0.1.0-rc1] — 2026-12-11
 

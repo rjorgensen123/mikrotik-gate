@@ -166,15 +166,13 @@ impl Policy {
             tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
             e
         };
-        let show_secrets = match self.decide(menu) {
-            Decision::Send { show_secrets } => show_secrets,
-            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
-            Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
+        // Only a floor menu has no command, and `decide` refuses every floor menu: the
+        // refusal by the floor is the one arm for both.
+        let (show_secrets, text) = match (self.decide(menu), menu.command()) {
+            (Decision::Send { show_secrets }, Some(text)) => (show_secrets, text),
+            (Decision::NotAllowed, _) => return Err(refused(PolicyError::NotAllowed(menu))),
+            _ => return Err(refused(PolicyError::RefusedByFloor(menu))),
         };
-        // A floor menu has no command, and `decide` has refused it above.
-        let text = menu
-            .command()
-            .ok_or_else(|| refused(PolicyError::RefusedByFloor(menu)))?;
         let command = match request.operation() {
             Operation::List => Command::new(text),
         };
