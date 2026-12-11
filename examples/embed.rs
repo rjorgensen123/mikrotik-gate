@@ -15,11 +15,11 @@
 use std::io::Read;
 use std::process::ExitCode;
 
-use mikrotik_gate::krypto::SecretString;
 use mikrotik_gate::{
-    Access, ConnectOptions, ExtraAlgorithm, GateError, HostKey, Menu, Policy, PolicyError, Records,
-    Reply, Session, TimeoutError, Transport, TransportError,
+    Access, ConnectOptions, DeviceErrorKind, ExtraAlgorithm, GateError, HostKey, Menu, Policy,
+    PolicyError, Records, Reply, SecretString, Session, TimeoutError, Transport, TransportError,
 };
+use zeroize::Zeroizing;
 
 /// One device, as an application stores it.
 #[derive(Clone)]
@@ -166,14 +166,18 @@ fn operator_action(error: &GateError) -> &'static str {
         GateError::Transport(TransportError::Closed { .. }) => {
             "the connection ended: retry with a new session"
         }
+        GateError::Transport(TransportError::Refused(_)) => {
+            "the device would not run the command: check the SSH settings on the device"
+        }
         GateError::Transport(_) => "the device is unreachable: retry later",
         GateError::Timeout(t) if t.op == TimeoutError::SESSION_TTL => {
             "the session's lifetime ran out: retry with a new session, or raise Timeouts::total"
         }
         GateError::Timeout(_) => "the device did not answer in time: retry later",
-        GateError::Device(_) => {
-            "the device refused a read: check the account's group policies (ssh, read)"
+        GateError::Device(e) if e.kind == DeviceErrorKind::NotEnoughPermissions => {
+            "the account may not read this: check the account's group policies (ssh, read)"
         }
+        GateError::Device(_) => "the device refused the read: report it with its version",
         GateError::Protocol(_) => {
             "the device's output was not in a known form: report it with its version"
         }
@@ -219,16 +223,38 @@ fn parse_args() -> Result<Device, String> {
     })
 }
 
-/// The first line of standard input. In an application this is its secret store.
+/// The most bytes a password may have here: the buffer is allocated once, at this size.
+const MAX_PASSWORD: usize = 1024;
+
+/// The first line of standard input — in an application, its secret store. It is read a
+/// byte at a time from `/dev/stdin`, without the standard library's buffer, into a buffer
+/// allocated once and wiped when dropped, and moved without a copy into the secret type,
+/// which wipes the `String` it takes. Not wiped: the kernel's buffers and the pipe.
 fn fetch_password() -> Result<SecretString, String> {
-    let mut line = String::new();
-    std::io::stdin()
-        .take(1024)
-        .read_to_string(&mut line)
-        .map_err(|e| format!("cannot read the password: {e}"))?;
-    let end = line.find(['\r', '\n']).unwrap_or(line.len());
-    line.truncate(end);
-    SecretString::from_string(line).map_err(|e| format!("cannot hold the password: {e}"))
+    let mut stdin = std::fs::File::open("/dev/stdin")
+        .map_err(|e| format!("cannot open standard input: {e}"))?;
+    let mut line = Zeroizing::new(Vec::with_capacity(MAX_PASSWORD));
+    let mut byte = Zeroizing::new([0u8; 1]);
+    loop {
+        match stdin.read(&mut byte[..]) {
+            Ok(0) => break,
+            Ok(_) if byte[0] == b'\n' => break,
+            Ok(_) if line.len() == MAX_PASSWORD => {
+                return Err(format!("the password is longer than {MAX_PASSWORD} bytes"));
+            }
+            Ok(_) => line.push(byte[0]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("cannot read the password: {e}")),
+        }
+    }
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    let text = String::from_utf8(std::mem::take(&mut *line)).map_err(|e| {
+        drop(Zeroizing::new(e.into_bytes()));
+        "the password is not valid UTF-8".to_string()
+    })?;
+    SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
 }
 
 #[tokio::main]

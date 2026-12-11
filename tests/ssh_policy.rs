@@ -73,7 +73,7 @@ fn options() -> ConnectOptions {
     let mut options = ConnectOptions::new(
         "192.0.2.1",
         "reader",
-        krypto::SecretString::from_string("never-sent".into()).unwrap(),
+        mikrotik_gate::SecretString::from_string("never-sent".into()).unwrap(),
         HostKey::new(HostKeyType::Ed25519, FINGERPRINT).unwrap(),
     );
     // Nothing listens there; a refusal before connecting comes at once.

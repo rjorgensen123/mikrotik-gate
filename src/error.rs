@@ -224,8 +224,6 @@ pub enum DeviceErrorKind {
     ExpectedEnd,
     /// `not enough permissions`: the device account lacks a policy the read needs.
     NotEnoughPermissions,
-    /// An error line of another recognised form.
-    Other,
 }
 
 /// The device refused or failed the command, in an error form the crate recognises.
@@ -360,7 +358,9 @@ impl fmt::Display for GateError {
 impl std::error::Error for GateError {}
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
-/// name that does not parse, or time limits out of range. It implements
+/// name that does not parse, or time limits out of range. Its message never echoes a
+/// fingerprint, a pin or a password; it may name a key type, an algorithm name or a
+/// duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
@@ -374,7 +374,8 @@ impl ConfigError {
         }
     }
 
-    /// What is wrong, in words. It never echoes a value that could be a secret.
+    /// What is wrong, in words. It never echoes a fingerprint, a pin or a password; it may
+    /// name a key type, an algorithm name or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
     }

@@ -259,10 +259,12 @@ it to.
 
 - **A connection that authenticates requires a pinned host key.** The consumer supplies the key it
   expects. A connection without one is refused before anything is sent.
-- **The pin is the fingerprint, and may carry the key type.** With a type, negotiation is
-  restricted to it, so a device that also holds a key of another type cannot produce a false
-  mismatch by presenting that one. Without one, the fingerprint alone is compared: RouterOS
-  presents one host key. An application may store the pin in either form.
+- **The pin is the fingerprint, and may carry the key type.** A RouterOS device presents one SSH
+  host key, of the type it is configured with: new installations have an Ed25519 key, upgraded
+  ones keep their RSA key [MI §5]. With a type in the pin, negotiation is restricted to that type;
+  without one, the fingerprint alone is compared. The typed form is the one to store; a bare
+  fingerprint is accepted for stores that hold only that. The session's facts report the key the
+  device presented, with its type.
 - **A different key is a failure**, never a silent acceptance. The error carries the fingerprint
   the device presented, so the consumer does not need to connect again to see it.
 - **No trust on first use.** The crate never pins a key by itself.

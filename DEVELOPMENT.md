@@ -210,7 +210,7 @@ job. The local gates above build both forms. `cargo doc` is a local gate.
 
 | Crate | Why |
 |---|---|
-| `krypto` | `SecretString`, the only type the password is taken as; `ct_eq` for the host-key comparison |
+| `krypto` | `SecretString`, the only type the password is taken as, re-exported as `mikrotik_gate::SecretString`; `ct_eq` for the host-key comparison |
 | `async-trait` | the `Transport` trait is async |
 | `tracing` | the logging facade; the consumer attaches the subscriber |
 | `russh` (feature) | SSH. `default-features = false` with `ring`, so aws-lc is never in the tree (`deny.toml` bans it). Features: DH and ECDH key exchange, the SHA-1 names a consumer may allow for one device, AES-CTR/GCM/CBC, ECDSA and RSA host keys |

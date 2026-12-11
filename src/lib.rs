@@ -57,10 +57,9 @@ pub use error::{
     ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, PolicyError, ProtocolError,
     TimeoutError, TransportError,
 };
-/// The `krypto` crate the password type comes from, re-exported so an application uses the
-/// same `SecretString` without naming `krypto` as a dependency of its own:
-/// `mikrotik_gate::krypto::SecretString`.
-pub use krypto;
+/// The password's type, re-exported from `krypto` so an application uses the same type
+/// without naming `krypto` as a dependency of its own: `mikrotik_gate::SecretString`.
+pub use krypto::SecretString;
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,

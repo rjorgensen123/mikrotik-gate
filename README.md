@@ -83,7 +83,7 @@ configuration, log in with SSH keys, pool or retry connections, or interpret wha
 ## Getting started
 
 The SSH transport is the `russh-transport` feature; the password is a `krypto::SecretString`,
-which the crate re-exports as `mikrotik_gate::krypto::SecretString`.
+which the crate re-exports as `mikrotik_gate::SecretString`.
 
 ```toml
 [dependencies]

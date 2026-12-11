@@ -30,7 +30,13 @@ const PASSWORD: &str = "test-password";
 struct Server {
     logins: Arc<Mutex<Vec<String>>>,
     channels: Vec<Channel<Msg>>,
+    /// The user logged in, which decides how an exec request ends.
+    user: String,
 }
+
+/// The user for whom the server closes an exec channel without an exit status, rather
+/// than ending the connection.
+const CLOSES_THE_CHANNEL: &str = "closes-the-channel";
 
 impl russh::server::Handler for Server {
     type Error = russh::Error;
@@ -41,6 +47,7 @@ impl russh::server::Handler for Server {
         password: &str,
     ) -> Result<ServerAuth, Self::Error> {
         self.logins.lock().unwrap().push(user.to_string());
+        self.user = user.to_string();
         Ok(if password == PASSWORD {
             ServerAuth::Accept
         } else {
@@ -69,6 +76,10 @@ impl russh::server::Handler for Server {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
+        if self.user.starts_with(CLOSES_THE_CHANNEL) {
+            // A close with neither an exit status nor end-of-file.
+            return session.close(channel);
+        }
         // An error from the handler ends the session, and the connection with it.
         Err(russh::Error::Disconnect)
     }
@@ -101,6 +112,7 @@ async fn start() -> (u16, Arc<Mutex<Vec<String>>>) {
     let server = Server {
         logins: Arc::clone(&logins),
         channels: Vec::new(),
+        user: String::new(),
     };
     tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -115,7 +127,7 @@ fn options(port: u16, host_key: HostKey, password: &str) -> ConnectOptions {
     let mut options = ConnectOptions::new(
         "127.0.0.1",
         "reader",
-        krypto::SecretString::from_string(password.into()).unwrap(),
+        mikrotik_gate::SecretString::from_string(password.into()).unwrap(),
         host_key,
     );
     options.port = port;
@@ -175,11 +187,13 @@ async fn the_login_carries_the_crates_suffix_and_a_rejection_names_the_methods()
     // A bare fingerprint, as an application may store it, pins the same key.
     let (port, logins) = start().await;
     let bare = HostKey::fingerprint_only(server_pin().fingerprint()).unwrap();
-    RusshTransport::connect(options(port, bare, PASSWORD))
+    let transport = RusshTransport::connect(options(port, bare, PASSWORD))
         .await
         .map_err(|e| e.to_string())
         .expect("the bare fingerprint matches");
     assert_eq!(logins.lock().unwrap().len(), 1);
+    // The facts report the key the device presented, with its type.
+    assert_eq!(transport.host_key(), Some(server_pin()));
 
     let (port, _) = start().await;
     match RusshTransport::connect(options(port, server_pin(), "wrong")).await {
@@ -214,5 +228,20 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
     match transport.run(authorized.command()).await {
         Err(GateError::Transport(TransportError::Closed { .. })) => {}
         other => panic!("expected the connection to be closed, got {other:?}"),
+    }
+
+    // A channel closed before the command ended is no complete reply either.
+    let (port, _) = start().await;
+    let mut options = options(port, server_pin(), PASSWORD);
+    options.username = CLOSES_THE_CHANNEL.into();
+    let mut transport = RusshTransport::connect(options)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    match transport.run(authorized.command()).await {
+        Err(GateError::Transport(TransportError::Closed { detail })) => {
+            assert!(detail.contains("channel"), "{detail}");
+        }
+        other => panic!("expected a closed channel, got {other:?}"),
     }
 }

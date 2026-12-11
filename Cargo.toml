@@ -20,7 +20,8 @@ exclude = [".gitea/", ".github/", ".claude/", "spec/", "AGENTS.md", "CLAUDE.md"]
 publish = ["crates-io"]
 
 [dependencies]
-# krypto: the secret type the device password is taken as, and nothing else.
+# krypto: the secret type the device password is taken as, and nothing else. The crate
+# re-exports that one type, `SecretString`, so an application needs no krypto line of its own.
 # It comes from crates.io, as published: no `path`, so no build depends on a local
 # checkout, and no `registry`, so the packaged crate names no other source.
 krypto = "0.10.0-rc4"

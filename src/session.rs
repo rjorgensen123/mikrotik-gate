@@ -54,7 +54,9 @@ impl Facts {
         digits.parse().ok()
     }
 
-    /// The host key the transport verified; `None` for a transport without one.
+    /// The host key the device presented and the transport verified against the pin, with
+    /// its type — also when the pin was a bare fingerprint, so an application can learn the
+    /// type and store the typed form. `None` for a transport without one.
     pub fn host_key(&self) -> Option<&HostKey> {
         self.host_key.as_ref()
     }

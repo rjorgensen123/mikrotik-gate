@@ -6,6 +6,8 @@ Every notable change to this crate is recorded here. The format follows
 
 > **Note:** before 1.0 the API can change between minor versions.
 
+## [Unreleased]
+
 ## [0.1.0-rc1] — 2026-12-11
 
 The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready for production.
@@ -50,15 +52,16 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
   says how much device output it dropped and where. `DeviceError::kind` (`DeviceErrorKind`)
   says which console error line it was. `TransportError::Closed` is a connection that ended
-  under a session; `AuthRejected::partial_success` says the password was accepted and more is
+  under a session, and also a command's channel the device closes before the command ended;
+  `AuthRejected::partial_success` says the password was accepted and more is
   required. Timeouts are tagged `"ssh-connect"`, `"request"` and `"session-ttl"`
   (`TimeoutError::CONNECT`, `REQUEST`, `SESSION_TTL`); a session-ttl refusal of a request
   names the menu. Parsing a host key, key type or algorithm name, and `Timeouts::validate`,
   return `ConfigError`, an `std::error::Error`.
 - `Session::is_closed`, and the lifecycle in `docs/API.md` §5: which errors leave a session
   usable and which end it. `ssh_session_closed` and `ssh_session_failed` are logged.
-- `pub use krypto`: an application names the password type as
-  `mikrotik_gate::krypto::SecretString`.
+- `pub use krypto::SecretString`: an application names the password type as
+  `mikrotik_gate::SecretString`.
 - The transport abstraction (`Transport`, `Command`, `Output`), with the SSH transport as its
   implementation. A transport builds an `Output`; only the crate can read it, through the parser
   and redaction, so running a transport directly gives no raw device text. The crate ships no mock, fake device or test mode. `ConnectOptions`, `HostKey`, `HostKeyType`,
@@ -78,8 +81,9 @@ The first release: a read-only client for RouterOS v6 and v7 over SSH. Not ready
   refused, and the host-key error says so (`certificate`).
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
   device's host-key type and fingerprint and disconnects without logging in. A pin may be the
-  typed form, `ssh-ed25519 SHA256:…`, which restricts the negotiation to that type, or the bare
-  fingerprint (`HostKey::fingerprint_only`), compared alone. `ExtraAlgorithm::LEGACY` is the
+  typed form, `ssh-ed25519 SHA256:…`, which restricts the negotiation to that type and is the
+  one to store, or the bare fingerprint (`HostKey::fingerprint_only`), compared alone, for stores
+  that hold only that. `Facts::host_key` is the key the device presented, with its type. `ExtraAlgorithm::LEGACY` is the
   SHA-1 and CBC set an older device needs. Compression is set to none explicitly.
 - `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,
   interfaces with type and state, bonding with members and mode, IPv4 and IPv6 addresses

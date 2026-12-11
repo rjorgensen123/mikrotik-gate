@@ -6,12 +6,13 @@
 //! command then runs on a channel of its own, opened for it and closed after it: the
 //! output of one command can never run into the next one's.
 //!
-//! **The pin carries the key type.** Negotiation offers only the host-key algorithms of
-//! the pinned type, so a device that also holds a key of another type cannot present
-//! that one and cause a false mismatch. A different key is refused, and the error
-//! carries the key the device presented; the password is not sent.
+//! **The pin is a fingerprint, with or without its key type.** When the pin has a type,
+//! negotiation offers only that type's host-key algorithms; without one, every type is
+//! offered and the fingerprint alone is compared. A different key is refused, and the
+//! error carries the key the device presented; the password is not sent.
 //!
-//! **The algorithms are russh's defaults**, restricted to the pinned host-key type. An
+//! **The algorithms are russh's defaults**, restricted to the pinned host-key type when
+//! the pin has a type. An
 //! algorithm outside them is offered only when the consumer allows it for this device
 //! ([`ExtraAlgorithm`]), after every default of its kind; the use is logged at `warn`
 //! and is in the session's facts. [`algorithms`] gives the lists.
@@ -427,6 +428,7 @@ fn log_extra(host: &str, extra: &[ExtraAlgorithm]) {
 /// The SSH transport: one device, one connection, one channel per command.
 pub struct RusshTransport {
     handle: russh::client::Handle<ClientHandler>,
+    /// The key the device presented, with its type.
     host_key: HostKey,
     extra: Vec<ExtraAlgorithm>,
     timeouts: Timeouts,
@@ -436,7 +438,8 @@ pub struct RusshTransport {
 impl RusshTransport {
     /// Connect to the device and log in. In order, before anything is sent: the host,
     /// port, user name and time limits are checked. Then the TCP connection, the key
-    /// exchange — offering only host-key algorithms of the pinned type — and the
+    /// exchange — offering only host-key algorithms of the pinned type, when the pin has
+    /// a type — and the
     /// host-key check: a key that is not the pinned one ends the connection before the
     /// login, and the password is never sent. Then the login, as the user with the
     /// crate's [`TERMINAL_SUFFIX`].
@@ -540,9 +543,17 @@ impl RusshTransport {
             "SSH session up"
         );
         tether.keep();
+        // The key the device presented, with its type: what the session's facts report,
+        // so an application holding a bare fingerprint can learn the type.
+        let presented = observed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .key
+            .clone()
+            .unwrap_or(host_key);
         Ok(RusshTransport {
             handle,
-            host_key,
+            host_key: presented,
             extra: extra_algorithms,
             timeouts,
             deadline,
@@ -579,9 +590,9 @@ impl Collected {
 /// soon as it is open, so the caller can close it when time runs out.
 ///
 /// The command has ended as soon as the device has sent both its exit status and
-/// end-of-file, or when it closes the channel, whichever comes first; the transport does
-/// not wait for the close after the first. A channel that goes away without either — the
-/// connection ended — is an error, never a complete output.
+/// end-of-file; the transport does not wait for the channel's close after that. A channel
+/// the device closes before both have arrived, and a connection that ends, are
+/// `TransportError::Closed`, never a complete output.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
@@ -616,7 +627,14 @@ async fn exchange(
                     "the device refused to run a command over SSH".to_string(),
                 )));
             }
-            russh::ChannelMsg::Close => return Ok(()),
+            russh::ChannelMsg::Close => {
+                // A close before the exit status and end-of-file have both arrived: the
+                // command did not end, and what came may be cut short.
+                return Err(GateError::Transport(TransportError::Closed {
+                    detail: "the device closed the command's channel before the command ended"
+                        .to_string(),
+                }));
+            }
             _ => {}
         }
         // After end-of-file the device sends no more data: with the exit status as well,
@@ -719,7 +737,7 @@ impl Transport for RusshTransport {
 /// read. It pins nothing: it returns the key the device presented, and the step from
 /// observed to approved is the consumer's.
 ///
-/// `key_type` asks for one host-key type, for a device that holds several; `None`
+/// `key_type` restricts the negotiation to one host-key type; `None`
 /// offers every type, and the device picks — Ed25519 first, as russh prefers it.
 /// `extra` are algorithms outside the default set, for a device that needs them. The
 /// probe runs under `timeouts.connect`, never past `timeouts.total`; running out is a

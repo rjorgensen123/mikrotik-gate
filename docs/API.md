@@ -43,7 +43,7 @@ pub use error::{
     ConfigError, DeviceError, DeviceErrorKind, Dropped, GateError, PolicyError, ProtocolError,
     TimeoutError, TransportError,
 };
-pub use krypto; // the password's crate: mikrotik_gate::krypto::SecretString
+pub use krypto::SecretString; // the password's type
 pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
@@ -56,9 +56,9 @@ pub use transport::{
 };
 ```
 
-**`krypto` is re-exported.** An application takes the password type as
-`mikrotik_gate::krypto::SecretString`, the same type the crate takes, without naming `krypto` as a
-dependency of its own and keeping the two versions in step.
+**The password type is re-exported.** An application takes it as `mikrotik_gate::SecretString` —
+`krypto::SecretString`, the same type the crate takes — without naming `krypto` as a dependency of
+its own and keeping the two versions in step.
 
 **Features:** one, `russh-transport`, off by default. It adds the `russh_transport` module and
 `Session::connect`, and pulls in russh, tokio and zeroize. Without it the crate builds with none
@@ -362,7 +362,7 @@ pub struct Facts { /* private */ }
 impl Facts {
     pub fn version(&self) -> &str;            // as the device wrote it: "7.16.2 (stable)"
     pub fn major(&self) -> Option<u32>;
-    pub fn host_key(&self) -> Option<&HostKey>;
+    pub fn host_key(&self) -> Option<&HostKey>;  // the key the device presented, typed
     pub fn extra_algorithms(&self) -> &[ExtraAlgorithm];
 }
 ```
@@ -371,6 +371,8 @@ impl Facts {
   and discards the rest. A failure of that read — a device error, unrecognised output on standard error, output the parser cannot read,
   no `version` field, a version that is empty or not printable — is the open's error, and the
   session does not exist. Such an error carries no records.
+- **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
+  a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
   `Policy::authorize` first: a floor menu is `Policy(RefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, and the transport is not touched. Then the transport runs
@@ -403,11 +405,15 @@ impl Facts {
 | `Protocol(_)` | usable | the output was not in a known form; report it with the device's version |
 | `Timeout(op: "request")` | usable; that command's channel was closed | retry later, or raise `per_request` |
 | `Timeout(op: "session-ttl")` | ended: `is_closed()` is `true` | open a new session |
-| `Transport(Closed)` | ended: the connection is gone | open a new session |
+| `Transport(Closed)` | ended when `is_closed()` is `true` (the connection is gone); otherwise the device closed that command's channel early | open a new session; for a closed channel, retry the read |
 | `Transport(Refused)` | usable; the device would not run that command | check the device's SSH settings |
+| `Transport(Io)` | state unknown | close it and open a new session |
 
-Opening fails with `Transport(InvalidOptions | HostKey | Negotiation | AuthRejected | Io)` or
-`Timeout(op: "ssh-connect")`, and no session exists. The lifetime is `Timeouts::total` (five
+Opening — `connect` or `establish` — fails, and no session exists, with
+`Transport(InvalidOptions | HostKey | Negotiation | AuthRejected | Io)` or
+`Timeout(op: "ssh-connect")` while connecting, or `Timeout(op: "session-ttl")` when `total` is
+shorter than the connection took; and, from the version read, with `Device`, `Protocol`,
+`Timeout(op: "request")`, `Transport(Closed)` or `Transport(Refused)`. The lifetime is `Timeouts::total` (five
 minutes by default), counted from the start of the connection, within the ceiling `max_total`
 (one to ten minutes). **Reconnecting needs the password again:** `ConnectOptions` takes the
 `SecretString` by value and the crate wipes it after the login, and `SecretString` is not
@@ -529,7 +535,7 @@ pub enum ExtraAlgorithm {
     MacHmacSha1, MacHmacSha1Etm,
 }
 impl ExtraAlgorithm {
-    pub const LEGACY: &'static [ExtraAlgorithm]; // the SHA-1 key exchanges, AES-CBC, the SHA-1 MACs
+    pub const LEGACY: &'static [ExtraAlgorithm]; // SHA-1 key exchanges, AES-CBC, SHA-1 MACs; stronger first
     pub const ALL: &'static [ExtraAlgorithm];
     pub fn name(self) -> &'static str; // the SSH name
 }
@@ -616,7 +622,7 @@ pub enum TransportError {
 }
 
 #[non_exhaustive]
-pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions, Other }
+pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions }
 
 #[non_exhaustive]
 pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub message: String }
@@ -648,10 +654,12 @@ impl Display for ConfigError; impl std::error::Error for ConfigError;
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
-`SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`, `Other`. `ConfigError` is what parsing a
+`SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
+`match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType` or `ExtraAlgorithm` and `Timeouts::validate` return; it implements
-`std::error::Error`, so `?` carries it into an application's error type, and its message never
-echoes a value. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
+`std::error::Error`, so `?` carries it into an application's error type. Its message never
+echoes a fingerprint, a pin or a password; it may name a key type, an algorithm name or a
+duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s
 error says the password was not sent. Every `Display` text is printable.
@@ -688,13 +696,13 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
   has ended is `Io`. Every step runs under `Timeouts::connect`, never past `total`.
 - **`run`**: a session channel of its own per command, `exec`, then standard output, standard
   error (extended data) and the exit status until the command ends: as soon as the device has
-  sent both its exit status and end-of-file, or when it closes the channel, whichever comes
-  first — the transport does not wait for the close after the first. A channel that goes away
-  without either — the connection ended — is `Io`, never a complete output. The command runs under
+  sent both its exit status and end-of-file — the transport does not wait for the channel's
+  close after that. A channel the device closes before both have arrived, and a connection that
+  ends, are `Closed`, never a complete output. The command runs under
   `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
   when time runs out the channel is closed and the output so far ends `TimedOut`. An exec the
   device refuses, or a channel open it refuses, is `Refused`; a channel that cannot be opened
-  because the connection is gone is `Io`. Output past `MAX_OUTPUT_BYTES` is dropped and the
+  because the connection is gone is `Closed`. Another failure on a live connection is `Io`. Output past `MAX_OUTPUT_BYTES` is dropped and the
   channel closed (`Overflow`).
 - **`close`** sends an SSH disconnect, waits at most five seconds, and returns `Ok`.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the
@@ -714,9 +722,9 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`
   (`ssh-connect`). The `HostKey` it returns always has its type: `Display` gives the typed
-  form, `ssh-ed25519 SHA256:…`, and `fingerprint()` the bare one. An application may store
-  either, and parse it back with `str::parse::<HostKey>()`; the typed form also restricts the
-  negotiation.
+  form, `ssh-ed25519 SHA256:…`, and `fingerprint()` the bare one. Store the typed form, and
+  parse it back with `str::parse::<HostKey>()`; it also restricts the negotiation. A bare
+  fingerprint is accepted for stores that hold only that.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
 - **A connection that ends** under an established session — while a command runs, or when a
   channel cannot be opened on it — is `TransportError::Closed`, logged as `ssh_session_failed`.

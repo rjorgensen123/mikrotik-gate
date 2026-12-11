@@ -31,6 +31,7 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
+use mikrotik_gate::SecretString;
 use mikrotik_gate::russh_transport::observe_host_key;
 use mikrotik_gate::{
     Access, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, Menu, Policy, Record, Records,
@@ -153,7 +154,7 @@ fn read_line(reader: &mut impl Read) -> Result<Zeroizing<Vec<u8>>, String> {
 /// move, without a copy, into a `String` and then into the secret type, which wipes that
 /// `String` as it takes it. What is not: the terminal's and the kernel's own buffers, the
 /// pipe that fed standard input, and the copy the SSH library makes when it logs in.
-fn read_password(from_stdin: bool) -> Result<krypto::SecretString, String> {
+fn read_password(from_stdin: bool) -> Result<SecretString, String> {
     let line = if from_stdin {
         let mut stdin = std::fs::File::open("/dev/stdin")
             .map_err(|e| format!("cannot open standard input: {e}"))?;
@@ -190,7 +191,7 @@ fn read_password(from_stdin: bool) -> Result<krypto::SecretString, String> {
         drop(Zeroizing::new(e.into_bytes()));
         "the password is not valid UTF-8".to_string()
     })?;
-    krypto::SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
+    SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
 }
 
 /// The policy: exactly the menus of the five data points, and no secrets.

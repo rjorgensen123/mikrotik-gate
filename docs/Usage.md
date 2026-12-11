@@ -11,9 +11,11 @@ the policy rules in prose are in [`Filter.md`](Filter.md).
 [dependencies]
 mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
 tokio = { version = "1", features = ["macros", "rt"] }
+# Only to implement `Transport` yourself, as in §9's offline tests:
+async-trait = "0.1"
 ```
 
-The password's type is `mikrotik_gate::krypto::SecretString`: the crate re-exports `krypto`, so
+The password's type is `mikrotik_gate::SecretString`, which the crate re-exports from `krypto`:
 the application needs no `krypto` line of its own, and the two can never be different versions.
 
 Without `russh-transport` the crate builds without russh and tokio: the catalogue, the policy,
@@ -54,9 +56,10 @@ cargo run --example inventory --features russh-transport -- --enroll 192.0.2.1
 
 `observe_host_key` takes no user name, no password and no policy; it pins nothing. **A person
 compares the fingerprint with the device's own before it is pinned** — the crate never trusts on
-first use. The pin carries the key type, and the negotiation is restricted to it: a device that
-holds both an RSA and an Ed25519 key is pinned by one of them. Ask for a type with
-`Some(HostKeyType::Rsa)` where it matters.
+first use. A RouterOS device presents one SSH host key, of the type it is configured with: new
+installations have an Ed25519 key, upgraded ones keep their RSA key. The probe reports that key
+with its type; store it in the typed form (§9), which also restricts later negotiations to that
+type.
 
 ## 4. The policy
 
@@ -92,7 +95,7 @@ wrote them.
 use mikrotik_gate::{ConnectOptions, Policy, Session};
 
 # async fn connect(policy: Policy) -> Result<(), Box<dyn std::error::Error>> {
-let password = mikrotik_gate::krypto::SecretString::from_string(read_password_somehow())?;
+let password = mikrotik_gate::SecretString::from_string(read_password_somehow())?;
 let key = "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse()?;
 let options = ConnectOptions::new("192.0.2.1", "reader", password, key);
 let mut session = Session::connect(options, policy).await?;
@@ -102,7 +105,7 @@ println!("version: {}", session.facts().version());
 # fn read_password_somehow() -> String { String::new() }
 ```
 
-- The password is a `mikrotik_gate::krypto::SecretString` and nothing else. The example reads it from the
+- The password is a `mikrotik_gate::SecretString` and nothing else. The example reads it from the
   terminal with echo off, or from standard input with `--password-stdin` — never from the command
   line, where the process list would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
@@ -116,9 +119,10 @@ println!("version: {}", session.facts().version());
   SHA-1 and CBC set for a device an application flags as legacy,
   `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec()`. The use is logged at `warn` and is
   in `session.facts().extra_algorithms()`.
-- The pin may be the typed form, `ssh-ed25519 SHA256:…`, or the bare fingerprint, `SHA256:…`;
-  `"…".parse::<HostKey>()` reads both. The typed form also restricts the negotiation to that key
-  type.
+- The pin is best stored in the typed form, `ssh-ed25519 SHA256:…`, which also restricts the
+  negotiation to that key type. A bare fingerprint, `SHA256:…`, is accepted for stores that hold
+  only that; `"…".parse::<HostKey>()` reads both. `session.facts().host_key()` is the key the
+  device presented, typed, so an application holding a bare fingerprint can upgrade its store.
 
 ## 6. Reading
 
@@ -218,12 +222,16 @@ within a ceiling of one to ten). It has no keepalive, no retry and no reconnect.
 | `Transport(AuthRejected)` | none was opened | wrong user or password, or the user has an SSH key on the device (`partial_success`: the device wants more than a password) |
 | `Transport(Negotiation)` | none was opened | no common algorithm: set the device's legacy flag (`ExtraAlgorithm::LEGACY`) or upgrade it |
 | `Transport(InvalidOptions)`, `ConfigError` | none was opened | fix the stored settings |
-| `Transport(Io)`, `Timeout(op: "ssh-connect")` | none was opened | unreachable: retry later |
+| `Transport(Io)`, `Timeout(op: "ssh-connect")` from `connect` | none was opened | unreachable: retry later |
+| `Device`, `Protocol`, `Timeout`, `Transport(Closed \| Refused)` from `connect` (the version read) | none was opened | as for a read below; retry with a new session |
 | `Policy(_)` | usable; nothing was sent | a programming error: the policy does not allow the read |
-| `Device(_)` | usable | `kind == NotEnoughPermissions`: give the account the `read` policy |
-| `Protocol(_)` | usable | the output was not in a known form: report it with the device's version |
-| `Timeout(op: "request")` | usable | slow device or large menu: retry later, or raise `per_request` |
-| `Timeout(op: "session-ttl")`, `Transport(Closed)` | ended; `is_closed()` is `true` | open a new session |
+| `Device(_)` from a read | usable | `kind == NotEnoughPermissions`: give the account the `read` policy |
+| `Protocol(_)` from a read | usable | the output was not in a known form: report it with the device's version |
+| `Timeout(op: "request")` from a read | usable | slow device or large menu: retry later, or raise `per_request` |
+| `Transport(Refused)` from a read | usable | the device would not run the command: check its SSH settings |
+| `Transport(Io)` from a read | state unknown | close the session and open a new one |
+| `Timeout(op: "session-ttl")`, `Transport(Closed)` with `is_closed()` | ended | open a new session |
+| `Transport(Closed)` without `is_closed()` | usable; the device closed that command's channel early | retry the read |
 
 **Reconnecting needs the password again.** `ConnectOptions` takes the `SecretString` by value,
 the crate wipes it after the login, and it is not `Clone`: fetch it from the application's store
@@ -235,7 +243,8 @@ without the SSH disconnect message.
 1. `observe_host_key(host, 22, None, &[], &Timeouts::default())` — no credential is sent;
 2. show `key.to_string()` (`ssh-ed25519 SHA256:…`) to an operator, who compares it with what the
    device shows of its own host key;
-3. store the string — typed, or `key.fingerprint()` alone — with the device;
+3. store `key.to_string()`, the typed form, with the device — always; a bare
+   `key.fingerprint()` is accepted only for stores that already hold that form;
 4. at each session, `stored.parse::<HostKey>()` and pass it in `ConnectOptions`.
 
 A changed key then fails as `Transport(HostKey)`, with the key the device presented, and the

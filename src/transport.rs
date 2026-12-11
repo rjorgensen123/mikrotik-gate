@@ -152,7 +152,7 @@ pub trait Transport: Send + Sized {
     /// End the connection. It returns no device text.
     async fn close(self) -> Result<(), GateError>;
 
-    /// The host key the transport verified, for the session's facts; `None` for a
+    /// The host key the device presented, with its type, for the session's facts; `None` for a
     /// transport without one, which is the default.
     fn host_key(&self) -> Option<HostKey> {
         None
@@ -241,10 +241,11 @@ impl FromStr for HostKeyType {
 ///
 /// It reads and writes as `<type> <fingerprint>`, or as the bare fingerprint:
 /// `ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`, or
-/// `SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`. An application may store either
-/// form; the typed form is stricter. Pinned with a type, the negotiation offers only that
-/// type's host-key algorithms. Pinned without, every type is offered and the fingerprint
-/// alone is compared: RouterOS presents one host key.
+/// `SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s`. Store the typed form; a bare
+/// fingerprint is accepted for stores that hold only that. Pinned with a type, the
+/// negotiation offers only that type's host-key algorithms. Pinned without, every type is
+/// offered and the fingerprint alone is compared: a RouterOS device presents one host key,
+/// of the type it is configured with.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HostKey {
     key_type: Option<HostKeyType>,
@@ -308,7 +309,16 @@ impl FromStr for HostKey {
     /// `<type> <fingerprint>`, separated by one space, or the bare fingerprint.
     fn from_str(text: &str) -> Result<Self, ConfigError> {
         match text.split_once(' ') {
-            Some((key_type, fingerprint)) => HostKey::new(key_type.parse()?, fingerprint),
+            Some((key_type, fingerprint)) => {
+                // The text may be a stored pin: an error names no part of it.
+                let key_type = key_type.parse().map_err(|_| {
+                    ConfigError::new(
+                        "the host key's type is not one of ssh-ed25519, ecdsa-sha2-nistp256, \
+                         ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, ssh-rsa",
+                    )
+                })?;
+                HostKey::new(key_type, fingerprint)
+            }
             None => HostKey::fingerprint_only(text),
         }
     }
@@ -365,15 +375,16 @@ impl ExtraAlgorithm {
     /// the AES-CBC ciphers and the SHA-1 MACs. An application that stores a per-device
     /// «legacy» flag maps it in one line:
     /// `options.extra_algorithms = ExtraAlgorithm::LEGACY.to_vec();`.
+    /// Stronger first within each kind, as SSH takes the first name both sides have.
     pub const LEGACY: &'static [ExtraAlgorithm] = &[
-        ExtraAlgorithm::KexDhGroup14Sha1,
         ExtraAlgorithm::KexDhGroupExchangeSha1,
+        ExtraAlgorithm::KexDhGroup14Sha1,
         ExtraAlgorithm::KexDhGroup1Sha1,
-        ExtraAlgorithm::CipherAes128Cbc,
-        ExtraAlgorithm::CipherAes192Cbc,
         ExtraAlgorithm::CipherAes256Cbc,
-        ExtraAlgorithm::MacHmacSha1,
+        ExtraAlgorithm::CipherAes192Cbc,
+        ExtraAlgorithm::CipherAes128Cbc,
         ExtraAlgorithm::MacHmacSha1Etm,
+        ExtraAlgorithm::MacHmacSha1,
     ];
 
     /// Every algorithm a consumer can allow outside the default set.
