@@ -51,6 +51,22 @@ fn unknown_fields_are_redacted_by_menu_or_by_name() {
     assert!(records.records()[0].get("vpn-psk").unwrap().is_redacted());
     assert_eq!(records.records()[0].text("colour"), Some("blue"));
     assert_eq!(records.unknown_fields(), ["vpn-psk", "colour"]);
+
+    // `secret` is listed for `/radius`, not for `/ip/address`: there it is an unknown field
+    // whose name suggests a secret. `lacp-user-key` is an LACP key, known and ordinary.
+    let line = " 0   address=192.0.2.1/24 secret=x \r\n";
+    let reply = read(&allowing(&[Menu::IpAddress]), Menu::IpAddress, out(line)).unwrap();
+    let secret = reply.records().unwrap().records()[0]
+        .field("secret")
+        .unwrap();
+    assert!(!secret.is_known() && secret.value().is_redacted());
+    let bonding = allowing(&[Menu::InterfaceBonding]);
+    let reply = read(&bonding, Menu::InterfaceBonding, out(V7_BONDING)).unwrap();
+    let key = reply.records().unwrap().records()[0]
+        .field("lacp-user-key")
+        .unwrap();
+    assert!(key.is_known());
+    assert_eq!(key.value().as_str(), Some("0"));
 }
 
 /// The owner's decision (FILTER §5): the SNMP community name and the NTP key are shown;

@@ -34,7 +34,7 @@ pub const TERMINAL_SUFFIX: &str = "ct";
 /// A command the crate built: one line, from the crate's own text. It cannot be made
 /// outside the crate, so a transport can only ever carry what the session built:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// let command = mikrotik_gate::Command { text: String::from("/user print") };
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,12 +89,14 @@ pub enum OutputEnd {
 /// consumer any other way — a consumer that runs a transport itself cannot read the
 /// device's raw text:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0616
 /// use mikrotik_gate::{Output, OutputEnd};
 /// let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
 /// let raw = output.stdout;
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+///
+/// It has no `Clone`, `PartialEq` or `Eq`, so the raw text cannot be probed by comparison
+/// either.
 pub struct Output {
     /// What the device wrote on standard output.
     pub(crate) stdout: Vec<u8>,
@@ -465,7 +467,7 @@ impl Default for Timeouts {
 ///
 /// The password is a [`SecretString`] and nothing else; a plain string does not fit:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0308
 /// let options = mikrotik_gate::ConnectOptions::new(
 ///     "192.0.2.1",
 ///     "reader",

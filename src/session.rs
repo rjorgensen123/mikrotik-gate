@@ -69,7 +69,7 @@ impl Facts {
 /// A read operation. There is one: list every record of the menu, with every field. The
 /// type cannot express anything else — no write, no argument:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +114,7 @@ impl Request {
 /// one, so a command for a menu exists only once the policy has said yes; it cannot be
 /// built outside the crate:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// use mikrotik_gate::{Authorized, Menu};
 /// let authorized = Authorized { menu: Menu::User, show_secrets: true, command: todo!() };
 /// ```
@@ -477,6 +477,17 @@ mod tests {
         assert!(matches!(
             read_version(out("bad command name resource (line 1 column 9)\r\n")),
             Err(GateError::Device(_))
+        ));
+        // Standard error alone, not in a form the crate recognises, is refused too.
+        let on_stderr = Output::new(
+            Vec::new(),
+            b"  version: 7.1\r\n".to_vec(),
+            Some(1),
+            OutputEnd::Complete,
+        );
+        assert!(matches!(
+            read_version(on_stderr),
+            Err(GateError::Protocol(_))
         ));
         for text in ["  uptime: 1d\r\n", "secret-garbage\r\n", "  version: \r\n"] {
             match read_version(out(text)) {

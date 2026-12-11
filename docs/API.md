@@ -76,13 +76,14 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 `Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `Dropped` and `Request` are `Debug`,
 `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`;
 `HostKeyType`, `ExtraAlgorithm` also `Hash`). `Policy`, `Authorized`, `Facts`, `Reply`,
-`Records`, `Record`, `Field`, `Value`, `Flag`, `HostKey`, `Command`, `Output`, `OutputEnd`,
+`Records`, `Record`, `Field`, `Value`, `Flag`, `HostKey`, `Command`, `OutputEnd`,
 `PolicyError`, `DeviceError`, `ProtocolError`, `TimeoutError`, `SensitiveField`, `Timeouts` and
 `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
 `Timeouts` also `Copy`). `PolicyBuilder` is `Debug` and `Clone`. `GateError` and `TransportError`
-are `Debug`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output`'s
-`Debug` prints lengths, never the device's text. `Session`, `RusshTransport` and
+are `Debug`. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
+only `Debug`, which prints lengths, never the device's text: it has no `Clone`, `PartialEq` or
+`Eq`, so the raw text cannot be copied out or probed by comparison. `Session`, `RusshTransport` and
 `ConnectOptions` are not `Clone`.
 
 ---
@@ -118,7 +119,7 @@ impl Display for Menu; // the path
 
 A menu the catalogue lacks cannot be named — it does not compile:
 
-```rust,compile_fail
+```rust,compile_fail,E0599
 let menu = mikrotik_gate::Menu::IpFirewallFilter;
 ```
 
@@ -378,7 +379,7 @@ impl Facts {
 
 `Operation` cannot express anything but listing a menu:
 
-```rust,compile_fail
+```rust,compile_fail,E0599
 let op = mikrotik_gate::Operation::Set;
 ```
 
@@ -428,7 +429,7 @@ send. **An `Output` cannot be read outside the crate**: its fields are private a
 accessor, so a consumer that runs a transport itself — `RusshTransport::connect` and `run` —
 still gets the device's text only through `Authorized::read`, the parser and redaction:
 
-```rust,compile_fail
+```rust,compile_fail,E0616
 use mikrotik_gate::{Output, OutputEnd};
 let output = Output::new(b"secret".to_vec(), Vec::new(), Some(0), OutputEnd::Complete);
 let raw = output.stdout;
@@ -436,9 +437,11 @@ let raw = output.stdout;
 
 Neither `Command` nor `Authorized` can be built outside the crate:
 
-```rust,compile_fail
+```rust,compile_fail,E0451
 let command = mikrotik_gate::Command { text: String::from("/user print") };
-``` `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
+```
+
+`HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
 (the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
 `<type> <fingerprint>`, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
 name. `ConnectOptions::new` sets port 22, no extra algorithms and `Timeouts::default()`; it checks
@@ -508,7 +511,7 @@ impl Default for Timeouts;
 
 The password is a `SecretString` and nothing else:
 
-```rust,compile_fail
+```rust,compile_fail,E0308
 let options = mikrotik_gate::ConnectOptions::new(
     "192.0.2.1", "reader", String::from("plain text"),
     "ssh-ed25519 SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".parse().unwrap(),
@@ -564,7 +567,7 @@ pub enum PolicyError {
 #[non_exhaustive]
 pub enum TransportError {
     InvalidOptions(String),
-    HostKey { pinned: HostKey, observed: Option<HostKey>, detail: String },
+    HostKey { pinned: HostKey, observed: Option<HostKey>, certificate: bool, detail: String },
     Negotiation { offered: Vec<String>, detail: String },
     AuthRejected { username: String, remaining_methods: Vec<String> },
     Refused(String),
@@ -585,7 +588,7 @@ pub struct Dropped { pub at: usize, pub len: usize }
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, or the policy refused a request | Nothing |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented); no common algorithm (`Negotiation`, with what the device offered); login refused (`AuthRejected`); a channel or the command refused (`Refused`); the network or SSH failed (`Io`) | Possibly a connection, never a command — but `Refused` |
+| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no common algorithm (`Negotiation`, with what the device offered); login refused (`AuthRejected`); a channel or the command refused (`Refused`); the network or SSH failed (`Io`) | Possibly a connection, never a command — but `Refused` |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, or output on standard error | The command |
 | `Timeout` | `connect`, `host-key-probe`, `request` or `session-ttl` ran out | Possibly the command |
@@ -619,15 +622,16 @@ pub fn algorithms(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> Al
 - **`connect`**, in order: host, port, user name and `Timeouts` checked (`InvalidOptions`,
   nothing sent); TCP; key exchange offering only the host-key algorithms of the pinned type;
   the host key compared with the pin, type and fingerprint, in constant time — a host
-  certificate is refused (logged as `ssh_host_key_mismatch`, `observed` naming the certificate's
-  key); the login as `<username>+ct`, with the password taken out of its
+  certificate is refused — `TransportError::HostKey` with `certificate: true`, logged as
+  `ssh_host_key_mismatch` with `observed` naming the certificate's key; the login as `<username>+ct`, with the password taken out of its
   secret type into a copy that is wiped after it, and the secret type dropped after the login.
   A rejected login is `AuthRejected`; a login that fails naming no method on a connection that
   has ended is `Io`. Every step runs under `Timeouts::connect`, never past `total`.
 - **`run`**: a session channel of its own per command, `exec`, then standard output, standard
-  error (extended data) and the exit status until the command ends: the device closes the
-  channel, or has sent both its exit status and end-of-file. A channel that goes away without
-  either — the connection ended — is `Io`, never a complete output. The command runs under
+  error (extended data) and the exit status until the command ends: as soon as the device has
+  sent both its exit status and end-of-file, or when it closes the channel, whichever comes
+  first — the transport does not wait for the close after the first. A channel that goes away
+  without either — the connection ended — is `Io`, never a complete output. The command runs under
   `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
   when time runs out the channel is closed and the output so far ends `TimedOut`. An exec the
   device refuses, or a channel open it refuses, is `Refused`; a channel that cannot be opened

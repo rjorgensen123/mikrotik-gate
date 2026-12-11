@@ -194,13 +194,22 @@ fn preferred(key_type: Option<HostKeyType>, extra: &[ExtraAlgorithm]) -> russh::
     }
 }
 
-/// The russh client handler: it checks the host key against the pin, and keeps the key
-/// the device presented.
+/// What the device presented in the handshake.
+#[derive(Clone, Default)]
+struct Seen {
+    /// The key, when its type is one the crate knows.
+    key: Option<HostKey>,
+    /// Whether it came as a host certificate, which is never accepted.
+    certificate: bool,
+}
+
+/// The russh client handler: it checks the host key against the pin, and keeps what the
+/// device presented.
 struct ClientHandler {
     /// The pinned key; `None` only for the enrollment probe, which never logs in.
     pinned: Option<HostKey>,
-    /// The key the device presented, once seen.
-    observed: Arc<Mutex<Option<HostKey>>>,
+    /// What the device presented, once seen.
+    observed: Arc<Mutex<Seen>>,
 }
 
 impl russh::client::Handler for ClientHandler {
@@ -217,7 +226,10 @@ impl russh::client::Handler for ClientHandler {
                 let key = certificate.public_key();
                 let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
                 let observed = key_type_of(key).and_then(|t| HostKey::new(t, &fingerprint).ok());
-                *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = observed.clone();
+                *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = Seen {
+                    key: observed.clone(),
+                    certificate: true,
+                };
                 tracing::warn!(
                     event = "ssh_host_key_mismatch",
                     pinned = %self.pinned.as_ref().map_or_else(|| "none (enrollment)".to_string(), ToString::to_string),
@@ -229,7 +241,10 @@ impl russh::client::Handler for ClientHandler {
         };
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
         let observed = key_type_of(key.key_data()).and_then(|t| HostKey::new(t, &fingerprint).ok());
-        *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = observed.clone();
+        *self.observed.lock().unwrap_or_else(|p| p.into_inner()) = Seen {
+            key: observed.clone(),
+            certificate: false,
+        };
         let Some(pinned) = &self.pinned else {
             // The enrollment probe: it accepts the key to read it, and never logs in.
             return Ok(observed.is_some());
@@ -263,11 +278,7 @@ impl russh::client::Handler for ClientHandler {
 /// Classify a russh error from the handshake: a key that was refused becomes
 /// `HostKey`, a failed negotiation `Negotiation`, anything else `Io`. By russh's types,
 /// not by the text of its messages.
-fn classify_connect_err(
-    e: russh::Error,
-    pinned: Option<&HostKey>,
-    observed: Option<HostKey>,
-) -> GateError {
+fn classify_connect_err(e: russh::Error, pinned: Option<&HostKey>, seen: Seen) -> GateError {
     let detail = russh_text(&e);
     match (e, pinned) {
         (
@@ -277,7 +288,8 @@ fn classify_connect_err(
             Some(pinned),
         ) => GateError::Transport(TransportError::HostKey {
             pinned: pinned.clone(),
-            observed,
+            observed: seen.key,
+            certificate: seen.certificate,
             detail,
         }),
         (russh::Error::NoCommonAlgo { theirs, .. }, _) => {
@@ -465,7 +477,7 @@ impl RusshTransport {
             preferred: preferred(Some(host_key.key_type()), &extra_algorithms),
             ..Default::default()
         });
-        let observed = Arc::new(Mutex::new(None));
+        let observed = Arc::new(Mutex::new(Seen::default()));
         let handler = ClientHandler {
             pinned: Some(host_key.clone()),
             observed: Arc::clone(&observed),
@@ -563,9 +575,10 @@ impl Collected {
 /// ends the command — or the output passes the bound. The channel is put in `slot` as
 /// soon as it is open, so the caller can close it when time runs out.
 ///
-/// The command has ended when the device closes the channel, or has sent both its exit
-/// status and end-of-file. A channel that goes away without either — the connection
-/// ended — is an error, never a complete output.
+/// The command has ended as soon as the device has sent both its exit status and
+/// end-of-file, or when it closes the channel, whichever comes first; the transport does
+/// not wait for the close after the first. A channel that goes away without either — the
+/// connection ended — is an error, never a complete output.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
@@ -586,9 +599,6 @@ async fn exchange(
     let mut eof = false;
     loop {
         let Some(message) = channel.wait().await else {
-            if eof && out.exit_status.is_some() {
-                return Ok(());
-            }
             return Err(GateError::Transport(TransportError::Io(
                 "the connection ended before the command did".to_string(),
             )));
@@ -605,6 +615,12 @@ async fn exchange(
             }
             russh::ChannelMsg::Close => return Ok(()),
             _ => {}
+        }
+        // After end-of-file the device sends no more data: with the exit status as well,
+        // the command has ended, without waiting for the channel to close.
+        if eof && out.exit_status.is_some() {
+            let _ = channel.close().await;
+            return Ok(());
         }
         if out.dropped > 0 {
             let _ = channel.close().await;
@@ -709,7 +725,7 @@ pub async fn observe_host_key(
         preferred: preferred(key_type, extra),
         ..Default::default()
     });
-    let observed = Arc::new(Mutex::new(None));
+    let observed = Arc::new(Mutex::new(Seen::default()));
     let handler = ClientHandler {
         pinned: None,
         observed: Arc::clone(&observed),
@@ -717,11 +733,15 @@ pub async fn observe_host_key(
     let (handle, tether) = open(host, port, config, handler, &clock)
         .await?
         .map_err(|e| {
-            let err = classify_connect_err(e, None, None);
+            let err = classify_connect_err(e, None, Seen::default());
             tracing::warn!(event = "ssh_host_key_probe_failed", host = %host, error = %err, "could not observe the host key");
             err
         })?;
-    let key = observed.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let key = observed
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .key
+        .clone();
     // Disconnect at once: an unauthenticated connection has no reason to stay up.
     drop(handle);
     drop(tether);

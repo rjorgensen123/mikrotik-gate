@@ -59,7 +59,8 @@ Every notable change to this crate is recorded here. The format follows
   facts; `russh_transport::algorithms` gives the lists. Time limits for connecting, for each
   request and for the session are kept by the transport; a command that runs out of time has
   its channel closed. A command whose channel goes away before it ends — no close, nor exit
-  status and end-of-file — is an error, never a complete output.
+  status and end-of-file — is an error, never a complete output. A host certificate is
+  refused, and the host-key error says so (`certificate`).
 - Enrollment without a credential (`russh_transport::observe_host_key`): it reads the
   device's host-key type and fingerprint and disconnects without logging in.
 - `examples/inventory.rs` (needs `russh-transport`): prints a device's hostname, model,
@@ -73,7 +74,7 @@ Every notable change to this crate is recorded here. The format follows
 
 - CI runs in small segments with path filters, the same on GitHub and Gitea: the default build
   (fmt, clippy, tests) when code, tests, the manifest or a file a test reads changes; the
-  `russh-transport` build when the SSH transport, the modules it builds on or the manifest
+  `russh-transport` build when any source file, the SSH tests, the example or the manifest
   change; `cargo deny` when dependencies change; and the contract guard alone when
   `docs/API.md` changes. Documents no test reads run no Rust job. Each installs the Rust version
   `rust-version` names, and `deny.yml` checks the `cargo-deny` archive against its SHA-256.

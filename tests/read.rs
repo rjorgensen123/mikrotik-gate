@@ -67,6 +67,12 @@ fn the_list_form_keeps_order_flags_comments_and_wrapped_lines() {
             .iter()
             .any(|f| f.letter() == 'S' && f.meaning() == "slave")
     );
+    // The legend's second line.
+    assert!(
+        legend
+            .iter()
+            .any(|f| f.letter() == 'P' && f.meaning() == "passthrough")
+    );
 }
 
 #[test]
@@ -102,6 +108,13 @@ fn the_properties_form_gives_one_record() {
     assert_eq!(records(&board)[0].text("model"), Some("C52iG-5HaxD2HaxD"));
     let chr = read(&policy, Menu::SystemRouterboard, out(V6_CHR_ROUTERBOARD)).unwrap();
     assert_eq!(records(&chr)[0].text("routerboard"), Some("no"));
+    // A property twice, and no property at all, are refused.
+    for text in ["  name: a\r\n  name: HOSTILE\r\n", ""] {
+        match read(&policy, Menu::SystemIdentity, out(text)) {
+            Err(e @ GateError::Protocol(_)) => assert!(!format!("{e:?}").contains("HOSTILE")),
+            other => panic!("{text:?}: expected a protocol error, got {other:?}"),
+        }
+    }
     let resource = read(&policy, Menu::SystemResource, out(V7_CHR_RESOURCE)).unwrap();
     assert_eq!(
         records(&resource)[0].text("board-name"),
@@ -132,6 +145,16 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
     assert_eq!(
         read(&policy, Menu::Ipv6Address, out(NO_IPV6)).unwrap(),
         Reply::Absent(Menu::Ipv6Address)
+    );
+    let ntp = allowing(&[Menu::SystemNtpKey]);
+    assert_eq!(
+        read(
+            &ntp,
+            Menu::SystemNtpKey,
+            out("bad command name key (line 1 column 13)\r\n")
+        )
+        .unwrap(),
+        Reply::Absent(Menu::SystemNtpKey)
     );
     // On standard error, as the whole output, it reads the same.
     let on_stderr = Output::new(Vec::new(), NO_IPV6.into(), Some(1), OutputEnd::Complete);
@@ -183,6 +206,8 @@ fn hostile_output_is_an_error_without_the_unparsed_text() {
             out(" 0  R name=\"a\" name=\"HOSTILE\"\r\n"),
         ),
         (Menu::Interface, out("[admin@MikroTik] > HOSTILE\r\n")),
+        // A legend-like line after the records is no continuation of the legend.
+        (Menu::Interface, out(" 0  R name=\"a\"\r\nX - HOSTILE\r\n")),
         (Menu::Interface, out(" 0  R name=\"ether1\" HOSTILE\r\n")),
         (
             Menu::SystemIdentity,

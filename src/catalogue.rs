@@ -25,7 +25,7 @@ use std::fmt;
 /// release, and every new menu is classified when it is added. A menu the catalogue lacks
 /// cannot be named:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// let menu = mikrotik_gate::Menu::IpFirewallFilter;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

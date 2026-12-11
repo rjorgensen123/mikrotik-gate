@@ -120,6 +120,9 @@ fn read_line(reader: &mut impl Read) -> Result<Zeroizing<Vec<u8>>, String> {
             Ok(0) => break,
             Ok(_) if byte[0] == b'\n' => break,
             Ok(_) if line.len() == MAX_PASSWORD => {
+                // Read and discard the rest of the line, so it is not left for the next
+                // read of the terminal; each byte passes through the wiped slot alone.
+                while matches!(reader.read(&mut byte[..]), Ok(1) if byte[0] != b'\n') {}
                 return Err(format!("the password is longer than {MAX_PASSWORD} bytes"));
             }
             Ok(_) => line.push(byte[0]),

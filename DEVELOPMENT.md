@@ -198,7 +198,7 @@ version `rust-version` in `Cargo.toml` names. `tests/repository.rs` holds the tw
 | Workflow | Runs when these change | Steps |
 |---|---|---|
 | `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, the workflows | fmt, clippy, tests and doctests — default build |
-| `ssh.yml` | `src/russh_transport.rs` and what it builds on — `src/transport.rs`, `src/session.rs`, `src/error.rs`, `src/wire.rs`, `src/lib.rs` — `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
+| `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/russh_loopback.rs`, `tests/ssh_policy.rs`, `examples/**`, `Cargo.toml`, `Cargo.lock` | clippy and tests with `russh-transport` |
 | `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml` | `cargo deny check`, the archive checked against its SHA-256 |
 | `api.yml` | `docs/API.md` | `cargo test --test docs`, the contract guard alone |
 

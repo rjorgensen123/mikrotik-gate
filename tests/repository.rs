@@ -199,12 +199,10 @@ const WORKFLOWS: &[(&str, &[&str], &[&str])] = &[
     (
         "ssh.yml",
         &[
-            "src/russh_transport.rs",
-            "src/transport.rs",
-            "src/session.rs",
-            "src/error.rs",
-            "src/wire.rs",
-            "src/lib.rs",
+            "src/**",
+            "tests/russh_loopback.rs",
+            "tests/ssh_policy.rs",
+            "examples/**",
             "Cargo.toml",
             "Cargo.lock",
         ],

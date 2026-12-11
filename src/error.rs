@@ -108,6 +108,9 @@ pub enum TransportError {
         pinned: HostKey,
         /// The key the device presented, when the handshake got as far as seeing it.
         observed: Option<HostKey>,
+        /// Whether the device presented the key as a host certificate. A certificate is
+        /// never accepted, pinned or not: it proves nothing the pin can check.
+        certificate: bool,
         /// What happened, in words.
         detail: String,
     },
@@ -139,12 +142,24 @@ impl fmt::Display for TransportError {
             TransportError::HostKey {
                 pinned,
                 observed,
+                certificate,
                 detail,
             } => {
                 write!(f, "host key not accepted: pinned {pinned}, ")?;
-                match observed {
-                    Some(key) => write!(f, "the device presented {key}")?,
-                    None => f.write_str("the device presented no key that could be checked")?,
+                match (observed, certificate) {
+                    (Some(key), true) => write!(
+                        f,
+                        "the device presented a host certificate for {key}, and certificates \
+                         are not accepted"
+                    )?,
+                    (None, true) => f.write_str(
+                        "the device presented a host certificate, and certificates are not \
+                         accepted",
+                    )?,
+                    (Some(key), false) => write!(f, "the device presented {key}")?,
+                    (None, false) => {
+                        f.write_str("the device presented no key that could be checked")?
+                    }
                 }
                 write!(f, " ({detail}); the password was not sent")
             }

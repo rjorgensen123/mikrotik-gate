@@ -719,8 +719,7 @@ or long-term release:
 5. In a list menu, values with spaces, quotes and non-ASCII characters — an interface name or a
    field value set for the purpose — come back as the bytes that were set, after the output form's
    escaping is undone. The single-record form (`/system/identity`, `/system/resource`,
-   `/system/routerboard`) and `;;;` comments are taken as printed, without unescaping, until the
-   device's form for them is established; the run records what they show.
+   `/system/routerboard`) and `;;;` comments are returned as printed, without unescaping.
 
 **Without hardware**, in the automated suite:
 

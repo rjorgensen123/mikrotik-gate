@@ -124,8 +124,15 @@ fn public_names() -> BTreeSet<String> {
 fn contract_declarations(api: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut in_code = false;
-    for line in api.lines() {
-        if line.trim_start().starts_with("```") {
+    for (number, line) in api.lines().enumerate() {
+        if let Some(rest) = line.trim_start().strip_prefix("```") {
+            // An opening fence may name a language; a closing fence holds nothing more.
+            // Text after a closing fence would leave the block open past it.
+            assert!(
+                (!in_code && !rest.contains([' ', '`'])) || (in_code && rest.trim().is_empty()),
+                "docs/API.md:{}: a code fence with text after it: {line}",
+                number + 1
+            );
             in_code = !in_code;
             continue;
         }
