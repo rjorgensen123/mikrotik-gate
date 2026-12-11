@@ -2,6 +2,9 @@
 name = "mikrotik-gate"
 version = "0.0.0"
 edition = "2024"
+# The crate follows the newest stable Rust it is built with and asks for it: 1.100.0, with
+# edition 2024. CI installs exactly this version.
+rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
 description = "Reserved name for a Rust client that reads configuration and state from MikroTik RouterOS v6 and v7, behind a default-deny policy filter. Version 0.0.0 contains no functionality."
 repository = "https://github.com/rjorgensen123/mikrotik-gate"
@@ -17,3 +20,44 @@ exclude = [".gitea/", ".github/", ".claude/", "spec/", "AGENTS.md", "CLAUDE.md"]
 publish = ["crates-io"]
 
 [dependencies]
+# krypto: the secret type the device password is taken as, and nothing else.
+# It comes from crates.io, as published: no `path`, so no build depends on a local
+# checkout, and no `registry`, so the packaged crate names no other source.
+krypto = "0.10.0-rc4"
+async-trait = "0.1"
+# Structured logging as a FACADE: the crate emits events (connecting, host-key
+# verification, policy refusals, algorithms outside the default set), and never decides
+# where they end up. The consumer attaches a subscriber.
+tracing = "0.1"
+# The russh transport (real SSH against a device) is feature-gated, so the crate and its
+# tests against MockTransport build without russh and tokio.
+#
+# At least russh 0.66.0: it has the fixes for the advisories GHSA-x27v-4rm5-89m6 and
+# GHSA-x28r-6p66-v6mv, and no 0.65 release has them.
+#
+# `default-features = false` is not decoration: russh runs on ring, and its defaults
+# include aws-lc-rs, which would add a second cryptographic backend to the tree. We pick
+# ring explicitly.
+#
+# The features are what the RouterOS SSH server needs: Diffie-Hellman and ECDH key
+# exchange (with `strong-crypto` on, RouterOS offers only group-exchange), the SHA-1
+# names a consumer may allow per device for an older device (key exchange, `hmac-sha1`
+# and `ssh-rsa` signatures), the AES ciphers RouterOS offers (CTR, GCM, and CBC as a
+# per-device choice), and ECDSA and RSA host keys. Not taken: the post-quantum key
+# exchanges, which RouterOS does not offer; DSA host keys, which RouterOS does not have;
+# compression; and `cipher-3des`, which protects nothing.
+russh = { version = "0.66.0", optional = true, default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "hash-sha1", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-aes-cbc", "key-ecdsa", "key-rsa"] }
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"], optional = true }
+# Zeroizes the transient copy of the password made before russh takes it (feature-gated,
+# as the transport itself is).
+zeroize = { version = "1", optional = true }
+
+[features]
+russh-transport = ["dep:russh", "dep:tokio", "dep:zeroize"]
+
+# docs.rs builds with every feature, so the russh transport is documented too.
+[package.metadata.docs.rs]
+all-features = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }

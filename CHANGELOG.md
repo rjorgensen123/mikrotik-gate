@@ -6,6 +6,40 @@ Every notable change to this crate is recorded here. The format follows
 
 > **Note:** before 1.0 the API can change between minor versions.
 
+## [Unreleased]
+
+### Added
+
+- The catalogue (`Menu`, `Branch`, `MenuClass`, `Shape`). Allowable: `/system/identity`,
+  `/system/resource`, `/system/routerboard` (may be absent: `routerboard`), `/interface`,
+  `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address` (may be absent:
+  `ipv6`), `/radius` and `/snmp/community`. Under the floor, refused under every policy:
+  `/user`, `/user/group`, `/user/ssh-keys`, `/file`, `/system/backup`, `/system/script`,
+  `/system/script/environment` and `/system/scheduler`. Each menu gives the exact command the
+  crate sends for it.
+- The policy (`Policy`, `PolicyBuilder`, `Access`, `Decision`): built in the consumer's code
+  from catalogue values, default-deny, with menus and branches to allow and single menus to
+  show secrets for. A policy that names a floor menu, or any access level other than
+  read-only, fails to build; `Access::ReadWrite` fails as not implemented.
+- Redaction by the crate's own list (`SENSITIVE_FIELDS`, `SECRET_HINTS`, `REDACTED`):
+  MikroTik's list of menus with sensitive parameters, and the crate's additions — the SNMP
+  community name, the change history's `action`, `undo` and `redo`, and fields that hold
+  script source. Unknown fields are redacted in a secret-bearing menu, and elsewhere when
+  their name suggests a secret; the reply lists them.
+- The strict parser for the console's list form (`print detail without-paging`) and
+  properties form (`print`), and for the console's own error lines.
+- The session (`Session`, `Request`, `Operation`, `Facts`): opened with a policy, it reads
+  the version with one fixed command (`VERSION_COMMAND`) and keeps only that; each request is
+  judged before anything is sent. A reply holds the records as the device gave them, or the
+  distinct absent outcome (`Reply::Absent`) for the two menus that may be missing.
+- The error model (`GateError` with `PolicyError`, `TransportError`, `DeviceError`,
+  `ProtocolError`, `TimeoutError`): an error carries only records the parser accepted, and
+  says how much device output it dropped and where.
+- The transport abstraction (`Transport`, `Command`, `Output`) and `MockTransport`, which
+  records every command it is given. `ConnectOptions`, `HostKey`, `HostKeyType`,
+  `ExtraAlgorithm` and `Timeouts` describe a connection; the password is a
+  `krypto::SecretString` and nothing else.
+
 ## [0.0.0] — 2026-12-11
 
 Reserves the name on crates.io. The package contains no functionality.

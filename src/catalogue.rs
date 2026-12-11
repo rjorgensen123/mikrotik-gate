@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The catalogue: every menu the crate knows, each one classified.
+//!
+//! A [`Menu`] is a typed value. A consumer cannot name a menu the catalogue lacks, so a
+//! request, and a policy entry, can only ever name a classified menu. Each menu says:
+//!
+//! - its path, written with slashes (`/ip/address`), and the command the crate sends to
+//!   read it ([`Menu::command`]);
+//! - whether it is under the floor — refused under every policy — and why
+//!   ([`Menu::floor_reason`]);
+//! - which of its fields carry secrets ([`Menu::secret_fields`], from
+//!   [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS)), and so whether the menu is
+//!   secret-bearing ([`Menu::is_secret_bearing`]);
+//! - which of its fields are known and ordinary ([`Menu::ordinary_fields`]): a field in
+//!   neither list is unknown, and is treated with suspicion (see [`crate::redact`]);
+//! - whether it may be absent on some versions or platforms, and which path word is the
+//!   one that may be missing ([`Menu::may_be_absent`]);
+//! - whether it holds a list of records or exactly one ([`Shape`]).
+//!
+//! [`Branch`] names a part of the menu tree a policy can allow as a whole.
+
+use std::fmt;
+
+/// A menu in the crate's catalogue. `#[non_exhaustive]`: the catalogue grows release by
+/// release, and every new menu is classified when it is added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Menu {
+    /// `/system/identity` — the device's name. One record.
+    SystemIdentity,
+    /// `/system/resource` — version, board name, architecture, CPU and memory. One
+    /// record.
+    SystemResource,
+    /// `/system/routerboard` — model, serial number, revision, firmware. One record.
+    /// Absent on CHR and x86 in v7 (path word `routerboard`).
+    SystemRouterboard,
+    /// `/interface` — every interface, physical and virtual, dynamic included.
+    Interface,
+    /// `/interface/ethernet` — the Ethernet ports.
+    InterfaceEthernet,
+    /// `/interface/bonding` — bonding interfaces, their member ports and mode.
+    InterfaceBonding,
+    /// `/ip/address` — the IPv4 addresses and the interface each is on.
+    IpAddress,
+    /// `/ipv6/address` — the IPv6 addresses and the interface each is on. Absent on v6
+    /// without the IPv6 package (path word `ipv6`).
+    Ipv6Address,
+    /// `/radius` — the RADIUS servers. Secret-bearing: `secret`.
+    Radius,
+    /// `/snmp/community` — the SNMP communities. Secret-bearing: the community `name`,
+    /// which is the credential for SNMP v1 and v2c, and the v3 passwords.
+    SnmpCommunity,
+    /// `/user` — under the floor.
+    User,
+    /// `/user/group` — under the floor.
+    UserGroup,
+    /// `/user/ssh-keys` — under the floor.
+    UserSshKeys,
+    /// `/file` — under the floor.
+    File,
+    /// `/system/backup` — under the floor.
+    SystemBackup,
+    /// `/system/script` — under the floor.
+    SystemScript,
+    /// `/system/script/environment` — under the floor.
+    SystemScriptEnvironment,
+    /// `/system/scheduler` — under the floor.
+    SystemScheduler,
+}
+
+/// Whether a menu holds a list of records or exactly one, which decides the output form
+/// the crate asks for and reads (see `DEVELOPMENT.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Shape {
+    /// A list of records: `print detail without-paging`.
+    List,
+    /// Exactly one record, its properties one per line: `print`.
+    Single,
+}
+
+/// Whether a menu may be requested at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MenuClass {
+    /// May be read, if a policy allows it.
+    Allowable,
+    /// Under the floor: refused under every policy. The text is the reason.
+    Floor(&'static str),
+}
+
+/// One catalogue entry.
+struct Entry {
+    menu: Menu,
+    path: &'static str,
+    class: MenuClass,
+    shape: Shape,
+    may_be_absent: Option<&'static str>,
+    ordinary: &'static [&'static str],
+}
+
+const ACCOUNTS: &str = "the device's own access control: passwords, the keys that log in, and \
+                        what each account may do";
+const SCRIPTS: &str = "code and stored values that can hold any secret, and where execution starts";
+
+/// The fields of `/interface` the crate knows, all ordinary.
+const INTERFACE_FIELDS: &[&str] = &[
+    "name",
+    "default-name",
+    "type",
+    "mtu",
+    "actual-mtu",
+    "l2mtu",
+    "max-l2mtu",
+    "mac-address",
+    "last-link-down-time",
+    "last-link-up-time",
+    "link-downs",
+    "fast-path",
+    "vrf",
+    "id",
+    "ifindex",
+    "ifname",
+    "status",
+];
+
+/// The fields of `/interface/ethernet` the crate knows, all ordinary. The
+/// `power-cycle-ping-*` fields are listed so that `ping` is not read as `pin`.
+const ETHERNET_FIELDS: &[&str] = &[
+    "name",
+    "default-name",
+    "mtu",
+    "l2mtu",
+    "mac-address",
+    "orig-mac-address",
+    "arp",
+    "arp-timeout",
+    "auto-negotiation",
+    "advertise",
+    "speed",
+    "full-duplex",
+    "bandwidth",
+    "tx-flow-control",
+    "rx-flow-control",
+    "switch",
+    "master-port",
+    "loop-protect",
+    "loop-protect-status",
+    "loop-protect-send-interval",
+    "loop-protect-disable-time",
+    "disable-running-check",
+    "mdix-enable",
+    "combo-mode",
+    "fec-mode",
+    "cable-settings",
+    "sfp-shutdown-temperature",
+    "sfp-rate-select",
+    "sfp-ignore-rx-los",
+    "poe-out",
+    "poe-priority",
+    "poe-lldp-enabled",
+    "power-cycle-ping-enabled",
+    "power-cycle-ping-address",
+    "power-cycle-ping-timeout",
+    "power-cycle-interval",
+];
+
+/// The fields of `/interface/bonding` the crate knows, all ordinary — `lacp-user-key`
+/// included: it is an LACP key, not a secret (FILTER §5).
+const BONDING_FIELDS: &[&str] = &[
+    "name",
+    "slaves",
+    "mode",
+    "lacp-rate",
+    "lacp-mode",
+    "lacp-strict",
+    "lacp-user-key",
+    "lacp-system-id",
+    "lacp-system-priority",
+    "transmit-hash-policy",
+    "link-monitoring",
+    "mii-interval",
+    "arp-interval",
+    "arp-ip-targets",
+    "down-delay",
+    "up-delay",
+    "min-links",
+    "primary",
+    "forced-mac-address",
+    "mac-address",
+    "mtu",
+    "actual-mtu",
+    "l2mtu",
+    "arp",
+    "arp-timeout",
+    "mlag-id",
+    "esi",
+];
+
+const IP_ADDRESS_FIELDS: &[&str] = &[
+    "address",
+    "network",
+    "netmask",
+    "broadcast",
+    "interface",
+    "actual-interface",
+    "vrf",
+];
+
+const IPV6_ADDRESS_FIELDS: &[&str] = &[
+    "address",
+    "from-pool",
+    "from-pool-policy",
+    "interface",
+    "actual-interface",
+    "eui-64",
+    "advertise",
+    "no-dad",
+    "auto-link-local",
+    "vrf",
+    "valid",
+    "preferred",
+];
+
+const RESOURCE_FIELDS: &[&str] = &[
+    "uptime",
+    "version",
+    "build-time",
+    "factory-software",
+    "minimum-version",
+    "free-memory",
+    "total-memory",
+    "cpu",
+    "cpu-count",
+    "cpu-frequency",
+    "cpu-load",
+    "free-hdd-space",
+    "total-hdd-space",
+    "write-sect-since-reboot",
+    "write-sect-total",
+    "bad-blocks",
+    "architecture-name",
+    "board-name",
+    "platform",
+];
+
+const ROUTERBOARD_FIELDS: &[&str] = &[
+    "routerboard",
+    "board-name",
+    "model",
+    "revision",
+    "serial-number",
+    "firmware-type",
+    "factory-firmware",
+    "minimum-firmware",
+    "current-firmware",
+    "upgrade-firmware",
+];
+
+const RADIUS_FIELDS: &[&str] = &[
+    "service",
+    "called-id",
+    "domain",
+    "address",
+    "protocol",
+    "authentication-port",
+    "accounting-port",
+    "timeout",
+    "accounting-backup",
+    "realm",
+    "src-address",
+    "certificate",
+    "require-message-auth",
+];
+
+const SNMP_COMMUNITY_FIELDS: &[&str] = &[
+    "addresses",
+    "security",
+    "read-access",
+    "write-access",
+    "authentication-protocol",
+    "encryption-protocol",
+    "default",
+];
+
+const fn allowable(
+    menu: Menu,
+    path: &'static str,
+    shape: Shape,
+    may_be_absent: Option<&'static str>,
+    ordinary: &'static [&'static str],
+) -> Entry {
+    Entry {
+        menu,
+        path,
+        class: MenuClass::Allowable,
+        shape,
+        may_be_absent,
+        ordinary,
+    }
+}
+
+const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
+    Entry {
+        menu,
+        path,
+        class: MenuClass::Floor(reason),
+        shape: Shape::List,
+        may_be_absent: None,
+        ordinary: &[],
+    }
+}
+
+/// The catalogue, in the order of [`Menu::ALL`].
+const CATALOGUE: &[Entry] = &[
+    allowable(
+        Menu::SystemIdentity,
+        "/system/identity",
+        Shape::Single,
+        None,
+        &["name"],
+    ),
+    allowable(
+        Menu::SystemResource,
+        "/system/resource",
+        Shape::Single,
+        None,
+        RESOURCE_FIELDS,
+    ),
+    allowable(
+        Menu::SystemRouterboard,
+        "/system/routerboard",
+        Shape::Single,
+        Some("routerboard"),
+        ROUTERBOARD_FIELDS,
+    ),
+    allowable(
+        Menu::Interface,
+        "/interface",
+        Shape::List,
+        None,
+        INTERFACE_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceEthernet,
+        "/interface/ethernet",
+        Shape::List,
+        None,
+        ETHERNET_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceBonding,
+        "/interface/bonding",
+        Shape::List,
+        None,
+        BONDING_FIELDS,
+    ),
+    allowable(
+        Menu::IpAddress,
+        "/ip/address",
+        Shape::List,
+        None,
+        IP_ADDRESS_FIELDS,
+    ),
+    allowable(
+        Menu::Ipv6Address,
+        "/ipv6/address",
+        Shape::List,
+        Some("ipv6"),
+        IPV6_ADDRESS_FIELDS,
+    ),
+    allowable(Menu::Radius, "/radius", Shape::List, None, RADIUS_FIELDS),
+    allowable(
+        Menu::SnmpCommunity,
+        "/snmp/community",
+        Shape::List,
+        None,
+        SNMP_COMMUNITY_FIELDS,
+    ),
+    floor(Menu::User, "/user", ACCOUNTS),
+    floor(Menu::UserGroup, "/user/group", ACCOUNTS),
+    floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
+    floor(
+        Menu::File,
+        "/file",
+        "holds exports with secrets and backups, and a file named *.auto.rsc is executed \
+         when uploaded",
+    ),
+    floor(
+        Menu::SystemBackup,
+        "/system/backup",
+        "a full binary copy of the device, made to be restored, not read",
+    ),
+    floor(Menu::SystemScript, "/system/script", SCRIPTS),
+    floor(
+        Menu::SystemScriptEnvironment,
+        "/system/script/environment",
+        SCRIPTS,
+    ),
+    floor(
+        Menu::SystemScheduler,
+        "/system/scheduler",
+        "runs scripts at set times, and its entries hold script text",
+    ),
+];
+
+impl Menu {
+    /// Every menu in the catalogue, allowable and floor alike.
+    pub const ALL: &'static [Menu] = &[
+        Menu::SystemIdentity,
+        Menu::SystemResource,
+        Menu::SystemRouterboard,
+        Menu::Interface,
+        Menu::InterfaceEthernet,
+        Menu::InterfaceBonding,
+        Menu::IpAddress,
+        Menu::Ipv6Address,
+        Menu::Radius,
+        Menu::SnmpCommunity,
+        Menu::User,
+        Menu::UserGroup,
+        Menu::UserSshKeys,
+        Menu::File,
+        Menu::SystemBackup,
+        Menu::SystemScript,
+        Menu::SystemScriptEnvironment,
+        Menu::SystemScheduler,
+    ];
+
+    fn entry(self) -> &'static Entry {
+        // `CATALOGUE` holds one entry per menu, in the order of `ALL`; the test
+        // `the_catalogue_matches_all` holds that, so the lookup always finds one.
+        CATALOGUE
+            .iter()
+            .find(|entry| entry.menu == self)
+            .expect("every menu has a catalogue entry")
+    }
+
+    /// The menu path, with slashes: `/ip/address`.
+    pub fn path(self) -> &'static str {
+        self.entry().path
+    }
+
+    /// Whether the menu is allowable or under the floor.
+    pub fn class(self) -> MenuClass {
+        self.entry().class
+    }
+
+    /// Whether the menu is under the floor: refused under every policy.
+    pub fn is_floor(self) -> bool {
+        matches!(self.class(), MenuClass::Floor(_))
+    }
+
+    /// Why the menu is under the floor; `None` for an allowable menu.
+    pub fn floor_reason(self) -> Option<&'static str> {
+        match self.class() {
+            MenuClass::Floor(reason) => Some(reason),
+            MenuClass::Allowable => None,
+        }
+    }
+
+    /// Whether the menu holds a list of records or exactly one.
+    pub fn shape(self) -> Shape {
+        self.entry().shape
+    }
+
+    /// The path word that may be missing on some versions or platforms, for a menu that
+    /// may be absent: `routerboard` for `/system/routerboard`, `ipv6` for
+    /// `/ipv6/address`. `None` for every other menu: no other menu can give the absent
+    /// outcome.
+    pub fn may_be_absent(self) -> Option<&'static str> {
+        self.entry().may_be_absent
+    }
+
+    /// The menu's fields that carry secrets, from
+    /// [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS).
+    pub fn secret_fields(self) -> Vec<&'static str> {
+        crate::redact::SENSITIVE_FIELDS
+            .iter()
+            .filter(|s| s.menu == self.path())
+            .map(|s| s.field)
+            .collect()
+    }
+
+    /// Whether the menu holds any field from the sensitive list. In a secret-bearing
+    /// menu every unknown field is redacted.
+    pub fn is_secret_bearing(self) -> bool {
+        crate::redact::SENSITIVE_FIELDS
+            .iter()
+            .any(|s| s.menu == self.path())
+    }
+
+    /// The menu's fields the crate knows and classifies as ordinary — names that only
+    /// sound secret among them. A field that is neither here nor in
+    /// [`secret_fields`](Self::secret_fields) is unknown.
+    pub fn ordinary_fields(self) -> &'static [&'static str] {
+        self.entry().ordinary
+    }
+
+    /// The command the crate sends to read the menu, exactly as it is sent; `None` for a
+    /// floor menu, for which no command is ever built.
+    ///
+    /// It is built from the crate's own text alone: the menu path as the command line
+    /// writes it, with spaces, and the fixed words of the read and the output form. It is
+    /// one line, and the same on v6 and v7.
+    pub fn command(self) -> Option<String> {
+        if self.is_floor() {
+            return None;
+        }
+        let words = self.path().trim_start_matches('/').replace('/', " ");
+        Some(match self.shape() {
+            Shape::List => format!("/{words} print detail without-paging"),
+            Shape::Single => format!("/{words} print"),
+        })
+    }
+}
+
+impl fmt::Display for Menu {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.path())
+    }
+}
+
+/// A part of the menu tree a policy can allow as a whole. A branch covers every
+/// catalogued menu whose path lies below it, except floor menus, which stay refused.
+/// `#[non_exhaustive]`: more branches can arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Branch {
+    /// `/system`.
+    System,
+    /// `/interface`, the menu itself included.
+    Interface,
+    /// `/ip`.
+    Ip,
+    /// `/ipv6`.
+    Ipv6,
+}
+
+impl Branch {
+    /// Every branch.
+    pub const ALL: &'static [Branch] =
+        &[Branch::System, Branch::Interface, Branch::Ip, Branch::Ipv6];
+
+    /// The branch's path: `/system`.
+    pub fn path(self) -> &'static str {
+        match self {
+            Branch::System => "/system",
+            Branch::Interface => "/interface",
+            Branch::Ip => "/ip",
+            Branch::Ipv6 => "/ipv6",
+        }
+    }
+
+    /// Whether `menu` lies in this branch — floor menus included; whether a policy
+    /// covers a menu is [`Policy::allows`](crate::Policy::allows).
+    pub fn contains(self, menu: Menu) -> bool {
+        let path = menu.path();
+        let root = self.path();
+        path == root
+            || path
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// The allowable menus this branch covers.
+    pub fn menus(self) -> Vec<Menu> {
+        Menu::ALL
+            .iter()
+            .copied()
+            .filter(|m| self.contains(*m) && !m.is_floor())
+            .collect()
+    }
+
+    /// The floor menus that lie in this branch, which it does not cover.
+    pub fn floor_menus(self) -> Vec<Menu> {
+        Menu::ALL
+            .iter()
+            .copied()
+            .filter(|m| self.contains(*m) && m.is_floor())
+            .collect()
+    }
+}
+
+impl fmt::Display for Branch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.path())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Branch, CATALOGUE, Menu, Shape};
+
+    #[test]
+    fn the_catalogue_matches_all() {
+        assert_eq!(CATALOGUE.len(), Menu::ALL.len());
+        for (entry, menu) in CATALOGUE.iter().zip(Menu::ALL) {
+            assert_eq!(entry.menu, *menu);
+        }
+    }
+
+    #[test]
+    fn commands_use_spaces_and_the_fixed_words() {
+        assert_eq!(
+            Menu::IpAddress.command().as_deref(),
+            Some("/ip address print detail without-paging")
+        );
+        assert_eq!(
+            Menu::SystemIdentity.command().as_deref(),
+            Some("/system identity print")
+        );
+        assert_eq!(Menu::User.command(), None);
+        for menu in Menu::ALL {
+            if let Some(command) = menu.command() {
+                assert!(!command.contains('\n') && !command.contains('\r'));
+            }
+        }
+        assert_eq!(Menu::SystemResource.shape(), Shape::Single);
+    }
+
+    #[test]
+    fn a_branch_covers_its_menus_and_not_a_sibling_with_the_same_prefix() {
+        assert!(Branch::Ip.contains(Menu::IpAddress));
+        assert!(!Branch::Ip.contains(Menu::Ipv6Address));
+        assert!(Branch::Interface.contains(Menu::Interface));
+        assert_eq!(
+            Branch::System.floor_menus(),
+            vec![
+                Menu::SystemBackup,
+                Menu::SystemScript,
+                Menu::SystemScriptEnvironment,
+                Menu::SystemScheduler
+            ]
+        );
+    }
+}

@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The error model: five cases a consumer can tell apart without parsing text.
+//!
+//! | Case | Meaning | What the device saw |
+//! |---|---|---|
+//! | [`GateError::Policy`] | The policy refused the request, or a policy could not be built | Nothing |
+//! | [`GateError::Transport`] | The network, SSH, negotiation, the login or the host key failed, or the options were refused | Possibly a connection, never a command |
+//! | [`GateError::Device`] | The device refused or failed the command, in an error form the crate recognises | The command |
+//! | [`GateError::Protocol`] | The device's output could not be read with certainty | The command |
+//! | [`GateError::Timeout`] | A time limit ran out | Possibly the command |
+//!
+//! An absent menu is not an error: it is a [`Reply`](crate::Reply).
+//!
+//! **No error carries device text the strict parser has not accepted.** A device or
+//! protocol error, and a timeout, may carry complete records the parser accepted,
+//! redacted under the session's policy as a reply is; a device error carries the
+//! device's message only where the crate recognised its form, made printable. Anything
+//! else is dropped, and the error says only how much and where ([`Dropped`]).
+
+use std::fmt;
+use std::time::Duration;
+
+use crate::catalogue::Menu;
+use crate::policy::Access;
+use crate::reply::Record;
+use crate::transport::HostKey;
+use crate::wire::printable;
+
+/// An error from the crate. `#[non_exhaustive]`: cases can arrive.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum GateError {
+    /// The policy refused the request, or a policy could not be built. The device saw
+    /// nothing.
+    Policy(PolicyError),
+    /// The connection: the options were refused before anything was sent, or the
+    /// network, SSH, the negotiation, the host key or the login failed.
+    Transport(TransportError),
+    /// The device refused or failed the command, in an error form the crate recognises.
+    Device(DeviceError),
+    /// The device's output could not be read with certainty.
+    Protocol(ProtocolError),
+    /// A time limit ran out.
+    Timeout(TimeoutError),
+}
+
+/// A policy refused, or a policy that could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PolicyError {
+    /// The policy names an access level the crate does not implement. Only
+    /// [`Access::ReadOnly`] is.
+    AccessNotImplemented(Access),
+    /// The policy names a floor menu, to allow it or to show its secrets. No policy can.
+    FloorMenuNamed(Menu),
+    /// The policy shows secrets for a menu it does not allow.
+    SecretsForMenuNotAllowed(Menu),
+    /// A request for a floor menu: refused under every policy.
+    RefusedByFloor(Menu),
+    /// A request for a menu the policy does not allow.
+    NotAllowed(Menu),
+}
+
+impl fmt::Display for PolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PolicyError::AccessNotImplemented(access) => write!(
+                f,
+                "the access level {access} is not implemented — only read-only is; the \
+                 policy was not built, and nothing was sent"
+            ),
+            PolicyError::FloorMenuNamed(menu) => write!(
+                f,
+                "{menu} is under the floor and no policy can name it ({}); the policy was \
+                 not built",
+                menu.floor_reason().unwrap_or_default()
+            ),
+            PolicyError::SecretsForMenuNotAllowed(menu) => write!(
+                f,
+                "the policy shows secrets for {menu}, which it does not allow; secrets are \
+                 shown only for a menu the policy also allows"
+            ),
+            PolicyError::RefusedByFloor(menu) => write!(
+                f,
+                "{menu} is under the floor and refused under every policy ({}); nothing was \
+                 sent",
+                menu.floor_reason().unwrap_or_default()
+            ),
+            PolicyError::NotAllowed(menu) => {
+                write!(f, "the policy does not allow {menu}; nothing was sent")
+            }
+        }
+    }
+}
+
+/// What failed in the connection. The texts in it are the crate's own, or the SSH
+/// library's made printable; none is the device's command output.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum TransportError {
+    /// The options were refused before anything was sent: a host, port, user name or
+    /// time limit that cannot be right.
+    InvalidOptions(String),
+    /// The device's host key is not the pinned one, or it could not prove it holds it.
+    /// The password was not sent.
+    HostKey {
+        /// The key that was pinned.
+        pinned: HostKey,
+        /// The key the device presented, when the handshake got as far as seeing it.
+        observed: Option<HostKey>,
+        /// What happened, in words.
+        detail: String,
+    },
+    /// The algorithm negotiation failed.
+    Negotiation {
+        /// The algorithms the device offered, as it named them, made printable; empty
+        /// when the SSH library did not say.
+        offered: Vec<String>,
+        /// What happened, in words.
+        detail: String,
+    },
+    /// The device turned the login down.
+    AuthRejected {
+        /// The user name as the consumer gave it, without the crate's suffix.
+        username: String,
+        /// The methods the device said it would accept instead.
+        remaining_methods: Vec<String>,
+    },
+    /// The device refused to run the command over SSH, or to open a channel for it.
+    Refused(String),
+    /// The network or SSH failed.
+    Io(String),
+}
+
+impl fmt::Display for TransportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TransportError::InvalidOptions(why) => write!(f, "invalid options: {why}"),
+            TransportError::HostKey {
+                pinned,
+                observed,
+                detail,
+            } => {
+                write!(f, "host key not accepted: pinned {pinned}, ")?;
+                match observed {
+                    Some(key) => write!(f, "the device presented {key}")?,
+                    None => f.write_str("the device presented no key that could be checked")?,
+                }
+                write!(f, " ({detail}); the password was not sent")
+            }
+            TransportError::Negotiation { offered, detail } => {
+                write!(f, "SSH negotiation failed: {detail}")?;
+                if !offered.is_empty() {
+                    write!(f, "; the device offered: {}", offered.join(", "))?;
+                }
+                Ok(())
+            }
+            TransportError::AuthRejected {
+                username,
+                remaining_methods,
+            } => {
+                write!(
+                    f,
+                    "the device rejected the login of {}",
+                    printable(username)
+                )?;
+                if remaining_methods.is_empty() {
+                    f.write_str(" and named no other method")
+                } else {
+                    write!(f, "; it would accept: {}", remaining_methods.join(", "))
+                }
+            }
+            TransportError::Refused(why) => write!(f, "the device refused the command: {why}"),
+            TransportError::Io(why) => write!(f, "connection failed: {why}"),
+        }
+    }
+}
+
+/// The device refused or failed the command, in an error form the crate recognises.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DeviceError {
+    /// The menu requested; `None` for the version read at open.
+    pub menu: Option<Menu>,
+    /// The device's error message, as the crate recognised it, made printable:
+    /// `bad command name routerboard (line 1 column 9)`.
+    pub message: String,
+}
+
+impl fmt::Display for DeviceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.menu {
+            Some(menu) => write!(f, "the device refused the read of {menu}: {}", self.message),
+            None => write!(f, "the device refused the version read: {}", self.message),
+        }
+    }
+}
+
+/// Device output that was dropped: its length, and where in the output it began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dropped {
+    /// The offset in the output, in bytes, where the dropped part begins.
+    pub at: usize,
+    /// How many bytes were dropped.
+    pub len: usize,
+}
+
+impl fmt::Display for Dropped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} bytes dropped from offset {}", self.len, self.at)
+    }
+}
+
+/// The device's output could not be read with certainty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProtocolError {
+    /// The menu requested; `None` for the version read at open.
+    pub menu: Option<Menu>,
+    /// What is wrong, in the crate's own words; never the device's text.
+    pub detail: String,
+    /// The complete records the parser accepted before the failure, redacted under the
+    /// session's policy; empty for the version read.
+    pub records: Vec<Record>,
+    /// The output the parser did not accept, by length and offset.
+    pub dropped: Option<Dropped>,
+}
+
+impl fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.menu {
+            Some(menu) => write!(
+                f,
+                "the output for {menu} could not be read: {}",
+                self.detail
+            )?,
+            None => write!(f, "the version read could not be read: {}", self.detail)?,
+        }
+        if let Some(dropped) = self.dropped {
+            write!(f, " ({dropped})")?;
+        }
+        if !self.records.is_empty() {
+            write!(f, "; {} complete records accepted", self.records.len())?;
+        }
+        Ok(())
+    }
+}
+
+/// A time limit ran out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TimeoutError {
+    /// What ran out: `"connect"`, `"host-key-probe"`, `"request"` or `"session-ttl"`.
+    pub op: &'static str,
+    /// The limit that ran out.
+    pub limit: Duration,
+    /// The menu requested, when it ran out during a request; `None` otherwise.
+    pub menu: Option<Menu>,
+    /// The complete records the parser accepted from what had arrived, redacted under
+    /// the session's policy.
+    pub records: Vec<Record>,
+    /// What had arrived and the parser did not accept, by length and offset.
+    pub dropped: Option<Dropped>,
+}
+
+impl fmt::Display for TimeoutError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "time ran out: {} after {:?}", self.op, self.limit)?;
+        if let Some(menu) = self.menu {
+            write!(f, " while reading {menu}")?;
+        }
+        if let Some(dropped) = self.dropped {
+            write!(f, " ({dropped})")?;
+        }
+        if !self.records.is_empty() {
+            write!(f, "; {} complete records accepted", self.records.len())?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for GateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GateError::Policy(e) => write!(f, "policy: {e}"),
+            GateError::Transport(e) => write!(f, "transport: {e}"),
+            GateError::Device(e) => write!(f, "device: {e}"),
+            GateError::Protocol(e) => write!(f, "protocol: {e}"),
+            GateError::Timeout(e) => write!(f, "timeout: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for GateError {}
+
+impl From<PolicyError> for GateError {
+    fn from(e: PolicyError) -> Self {
+        GateError::Policy(e)
+    }
+}
+
+impl From<TransportError> for GateError {
+    fn from(e: TransportError) -> Self {
+        GateError::Transport(e)
+    }
+}
+
+impl GateError {
+    /// A timeout outside a request, with nothing from the device.
+    #[cfg_attr(not(feature = "russh-transport"), allow(dead_code))]
+    pub(crate) fn timeout(op: &'static str, limit: Duration) -> GateError {
+        GateError::Timeout(TimeoutError {
+            op,
+            limit,
+            menu: None,
+            records: Vec::new(),
+            dropped: None,
+        })
+    }
+}

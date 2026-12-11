@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! What a read returns: the menu's records as the device gave them, or the distinct fact
+//! that the menu is absent on this device.
+//!
+//! There is no model layer. A [`Record`] is an ordered set of [`Field`]s, each a name and
+//! a [`Value`] as the device wrote it once the output form's own quoting and escaping is
+//! undone: a string of digits stays the string it was. The record's state — dynamic,
+//! disabled, running, slave and the rest — is kept as the flag letters the device
+//! printed ([`Record::flags`]), and the reply carries the device's own legend for them
+//! ([`Records::flag_legend`]).
+
+use std::fmt;
+
+use crate::catalogue::Menu;
+use crate::parse::RawRecord;
+use crate::redact::{Class, REDACTED, classify};
+use crate::wire::printable_bytes;
+
+/// A field's value.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Value {
+    /// The value as the device wrote it: raw bytes, once the output form's quoting and
+    /// escaping is undone. RouterOS defines no character encoding; the crate never
+    /// re-encodes and never guesses one. [`as_str`](Value::as_str) reads valid UTF-8 as
+    /// text.
+    Bytes(Vec<u8>),
+    /// Hidden by the crate because the field is sensitive. The policy shows it when it
+    /// shows secrets for the menu.
+    Redacted,
+}
+
+impl Value {
+    /// The value as text, when it is valid UTF-8; `None` when it is not, or redacted.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::Bytes(bytes) => std::str::from_utf8(bytes).ok(),
+            Value::Redacted => None,
+        }
+    }
+
+    /// The value's bytes; `None` when it is redacted.
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Value::Bytes(bytes) => Some(bytes),
+            Value::Redacted => None,
+        }
+    }
+
+    /// Whether the value is valid UTF-8. A redacted value is not.
+    pub fn is_utf8(&self) -> bool {
+        self.as_str().is_some()
+    }
+
+    /// Whether the crate hid the value.
+    pub fn is_redacted(&self) -> bool {
+        matches!(self, Value::Redacted)
+    }
+}
+
+/// Printable: control characters and bytes that are not valid UTF-8 are written as
+/// `\xNN` and a backslash is doubled; a redacted value prints as [`REDACTED`].
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Bytes(bytes) => f.write_str(&printable_bytes(bytes)),
+            Value::Redacted => f.write_str(REDACTED),
+        }
+    }
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Bytes(_) => write!(f, "\"{self}\""),
+            Value::Redacted => f.write_str("Redacted"),
+        }
+    }
+}
+
+/// One field of a record: a name and a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    name: String,
+    value: Value,
+    known: bool,
+}
+
+impl Field {
+    /// The field's name, as the device wrote it.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The field's value, or [`Value::Redacted`].
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+
+    /// Whether the crate's catalogue knows the field. An unknown field was passed or
+    /// redacted under the rules in [`crate::redact`].
+    pub fn is_known(&self) -> bool {
+        self.known
+    }
+}
+
+/// One item of a menu: an ordered set of fields, its state as flag letters, and its
+/// comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    flags: String,
+    comment: Option<Value>,
+    fields: Vec<Field>,
+}
+
+impl Record {
+    /// The record's flags as the device printed them, letter by letter in its order —
+    /// `D` dynamic, `X` disabled, `R` running, `S` slave and the rest; what each letter
+    /// means on this device is in [`Records::flag_legend`]. Empty when the device
+    /// printed none, and always for a menu that holds one record.
+    pub fn flags(&self) -> &str {
+        &self.flags
+    }
+
+    /// Whether the device printed the flag `letter` for the record.
+    pub fn has_flag(&self, letter: char) -> bool {
+        self.flags.contains(letter)
+    }
+
+    /// The record's comment, which the list form prints on a line of its own after
+    /// `;;;`. It is free text, returned as the device wrote it, with trailing spaces
+    /// removed; it is never redacted (see [`crate::redact`]).
+    pub fn comment(&self) -> Option<&Value> {
+        self.comment.as_ref()
+    }
+
+    /// The fields, in the order the device gave them.
+    pub fn fields(&self) -> &[Field] {
+        &self.fields
+    }
+
+    /// The field named `name`, if the device gave it. A field the device did not give
+    /// is absent; an empty value is an empty value.
+    pub fn field(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// The value of the field named `name`, if the device gave it.
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.field(name).map(Field::value)
+    }
+
+    /// The value of the field named `name` as text, if the device gave it, it is valid
+    /// UTF-8 and not redacted.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.get(name).and_then(Value::as_str)
+    }
+
+    /// A record from what the parser accepted, redacted for `menu`: secret fields, and
+    /// suspect unknown ones, become [`Value::Redacted`] unless `show_secrets`.
+    pub(crate) fn redacted(menu: Menu, raw: RawRecord, show_secrets: bool) -> Record {
+        let fields = raw
+            .fields
+            .into_iter()
+            .map(|(name, bytes)| {
+                let class = classify(menu, &name);
+                let hide = !show_secrets && matches!(class, Class::Secret | Class::UnknownSuspect);
+                Field {
+                    known: matches!(class, Class::Secret | Class::Ordinary),
+                    value: if hide {
+                        Value::Redacted
+                    } else {
+                        Value::Bytes(bytes)
+                    },
+                    name,
+                }
+            })
+            .collect();
+        Record {
+            flags: raw.flags,
+            comment: raw.comment.map(Value::Bytes),
+            fields,
+        }
+    }
+}
+
+/// One entry of the device's flag legend: a letter and what the device says it means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flag {
+    letter: char,
+    meaning: String,
+}
+
+impl Flag {
+    pub(crate) fn new(letter: char, meaning: String) -> Flag {
+        Flag { letter, meaning }
+    }
+
+    /// The letter, as the device prints it: `D`.
+    pub fn letter(&self) -> char {
+        self.letter
+    }
+
+    /// What the device says it means, as it wrote it: `dynamic`, or `DYNAMIC`.
+    pub fn meaning(&self) -> &str {
+        &self.meaning
+    }
+}
+
+/// The records of a menu, in the order the device gave them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Records {
+    menu: Menu,
+    records: Vec<Record>,
+    legend: Vec<Flag>,
+}
+
+impl Records {
+    pub(crate) fn new(menu: Menu, records: Vec<Record>, legend: Vec<Flag>) -> Records {
+        Records {
+            menu,
+            records,
+            legend,
+        }
+    }
+
+    /// The menu read.
+    pub fn menu(&self) -> Menu {
+        self.menu
+    }
+
+    /// The records, in the device's order. A menu with one record gives one.
+    pub fn records(&self) -> &[Record] {
+        &self.records
+    }
+
+    /// The device's legend for the flag letters, as its `Flags:` line gave it; empty when
+    /// it printed none.
+    pub fn flag_legend(&self) -> &[Flag] {
+        &self.legend
+    }
+
+    /// The names of the fields the catalogue does not know, each once, in the order
+    /// first met: what the catalogue needs to classify.
+    pub fn unknown_fields(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for field in self.records.iter().flat_map(|r| &r.fields) {
+            if !field.known && !names.contains(&field.name.as_str()) {
+                names.push(&field.name);
+            }
+        }
+        names
+    }
+
+    /// The records, taken out.
+    pub fn into_records(self) -> Vec<Record> {
+        self.records
+    }
+}
+
+/// The outcome of a read that succeeded: the menu's records, or the fact that the menu
+/// does not exist on this device. The two cannot be mistaken for each other: an empty
+/// menu is `Records` with no records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Reply {
+    /// The menu's records.
+    Records(Records),
+    /// The menu is absent on this device: the device's error named exactly the path
+    /// word the catalogue allows to be missing ([`Menu::may_be_absent`]).
+    Absent(Menu),
+}
+
+impl Reply {
+    /// The menu read.
+    pub fn menu(&self) -> Menu {
+        match self {
+            Reply::Records(records) => records.menu(),
+            Reply::Absent(menu) => *menu,
+        }
+    }
+
+    /// The records, or `None` when the menu is absent.
+    pub fn records(&self) -> Option<&Records> {
+        match self {
+            Reply::Records(records) => Some(records),
+            Reply::Absent(_) => None,
+        }
+    }
+
+    /// Whether the menu is absent on this device.
+    pub fn is_absent(&self) -> bool {
+        matches!(self, Reply::Absent(_))
+    }
+}
