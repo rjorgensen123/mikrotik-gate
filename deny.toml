@@ -1,6 +1,7 @@
 # cargo-deny — an audit of the dependency tree.
 # It runs in CI (`cargo deny check`): a vulnerable or wrongly licensed dependency
-# must break the build rather than be discovered later.
+# must break the build rather than be discovered later. The tree is checked with
+# every feature on, so the russh side, the large one, is in it.
 
 [graph]
 all-features = true
@@ -8,6 +9,9 @@ all-features = true
 [advisories]
 # The RustSec database: known vulnerabilities and maintenance advisories.
 yanked = "deny"
+# An unmaintained crate anywhere in the tree fails the check, not only a direct
+# dependency: cargo-deny's own default covers the direct ones alone.
+unmaintained = "all"
 
 [licenses]
 # The crate is MIT OR Apache-2.0; the tree stays within the permissive norms.
@@ -24,6 +28,10 @@ confidence-threshold = 0.9
 [bans]
 # Duplicate versions are noise rather than errors — but we want to see them.
 multiple-versions = "warn"
+# The aws-lc fence: russh's defaults pull in aws-lc-rs. The crate chooses ring
+# explicitly (`default-features = false` in Cargo.toml), and this turns a regression
+# into a build failure rather than a second cryptographic backend in the tree.
+deny = [{ name = "aws-lc-rs" }, { name = "aws-lc-sys" }]
 
 [sources]
 # crates.io and nothing else: a dependency from any other registry or from a git

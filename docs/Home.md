@@ -19,18 +19,36 @@ unless the policy already allowed it.
 
 ## What does it talk to?
 
-MikroTik RouterOS, v6 and v7. RouterOS does not offer NETCONF or a YANG model; it offers its
-own interfaces:
+MikroTik RouterOS, v6 and v7, over **SSH on port 22**. RouterOS does not offer NETCONF or a YANG
+model; of the interfaces it does offer, SSH is the one that works against an unmodified device
+without sending the password in clear and without a certificate on the device:
 
 | Interface | Available in | What it is |
 |---|---|---|
-| **API** | v6 and v7 (TCP 8728, TLS on 8729) | MikroTik's binary protocol: structured key/value replies, everything the console can print |
+| **SSH** | v6 and v7 | The command line. What this crate reads through |
+| **API** | v6 and v7 (TCP 8728, TLS on 8729) | MikroTik's binary protocol; a candidate for a later transport, over TLS only |
 | **REST** | v7 only (HTTPS) | A JSON wrapper around the same API |
-| **SSH** | v6 and v7 | The command line; the only way to get the full configuration as text directly (`/export`) |
-| **SNMP** | v6 and v7 | Standard and MikroTik MIBs; read-only apart from a few fixed objects |
+| **SNMP** | v6 and v7 | Standard and MikroTik MIBs; not a channel this crate uses |
 
 The surveys in [`spec/`](../spec/) describe each of these in detail, with sources, and map
 where a device's identity, model, interfaces, bonding and addresses are found in v6 and v7.
+
+## What it does
+
+- **Reads menus through a policy.** The program names the menus it may read — `/system/identity`,
+  `/interface`, `/ip/address` and the rest of the crate's catalogue — and the crate refuses
+  everything else before anything is sent.
+- **Refuses a floor under every policy:** the device's accounts, files and backups, scripts and
+  the scheduler.
+- **Returns what the device says.** Each menu's records, field by field, as the device gave them,
+  with their state flags; or the plain fact that a menu does not exist on this device.
+- **Hides secrets.** The crate's own list of secret fields is applied to every reply, unless the
+  policy shows secrets for that one menu.
+- **Checks who it talks to.** The device's host key is pinned, and checked before the password is
+  sent. Learning the key takes no password at all.
+
+The guide is [`Usage.md`](Usage.md); the policy rules are in [`Filter.md`](Filter.md); the exact
+surface is in [`API.md`](API.md).
 
 ## What it does not do
 
@@ -41,6 +59,7 @@ where a device's identity, model, interfaces, bonding and addresses are found in
 - **It does not decide what the data means.** Which device is which, and where the data goes
   next, is the consumer's business.
 - **It does not manage credentials.** The consumer supplies them for each session.
+- **It does not pool, retry or schedule.** One session, one device, one task.
 
 ## Author
 

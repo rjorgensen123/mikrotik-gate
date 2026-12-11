@@ -12,12 +12,16 @@ trusted to do it responsibly.**
 - **Type:** Rust library
 - **License:** MIT or Apache-2.0, at your choice
 - **Devices:** MikroTik RouterOS v6 and v7
-- **Docs:** overview [`docs/Home.md`](docs/Home.md) · background surveys in [`spec/`](spec/)
+- **Docs:** overview [`docs/Home.md`](docs/Home.md) · guide [`docs/Usage.md`](docs/Usage.md) ·
+  policy [`docs/Filter.md`](docs/Filter.md) · contract [`docs/API.md`](docs/API.md) ·
+  design in [`spec/`](spec/) · building it [`DEVELOPMENT.md`](DEVELOPMENT.md)
 - **Changes:** [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Status
 
-Version 0.0.0 reserves the name on crates.io and contains no functionality.
+Version 0.0.0 reserves the name on crates.io and contains no functionality. The next release,
+0.1.0, is a read-only proof of concept: it reads a device's hostname, model, interfaces, bonding
+and IPv4 and IPv6 addresses over SSH, through the policy.
 
 ## Why this crate exists
 
@@ -48,6 +52,65 @@ binary API (all of v7, and v6 from 6.43 with the current login), a REST interfac
 the SSH command line, and SNMP. [`spec/`](spec/) surveys these interfaces, with sources,
 and maps where the device's identity, model, interfaces, bonding and addresses are found
 in v6 and v7.
+
+## What it does, and what it does not
+
+It does:
+
+- read RouterOS menus — `/system/identity`, `/system/resource`, `/system/routerboard`,
+  `/interface`, `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address`,
+  `/radius`, `/snmp/community`, `/system/ntp/key` — through a policy the program builds in its own
+  source;
+- refuse the floor under every policy: `/user` and below, `/file`, `/system/backup`,
+  `/system/script` and below, `/system/scheduler`;
+- return each menu's records as the device gave them, or the distinct fact that the menu is
+  absent on this device;
+- redact the device's secrets by its own list, unless the policy shows them for that menu;
+- connect over SSH with a pinned host key checked before the password is sent, and learn a key
+  without any credential.
+
+It does not write to the device, send any command it did not build itself, export the
+configuration, log in with SSH keys, pool or retry connections, or interpret what it reads.
+
+## Getting started
+
+The SSH transport is the `russh-transport` feature; the password is a `krypto::SecretString`.
+
+```toml
+[dependencies]
+mikrotik-gate = { version = "…", features = ["russh-transport"] }
+krypto = "0.10.0-rc4"
+```
+
+Learn the device's host key — no credential is sent — and have a person compare it with the
+device's own:
+
+```sh
+cargo run --example inventory --features russh-transport -- --enroll 192.0.2.1
+```
+
+Then read the device, with that key pinned; the password is asked for on the terminal, never taken
+from the command line:
+
+```sh
+cargo run --example inventory --features russh-transport -- \
+    192.0.2.1 reader "ssh-ed25519 SHA256:…"
+```
+
+Use a RouterOS account with only the `ssh` and `read` policies and no SSH key of its own. The
+walkthrough is [`docs/Usage.md`](docs/Usage.md).
+
+## Test
+
+```sh
+cargo test --all-targets                              # without the SSH transport
+cargo test --all-targets --features russh-transport   # with it, loopback SSH included
+cargo test --doc
+```
+
+No device is needed: the suite runs against the built-in mock transport with constructed v6 and
+v7 replies, and against russh's own SSH server on the loopback interface.
+[`DEVELOPMENT.md`](DEVELOPMENT.md) lists every gate.
 
 ## Author
 

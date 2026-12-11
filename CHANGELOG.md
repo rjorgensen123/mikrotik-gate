@@ -63,6 +63,20 @@ Every notable change to this crate is recorded here. The format follows
   secrets. The password is read from the terminal with echo off or from standard input,
   never from the command line; `--enroll` prints the host key and does nothing else.
 
+### Changed
+
+- CI builds, lints and tests both build forms, without and with `russh-transport`, on the Rust
+  version `rust-version` names, and checks the `cargo-deny` archive against its SHA-256.
+  `deny.toml` bans aws-lc and fails on an unmaintained crate anywhere in the tree.
+- `docs/Home.md` and `README.md` describe what the crate does and does not do, how to start and
+  how to test.
+
+### Added (documentation)
+
+- `docs/API.md`, the public contract, held to the code by `tests/docs.rs`; `docs/Usage.md`, the
+  guide, walking through the inventory example; `docs/Filter.md`, the policy for consumers;
+  `DEVELOPMENT.md`; `THIRD_PARTY_LICENSES.md`, held to `Cargo.lock` by `tests/third_party.rs`.
+
 ## [0.0.0] — 2026-12-11
 
 Reserves the name on crates.io. The package contains no functionality.

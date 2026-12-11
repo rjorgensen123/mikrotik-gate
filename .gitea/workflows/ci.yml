@@ -3,10 +3,13 @@
 #
 # PRECONDITION: a Gitea Actions runner must be registered.
 #
-# The same jobs as .github/workflows/ci.yml, step for step, in the same
-# rust:1-bookworm container, so a result here means the same as a result there.
-# The one difference is the checkout: here it is a plain git fetch with the job
-# token, so nothing is fetched from GitHub.
+# The same jobs as .github/workflows/ci.yml, in the same rust:1-trixie container,
+# with the same build, test and audit steps, so a result here means the same as a
+# result there. The one difference is the checkout: here it is a plain git fetch
+# with the job token, so nothing is fetched from GitHub.
+#
+# Both build forms are built and tested: without the `russh-transport` feature,
+# and with it.
 #
 # No private registry and no token beyond the job token: every dependency comes
 # from crates.io, so CI builds exactly what a consumer builds. `.cargo/config.toml`
@@ -22,10 +25,10 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     container:
-      image: rust:1-bookworm
+      image: rust:1-trixie
     steps:
       # Checkout without actions/checkout, which would be fetched from GitHub.
-      # Clone directly with the job token instead; rust:1-bookworm has git and
+      # Clone directly with the job token instead; rust:1-trixie has git and
       # base64 already.
       - name: Checkout (no third-party action)
         run: |
@@ -37,8 +40,20 @@ jobs:
               fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
 
-      - name: Add clippy and rustfmt
-        run: rustup component add clippy rustfmt
+      # The crate says which Rust it is built with: `rust-version` in Cargo.toml.
+      # CI uses that one, in every job, and not whatever the image happens to hold,
+      # so what is tested is what the crate asks for. The version is read, checked
+      # for its form, installed, and checked again once it is the default.
+      - name: Use the Rust the crate asks for
+        run: |
+          RUST=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "$RUST" | grep -Eqx '[0-9]+\.[0-9]+(\.[0-9]+)?'
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST"
+          case "$(rustc --version)" in
+            "rustc $RUST "*|"rustc $RUST."*) ;;
+            *) echo "the default is not Rust $RUST: $(rustc --version)"; exit 1 ;;
+          esac
 
       - name: Format check
         run: cargo fmt --all --check
@@ -46,25 +61,45 @@ jobs:
       - name: Clippy (warnings are errors)
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # Without the feature: the policy, the parser, the session and the mock, with
+      # no russh and no tokio in the build.
       - name: Test
         run: cargo test --locked --all-targets
 
-      # `--all-targets` does not run doctests. Run them on their own.
+      # `--all-targets` does not run doctests, and the doctests are where the
+      # surface is pinned: `compile_fail` blocks prove that the password cannot be a
+      # plain string and that a request cannot name an operation other than the read.
       - name: Doctests (skipped by --all-targets)
         run: cargo test --locked --doc
 
+      # The SSH transport is feature-gated, but it must always COMPILE, and the
+      # parts that can be tested without a device - the algorithm lists, the
+      # refusals before connecting, and the loopback tests against russh's own
+      # server - must always RUN.
+      - name: Test with russh-transport
+        run: cargo test --locked --all-targets --features russh-transport
+
+      - name: Clippy with russh-transport (warnings are errors)
+        run: cargo clippy --all-targets --locked --features russh-transport -- -D warnings
+
+      # The documentation is built with warnings as errors: a broken link in a doc
+      # comment is a wrong statement about the code.
       - name: Documentation (warnings are errors)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --locked --no-deps
+        run: cargo doc --locked --no-deps --all-features
 
-  # The dependency audit: RustSec advisories, the licence allowlist and the source
-  # check, as deny.toml sets them.
+  # The dependency audit: RustSec advisories, the licence allowlist, the aws-lc ban
+  # and the source check, as deny.toml sets them. `all-features` in deny.toml means
+  # the russh tree is audited too.
   deny:
     runs-on: ubuntu-latest
     container:
-      image: rust:1-bookworm
+      image: rust:1-trixie
     steps:
+      # Checkout without actions/checkout, which would be fetched from GitHub.
+      # Clone directly with the job token instead; rust:1-trixie has git and
+      # base64 already.
       - name: Checkout (no third-party action)
         run: |
           git config --global --add safe.directory '*'
@@ -75,12 +110,31 @@ jobs:
               fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
 
+      # The crate says which Rust it is built with: `rust-version` in Cargo.toml.
+      # CI uses that one, in every job, and not whatever the image happens to hold,
+      # so what is tested is what the crate asks for. The version is read, checked
+      # for its form, installed, and checked again once it is the default.
+      - name: Use the Rust the crate asks for
+        run: |
+          RUST=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "$RUST" | grep -Eqx '[0-9]+\.[0-9]+(\.[0-9]+)?'
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST"
+          case "$(rustc --version)" in
+            "rustc $RUST "*|"rustc $RUST."*) ;;
+            *) echo "the default is not Rust $RUST: $(rustc --version)"; exit 1 ;;
+          esac
+
+      # The archive is checked against its SHA-256 before anything in it is run,
+      # and what was installed is asked for its version afterwards.
       - name: Fetch cargo-deny
         run: |
           curl -sSfL -o /tmp/cd.tgz \
-            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  /tmp/cd.tgz" | sha256sum -c -
           tar -xzf /tmp/cd.tgz -C /tmp --strip-components=1
           install /tmp/cargo-deny /usr/local/bin/
+          test "$(cargo deny --version)" = "cargo-deny 0.22.3"
 
       - name: cargo deny check
         run: cargo deny check
