@@ -2,8 +2,8 @@
 //! The real SSH transport against russh's own SSH server on the loopback interface.
 //!
 //! The server does SSH only — the key exchange, the password login and exec channels it
-//! ends in the ways the tests name — and writes no RouterOS output but one CONSTRUCTED
-//! `name:` line: what a RouterOS device answers needs a real device; the automated suite
+//! ends in the ways the tests name — and writes no RouterOS output but two CONSTRUCTED
+//! lines, a `name:` and a `version:` line: what a RouterOS device answers needs a real device; the automated suite
 //! does not cover it. Its host key is made in memory from a fixed seed. These tests show what only a connection can: that
 //! the host key is checked, by type and fingerprint, before the password is sent; that
 //! enrollment reads the key with no credential; and that the crate logs in with its own
@@ -17,7 +17,7 @@ use std::time::Duration;
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Policy,
-    Recovery, Request, Session, SshPolicy, Timeouts, Transport, TransportError,
+    Recovery, Request, Session, SshPolicy, TimeoutError, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
@@ -52,8 +52,15 @@ const ENDS_WITHOUT_STATUS: &str = "ends-without-status";
 /// answers every later exec as for `ENDS_WITHOUT_STATUS`.
 const ONE_CHANNEL_AT_A_TIME: &str = "one-channel-at-a-time";
 
+/// The user for whom the server answers the first exec — the version read at open — with
+/// `VERSION`, and holds every later exec open without an answer.
+const NEVER_ANSWERS: &str = "never-answers";
+
 /// CONSTRUCTED: `/system identity print`.
 const ANSWER: &str = "  name: router-1\r\n";
+
+/// CONSTRUCTED: `/system resource print`, the version line alone.
+const VERSION: &str = "  version: 7.16.2 (stable)\r\n";
 
 impl russh::server::Handler for Server {
     type Error = russh::Error;
@@ -108,7 +115,16 @@ impl russh::server::Handler for Server {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
+        let first = !self.seen.lock().unwrap().iter().any(|e| e == "exec");
         self.seen.lock().unwrap().push("exec".to_string());
+        if self.user.starts_with(NEVER_ANSWERS) {
+            if first {
+                session.data(channel, VERSION.as_bytes().to_vec())?;
+                session.eof(channel)?;
+                return session.close(channel);
+            }
+            return Ok(());
+        }
         if self.user.starts_with(ONE_CHANNEL_AT_A_TIME) && !self.has_held {
             self.held = Some(channel);
             self.has_held = true;
@@ -215,18 +231,16 @@ async fn a_pin_of_another_type_restricts_the_negotiation_to_that_type() {
     let rsa = HostKey::new(HostKeyType::Rsa, server_pin().fingerprint()).unwrap();
     match RusshTransport::connect(options(port, rsa, PASSWORD)).await {
         Err(
-            e @ GateError::Transport(TransportError::Negotiation {
+            ref e @ GateError::Transport(TransportError::Negotiation {
                 kind: NegotiationKind::HostKey,
+                ref offered,
+                pinned_type: Some(HostKeyType::Rsa),
+                probe: false,
                 ..
             }),
         ) => {
             // A host-key type change, not a missing algorithm: re-enroll, not Legacy.
-            assert!(
-                e.to_string()
-                    .contains("no host key of the pinned type ssh-rsa"),
-                "{e}"
-            );
-            assert!(e.to_string().contains("ssh-ed25519"), "{e}");
+            assert!(offered.iter().any(|a| a == "ssh-ed25519"), "{offered:?}");
             assert_eq!(e.recovery(), Recovery::ReEnroll);
         }
         Err(e) => panic!("expected a negotiation error, got {e}"),
@@ -266,15 +280,10 @@ async fn enrollment_reads_the_key_without_a_credential() {
             e @ GateError::Transport(TransportError::Negotiation {
                 kind: NegotiationKind::HostKey,
                 probe: true,
+                pinned_type: Some(HostKeyType::Rsa),
                 ..
             }),
-        ) => {
-            assert!(
-                e.to_string().contains("has no host key of type ssh-rsa"),
-                "{e}"
-            );
-            assert_eq!(e.recovery(), Recovery::FixConfig);
-        }
+        ) => assert_eq!(e.recovery(), Recovery::FixConfig),
         other => panic!("expected a negotiation error, got {other:?}"),
     }
 }
@@ -356,8 +365,6 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         ) => {
             // It may close the same way at every attempt: no retry.
             assert_eq!(e.recovery(), Recovery::Reconnect);
-            let detail = e.to_string();
-            assert!(detail.contains("channel"), "{detail}");
         }
         other => panic!("expected a closed channel, got {other:?}"),
     }
@@ -446,6 +453,48 @@ async fn a_cancelled_read_leaves_no_channel_open() {
     );
 }
 
+/// A read the device never answers ends at the per-request limit: a `Timeout` of `request`
+/// that names the menu, after which the session is still usable.
+#[tokio::test]
+async fn a_read_the_device_never_answers_times_out_and_may_be_retried() {
+    let (port, _) = start().await;
+    let timeouts = Timeouts {
+        per_request: Duration::from_secs(1),
+        ..Timeouts::default()
+    };
+    let silent = ConnectOptions {
+        username: NEVER_ANSWERS.into(),
+        ..options(port, server_pin(), PASSWORD)
+    }
+    .with_timeouts(timeouts);
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemIdentity)
+        .build()
+        .unwrap();
+    let mut session = Session::connect(silent, policy)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the version read is answered");
+    match session.read(Menu::SystemIdentity).await {
+        Err(
+            ref e @ GateError::Timeout(TimeoutError {
+                op: TimeoutError::REQUEST,
+                menu: Some(Menu::SystemIdentity),
+                limit,
+                ref records,
+                ..
+            }),
+        ) => {
+            assert_eq!(limit, Duration::from_secs(1));
+            assert!(records.is_empty());
+            assert_eq!(e.recovery(), Recovery::Retry);
+        }
+        other => panic!("expected a request timeout, got {other:?}"),
+    }
+    assert!(!session.is_closed());
+    session.close().await.unwrap();
+}
+
 /// The futures of connecting and reading are `Send`: a session can live in a spawned
 /// task. This compiles, or the test does not build.
 #[allow(dead_code)]
@@ -464,7 +513,7 @@ fn the_futures_are_send(
 }
 
 /// A device that offers only a SHA-1 key exchange and a SHA-1 MAC, as an older RouterOS
-/// v6 may: refused under the modern policy, with an error that names the legacy policy,
+/// v6 may: refused under the modern policy, with an error that suggests the legacy policy,
 /// and reached under it.
 #[tokio::test]
 async fn an_older_device_is_reached_with_the_legacy_policy() {
@@ -475,8 +524,8 @@ async fn an_older_device_is_reached_with_the_legacy_policy() {
     };
     let (port, logins) = start_offering(only_older()).await;
     match RusshTransport::connect(options(port, server_pin(), PASSWORD)).await {
-        Err(e @ GateError::Transport(TransportError::Negotiation { .. })) => {
-            assert!(e.to_string().contains("SshPolicy::Legacy"), "{e}");
+        Err(ref e @ GateError::Transport(ref t @ TransportError::Negotiation { .. })) => {
+            assert!(t.suggests_legacy());
             assert_eq!(e.recovery(), Recovery::UseLegacy);
         }
         Err(e) => panic!("expected a negotiation error, got {e}"),

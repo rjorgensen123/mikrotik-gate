@@ -206,7 +206,9 @@ What each test file covers:
   pin checked before the password, the pinned type, enrollment and a probe key type the device
   lacks, the login suffix, a connection or channel that ends before the command does — at open,
   the open ends with it — a command that completes with end-of-file and the channel's close and
-  no exit status, a cancelled read whose channel is closed before the next read's opens, and a device offering only a SHA-1 key exchange and MAC, refused under
+  no exit status, a cancelled read whose channel is closed before the next read's opens, a
+  read the device never answers, a `Timeout` that names the menu and recovers by `Retry`, and a
+  device offering only a SHA-1 key exchange and MAC, refused under
   `Modern` and reached under `Legacy`; the connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
   re-exports, each enum's variants and each struct's public fields, every public function's
