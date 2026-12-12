@@ -104,8 +104,10 @@ Why these:
   `teste mtu=1400` comes out as `name=teste mtu=1400`, indistinguishable from two fields, and an
   empty value cannot be told from `""`. `as-value` needs `:put` around it — a scripting command —
   and separates records and fields with `;`, which a value may hold. `detail` writes strings in
-  quotes with the console's escapes, so a value with spaces, quotes, `=`, commas or non-ASCII
-  bytes is one unambiguous token, and undoing the escapes gives the bytes back.
+  quotes with the console's escapes, so a value with spaces, `=`, commas or non-ASCII bytes is
+  one token, and undoing the escapes gives the bytes back. A `"` inside a value is not escaped in
+  published v7 output, so there a value that holds one is not one unambiguous token
+  (assumption 23).
 - **Both exist on v6 and v7**, with the same command words and the path written with spaces, as
   both versions' consoles accept.
 - **`without-paging`** keeps the output in one piece whatever the device believes the terminal is.
@@ -129,7 +131,10 @@ How the list form is read (`parse::parse_list`):
   on a line that goes on with a cut token (below); its escapes are
   `\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX` (two upper-case hex digits). An unquoted value runs
   to the next space. A word with no `=` after an unquoted value continues it, joined by one
-  space: the console prints dates as `last-link-up-time=jan/02/2024 10:11:12`.
+  space: the console prints dates as `last-link-up-time=jan/02/2024 10:11:12`, and v6 prints a
+  reference to a name with spaces unquoted (`interface=<two or three words>`). Its limits: two
+  spaces inside such a name come back as one, and a word of the name that holds `=` is read as
+  a field.
 - A record's field column is the column where its first field begins — or its `;;;` marker, when
   its first line holds a comment: the marker stands where the fields do, and the comment's text
   begins after `;;; `. When the first line holds only the number and flags, it is the column of
@@ -151,6 +156,11 @@ How the list form is read (`parse::parse_list`):
   begins with `;;;` adds a line to it, joined by a line feed (v6 prints a second `;;;` line).
 - Control characters other than the line end (`\n`, or `\r\n`) fail the reply, terminal escape
   sequences included; output must end with a line end.
+
+Reading either form takes time in proportion to the output: each byte is looked at a bounded
+number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned
+once, and each record's duplicate check is its own — and the output is bounded by
+`MAX_OUTPUT_BYTES`, so parsing has no time limit of its own.
 
 How errors are read (`parse::device_message`): the whole output, one line, is
 `bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions` or
@@ -206,8 +216,11 @@ forms is the parser's side of the same assumptions.
 | 20 | Certificates, PPP secrets, User Manager and the Dude are reachable only through menus the catalogue does not hold | the catalogue | nothing: a menu not catalogued cannot be named |
 | 21 | `SENSITIVE_FIELDS` holds every secret field of the catalogued menus on v6 and v7 | `redact` | in a secret-bearing menu an unlisted field is redacted; elsewhere a secret whose name holds no hint word is returned, and listed in `Records::unknown_fields` |
 | 22 | `<user>+ct` is accepted as the login of `<user>` | `TERMINAL_SUFFIX`, the login | `Transport(AuthRejected)`: `FixAccount` |
-| 23 | `print detail` escapes `"` inside a quoted value. Published v7 output does not | `parse::parse_list` | a value holding `"` is in most cases `Protocol`: `Report`; a value shaped `x" name="y` reads as two fields unless that name appears again in the record, which the duplicate check refuses |
+| 23 | `print detail` escapes `"` inside a quoted value. Published v7 output does not, and nothing in the form tells such a `"` from the closing quote; the crate adds no rule for it | `parse::parse_list` | a record holding such a value fails the reply where the parser cannot read it: `Protocol`: `Report`; a value shaped `x" name="y` reads as two fields — part of the value in a field of its own — unless that name appears again in the record, which the duplicate check refuses |
 | 24 | A `;;;` comment wraps, before the record's first field, only to the column its text began at, and a further `;;;` line comes before the first field too: published v7 output wraps a long comment so, and v6 prints a second `;;;` line | `parse::parse_list` | `Protocol`: `Report` |
+| 25 | A `Flags:` legend is `L - meaning` entries, each flag a letter or `*`, on one line or wrapped onto more. Published v7 output of a menu outside the catalogue (`/ip route`) shows a legend line cut short with `>` and a flag `+` | `parse::parse_list` | `Protocol`: `Report` |
+| 26 | A line's last token is whole, or cut as assumption 13 says. Output in a wide terminal shows a line's last token cut short with `>` and not continued; exec output has not shown it | `parse::parse_list` | a quoted value so cut is `Protocol`: `Report`; an unquoted one comes back as the cut text with its `>`: a wrong value, no error |
+| 27 | Every record of a list begins with its number. Published v7 output of a menu outside the catalogue (`/ip route`) prints dynamic records without one, the flags in its place | `parse::parse_list` | `Protocol`: `Report`: after the blank line that separates records, such a line is a continuation whose flags are no field |
 
 ## Build forms
 

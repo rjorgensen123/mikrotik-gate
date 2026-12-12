@@ -664,6 +664,13 @@ The parser is crate-internal. It reads:
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.
 
+Two limits follow from the form. A word joined to an unquoted value with one space — v6 prints a
+reference to a name with spaces unquoted — gives two spaces inside the name back as one, and a
+word of the name that holds `=` is read as a field. Published v7 output does not escape a `"`
+inside a quoted value, and nothing in the form tells it from the closing quote: such a record
+fails the reply where the parser cannot read it, and a value shaped `x" name="y` reads as two
+fields unless that name appears again in the record.
+
 Anything else fails: a line it cannot place, an unclosed quote, an unknown escape, a record
 number out of order, a field twice in a record, a legend that names a letter twice or holds more
 than 64 entries, output that does not end with a line end, and every control character but the
