@@ -652,7 +652,12 @@ The parser is crate-internal. It reads:
   `name=value` fields; further fields on lines that begin with a space. A value is `"quoted"`
   with the console's escapes (`\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX`, two upper-case
   hex digits), or unquoted to the next space; a word with no `=` after an unquoted value
-  continues it with one space;
+  continues it with one space. A token the console cuts at the line's end — the line ends with
+  it, no space after, and the next line goes on with it indented deeper than the record's fields
+  (where its first field, or its `;;;` marker, begins) — is joined back with no separator, a
+  quoted one included. Before the first field, a line indented to where the comment's text
+  began continues the comment, joined by a space, and a further `;;;` line adds a line to it,
+  joined by a line feed;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
   optional `;;;` comment line;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,

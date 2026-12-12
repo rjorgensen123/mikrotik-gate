@@ -17,7 +17,14 @@
 //!   A field is `name=value`; a value is either quoted, `"…"`, with the console's
 //!   escapes, or a run of characters up to a space. A word with no `=` after an unquoted
 //!   value continues that value, joined by one space: dates print as
-//!   `last-link-up-time=jan/02/2024 10:11:12`. A quoted value never continues.
+//!   `last-link-up-time=jan/02/2024 10:11:12`. A quoted value is never continued by a word.
+//!   The console cuts a token longer than the line: the line ends with the token, no space
+//!   after it, and the token goes on at the start of the next line, indented deeper than
+//!   the record's field column — where its first field, or its `;;;` marker, begins. Such
+//!   a line's first token is joined to the last value with no separator, an open quote
+//!   carried across, and the rest of the line is read as fields. Before the first field, a
+//!   line indented to where the comment's text began continues the comment, joined by a
+//!   space, and a `;;;` line adds a line to it.
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
 //!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
 //!   before the first property is the record's comment.
@@ -26,7 +33,7 @@
 //! ([`device_message`]).
 //!
 //! Anything outside these forms fails the whole reply: a line it cannot place, a quote
-//! that does not close on its line, an escape it does not know, a record number out of
+//! that does not close, an escape it does not know, a record number out of
 //! order, a field twice in one record, output that does not end with a line end, and
 //! every control character other than the line end — terminal escape sequences
 //! included. Bytes from 0x80 up are taken as they are, inside a value. The parser never
@@ -218,17 +225,23 @@ fn field_name(text: &[u8], sep: u8) -> Option<usize> {
 /// Where the quoted text `bytes` closes — the index of the closing quote, escapes
 /// followed — or `None` when it does not.
 fn quote_close(bytes: &[u8]) -> Option<usize> {
-    let mut escaped = false;
+    quote_scan(bytes, false).ok()
+}
+
+/// [`quote_close`], for quoted text that goes on from an earlier piece: `escaped` when that
+/// piece ended in the middle of an escape. `Err` holds the same for the end of `bytes`, so
+/// each byte of a quoted value cut over several lines is scanned once.
+fn quote_scan(bytes: &[u8], mut escaped: bool) -> Result<usize, bool> {
     for (i, b) in bytes.iter().enumerate() {
         if escaped {
             escaped = false;
         } else if *b == b'\\' {
             escaped = true;
         } else if *b == b'"' {
-            return Some(i);
+            return Ok(i);
         }
     }
-    None
+    Err(escaped)
 }
 
 /// The end of the token at `from`: the next space outside quotes, or the line's end. The
@@ -254,7 +267,7 @@ pub(crate) fn parse_list(out: &[u8]) -> Result<Parsed, Failure> {
             Err((reason, at, stop)) => return Err(list.fail_at(reason, at, stop)),
         }
     }
-    Ok(list.finish())
+    list.finish()
 }
 
 /// The complete records in what has arrived of a list-form output that did not end: the
@@ -279,6 +292,10 @@ pub(crate) fn parse_list_prefix(out: &[u8]) -> (Vec<RawRecord>, usize) {
     let Some((start, last)) = list.current.take() else {
         return (list.records, ended);
     };
+    // A quoted value still open leaves its record unfinished, whatever follows.
+    if list.pending.is_some() {
+        return (list.records, start);
+    }
     let next = list.records.len() + 1;
     // The number and the space after it: a tail of digits alone may be the start of a
     // longer word that continues the last value.
@@ -324,6 +341,37 @@ struct List {
     /// The lines [`shape`] may show that the parser accepted: the line being read and the
     /// one before.
     lines: VecDeque<Accepted>,
+    /// The record's field column: where its first field, or its `;;;` marker, begins. A
+    /// line indented deeper may continue a value the console cut inside a token.
+    field_col: Option<usize>,
+    /// Before the record's first field, the column where the text of its last `;;;` line
+    /// began: a line indented to it continues the comment, wrapped.
+    comment_col: Option<usize>,
+    /// Whether the line before was full — not blank, and not ending with a space — as a
+    /// line the console cut inside a token is.
+    prev_full: bool,
+    /// Whether the line before ended with the record's last value: no field, flag or
+    /// comment after it.
+    value_at_end: bool,
+    /// A quoted value whose closing quote has not come yet.
+    pending: Option<Pending>,
+}
+
+/// A quoted value open at the end of its line, carried to the next.
+struct Pending {
+    /// The field's name, and its offsets.
+    name: String,
+    name_span: (usize, usize),
+    /// The value's bytes after the opening quote so far, escapes not yet undone.
+    raw: Vec<u8>,
+    /// Whether `raw` ends in the middle of an escape.
+    escaped: bool,
+    /// The offset of the line the quote opened on, and of its field: where a quote that
+    /// never closes is reported.
+    line: usize,
+    stop: usize,
+    /// The lines [`shape`] shows for that report: the opening line and the one before.
+    window: Vec<Accepted>,
 }
 
 impl List {
@@ -342,6 +390,19 @@ impl List {
             starts: std::mem::take(&mut self.lines).into(),
             stop,
         }
+    }
+
+    /// The failure of a quoted value that never closes: at the line it opened on, at its
+    /// field, as when it is the output's last line.
+    fn fail_pending(&mut self) -> Failure {
+        let pending = self.pending.take();
+        let (line, stop) = pending.as_ref().map_or((0, 0), |p| (p.line, p.stop));
+        let mut failure =
+            self.fail_at("a quoted value that does not close on its line", line, stop);
+        if let Some(p) = pending {
+            failure.starts = p.window;
+        }
+        failure
     }
 
     /// The offset of `suffix[pos]`, where `suffix` is a suffix of the line being read.
@@ -412,11 +473,27 @@ impl List {
 
     fn line(&mut self, at: usize, text: &[u8]) -> Result<(), Failure> {
         self.line_end = at + text.len();
-        if is_blank(text) {
+        let trimmed = trim_start(text);
+        let indent = text.len() - trimmed.len();
+        // A line the console cut inside a token is full, and the next goes on with the
+        // token, indented deeper than the record's fields; a line broken between fields
+        // ends with a space where the console prints one.
+        let cut = std::mem::take(&mut self.value_at_end)
+            && self.prev_full
+            && !trimmed.is_empty()
+            && self.field_col.is_some_and(|col| indent > col);
+        self.prev_full = text.last().is_some_and(|b| *b != b' ');
+        if self.pending.is_some() {
+            if !cut {
+                return Err(self.fail_pending());
+            }
+            self.begin(at, false);
+            return self.close_quote(at, trimmed);
+        }
+        if trimmed.is_empty() {
             self.continues = false;
             return Ok(());
         }
-        let trimmed = trim_start(text);
         if self.current.is_none()
             && self.records.is_empty()
             && !self.legend_read
@@ -462,11 +539,32 @@ impl List {
             // so one record of many fields would make every later record that costly.
             self.names = HashSet::new();
             self.continues = false;
+            self.field_col = None;
+            self.comment_col = None;
             return self.first_line(at, rest);
         }
         if text.first() == Some(&b' ') && self.current.is_some() {
             self.begin(at, false);
-            return self.fields(at, text);
+            let fieldless = self
+                .current
+                .as_ref()
+                .is_some_and(|(_, record)| record.fields.is_empty());
+            if let (true, Some(col)) = (fieldless, self.comment_col) {
+                // A second `;;;` line, as v6 prints one, or the comment wrapped to the
+                // column its text began at, as v7 wraps a long one.
+                if trimmed.starts_with(b";;;") {
+                    self.comment(at, trimmed, b'\n');
+                    return Ok(());
+                }
+                if indent == col {
+                    self.comment(at, trimmed, b' ');
+                    return Ok(());
+                }
+            }
+            if cut && self.continues {
+                return self.cut_piece(at, trimmed);
+            }
+            return self.fields(at, text, false);
         }
         Err(self.fail("a line that is neither a record nor part of one", at))
     }
@@ -489,16 +587,12 @@ impl List {
             let token = &rest[pos..token_end];
             let start = self.offset(rest, pos);
             if token.starts_with(b";;;") {
-                let comment = trim_end(&rest[pos + 3..]);
-                let comment = comment.strip_prefix(b" ").unwrap_or(comment);
-                if let Some((_, record)) = self.current.as_mut() {
-                    record.comment = Some(comment.to_vec());
-                }
-                self.span(Part::Comment, start, self.line_end);
+                self.field_col = Some(start - at);
+                self.comment(at, &rest[pos..], b'\n');
                 return Ok(());
             }
             if token.contains(&b'=') {
-                return self.fields(at, &rest[pos..]);
+                return self.fields(at, &rest[pos..], false);
             }
             if !token.iter().all(|b| self.is_record_flag(*b)) {
                 return Err(self.fail_at(
@@ -515,14 +609,104 @@ impl List {
         }
     }
 
-    /// `name=value` fields, separated by spaces, to the end of the line.
-    fn fields(&mut self, at: usize, line: &[u8]) -> Result<(), Failure> {
+    /// A comment's line: `text`, the rest of the line, is a `;;;` line — the record's
+    /// comment, or one more line of it, joined by `join` — or, after an earlier one, the
+    /// comment's text wrapped, joined by a space.
+    fn comment(&mut self, at: usize, text: &[u8], join: u8) {
+        let start = self.offset(text, 0);
+        let marked = text.starts_with(b";;;");
+        let mut body = if marked { &text[3..] } else { text };
+        if marked {
+            let space = body.first() == Some(&b' ');
+            body = &body[usize::from(space)..];
+            self.comment_col = Some(start - at + 3 + usize::from(space));
+        }
+        let body = trim_end(body);
+        if let Some((_, record)) = self.current.as_mut() {
+            match record.comment.as_mut() {
+                Some(comment) => {
+                    comment.push(join);
+                    comment.extend_from_slice(body);
+                }
+                None => record.comment = Some(body.to_vec()),
+            }
+        }
+        self.span(Part::Comment, start, self.line_end);
+    }
+
+    /// A line that goes on with an unquoted value the console cut inside a token: its
+    /// first token, `text`'s, is joined to the value with no separator, and the rest of
+    /// the line is read as fields.
+    fn cut_piece(&mut self, at: usize, text: &[u8]) -> Result<(), Failure> {
+        let end = text.iter().position(|b| *b == b' ').unwrap_or(text.len());
+        let piece = &text[..end];
+        let start = self.offset(text, 0);
+        if piece.iter().any(|b| matches!(b, b'"' | b'\\')) {
+            return Err(self.fail_at(
+                "an unquoted value that holds a quote or a backslash",
+                at,
+                start,
+            ));
+        }
+        if let Some((_, value)) = self.current.as_mut().and_then(|(_, r)| r.fields.last_mut()) {
+            value.extend_from_slice(piece);
+        }
+        let name = self.last_name;
+        self.span(Part::Value { name }, start, start + end);
+        self.fields(at, &text[end..], true)
+    }
+
+    /// A line that goes on with a quoted value the console cut inside a token: `text`, the
+    /// line after its indent, up to the closing quote, if it comes, is joined to the value
+    /// with no separator, and the rest of the line is read as fields.
+    fn close_quote(&mut self, at: usize, text: &[u8]) -> Result<(), Failure> {
+        let start = self.offset(text, 0);
+        let Some(mut pending) = self.pending.take() else {
+            return Ok(());
+        };
+        let name = pending.name_span;
+        let close = match quote_scan(text, pending.escaped) {
+            Ok(close) => close,
+            Err(escaped) => {
+                pending.raw.extend_from_slice(text);
+                pending.escaped = escaped;
+                self.pending = Some(pending);
+                self.span(Part::Value { name }, start, self.line_end);
+                self.value_at_end = true;
+                return Ok(());
+            }
+        };
+        pending.raw.extend_from_slice(&text[..close]);
+        if !(close + 1 == text.len() || text[close + 1] == b' ') {
+            return Err(self.fail_at(
+                "a quoted value followed by something other than a space",
+                at,
+                start,
+            ));
+        }
+        let value = match unescape_all(&pending.raw) {
+            Ok(value) => value,
+            Err(reason) => return Err(self.fail_at(reason, at, start)),
+        };
+        if let Some((_, record)) = self.current.as_mut() {
+            record.fields.push((pending.name, value));
+        }
+        self.span(Part::Value { name }, start, start + close + 1);
+        self.continues = false;
+        self.fields(at, &text[close + 1..], true)
+    }
+
+    /// `name=value` fields, separated by spaces, to the end of the line. `value_before`:
+    /// whether what came before `line` on the line ended with a value.
+    fn fields(&mut self, at: usize, line: &[u8], value_before: bool) -> Result<(), Failure> {
         let mut pos = 0;
+        let mut at_value = value_before;
         loop {
             while line.get(pos) == Some(&b' ') {
                 pos += 1;
             }
             if pos >= line.len() {
+                self.value_at_end = at_value;
                 return Ok(());
             }
             let end = word_end(line, pos);
@@ -537,6 +721,7 @@ impl List {
                         value.extend_from_slice(word);
                         let name = self.last_name;
                         self.span(Part::Value { name }, stop, stop + word.len());
+                        at_value = true;
                         pos = end;
                         continue;
                     }
@@ -549,9 +734,18 @@ impl List {
                     }
                 }
             };
-            let (value, quoted) = match read_value(&word[n + 1..]) {
-                Ok(read) => read,
-                Err(reason) => return Err(self.fail_at(reason, at, stop)),
+            let raw = &word[n + 1..];
+            // A quote still open at the line's end: the value may go on on the next line.
+            let open = match raw.strip_prefix(b"\"") {
+                Some(inner) => quote_scan(inner, false).err(),
+                None => None,
+            };
+            let read = match open {
+                Some(_) => None,
+                None => match read_value(raw) {
+                    Ok(read) => Some(read),
+                    Err(reason) => return Err(self.fail_at(reason, at, stop)),
+                },
             };
             if self.current.is_none() {
                 return Err(self.fail_at("a field outside a record", at, stop));
@@ -560,8 +754,8 @@ impl List {
             if !self.names.insert(name.clone()) {
                 return Err(self.fail_at("a field that appears twice in one record", at, stop));
             }
-            if let Some((_, record)) = self.current.as_mut() {
-                record.fields.push((name, value));
+            if self.field_col.is_none() {
+                self.field_col = Some(stop - at);
             }
             self.last_name = (stop, stop + n);
             self.span(Part::Name, stop, stop + n);
@@ -572,19 +766,40 @@ impl List {
                 stop + n + 1,
                 stop + word.len(),
             );
+            let Some((value, quoted)) = read else {
+                // `word` runs to the line's end.
+                self.pending = Some(Pending {
+                    name,
+                    name_span: self.last_name,
+                    raw: raw[1..].to_vec(),
+                    escaped: open.unwrap_or(false),
+                    line: at,
+                    stop,
+                    window: self.lines.iter().cloned().collect(),
+                });
+                self.value_at_end = true;
+                return Ok(());
+            };
+            if let Some((_, record)) = self.current.as_mut() {
+                record.fields.push((name, value));
+            }
             self.continues = !quoted;
+            at_value = true;
             pos = end;
         }
     }
 
-    fn finish(mut self) -> Parsed {
+    fn finish(mut self) -> Result<Parsed, Failure> {
+        if self.pending.is_some() {
+            return Err(self.fail_pending());
+        }
         if let Some((_, record)) = self.current.take() {
             self.records.push(record);
         }
-        Parsed {
+        Ok(Parsed {
             legend: self.legend,
             records: self.records,
-        }
+        })
     }
 }
 
@@ -1084,6 +1299,7 @@ fn mask_spans(
     let mut i = indent;
     let mut redacting = false;
     let mut after_number = false;
+    let mut after_name = false;
     for span in &accepted.spans {
         let (start, end) = (span.start - from, span.end - from);
         if end > limit {
@@ -1113,21 +1329,30 @@ fn mask_spans(
             }
             Part::Comment => mask_plain(bytes, start == indent, false, allow),
             Part::Name if accepted.start => shown_name(bytes, allow),
-            Part::Value { name } => {
-                let redacted = allow.redacts(&out[name.0..name.1]);
+            Part::Value { name } if allow.redacts(&out[name.0..name.1]) => {
                 // A quoted value is never continued by a word.
-                redacting = redacted && bytes.last() != Some(&b'"');
-                if redacted {
-                    REDACTED_SHAPE.to_string()
-                } else {
-                    masked(bytes)
-                }
+                redacting = bytes.last() != Some(&b'"');
+                REDACTED_SHAPE.to_string()
+            }
+            // The part of a value right after its name.
+            Part::Value { .. } if after_name => {
+                redacting = false;
+                masked(bytes)
+            }
+            // A word joined to a value, or a piece of a value cut onto this line: masked
+            // as text the parser did not accept would be, so that what looks like a
+            // secret there is redacted as it would be on a line not read.
+            Part::Value { .. } => {
+                let (text, more) = mask_words(bytes, start == indent, redacting, allow);
+                redacting = more;
+                text
             }
             Part::Flags if allow.secret_bearing => REDACTED_SHAPE.to_string(),
             _ => masked(bytes),
         };
         text.push_str(&piece);
         after_number = span.part == Part::Number;
+        after_name = span.part == Part::Name;
         i = end;
     }
     // Past where the parser stopped, nothing more shows.
@@ -1166,18 +1391,24 @@ fn shown_name(name: &[u8], allow: &ShapeAllow<'_>) -> String {
 /// redacted, with the words that continue it. Words are split as the parser splits them
 /// ([`word_end`], [`field_name`]), a quote followed to its close, so nothing inside a value
 /// can pass as a name. `redacting` carries a redacted value from before the text.
-fn mask_plain(
+fn mask_plain(text: &[u8], line_start: bool, redacting: bool, allow: &ShapeAllow<'_>) -> String {
+    mask_words(text, line_start, redacting, allow).0
+}
+
+/// [`mask_plain`], and whether a redacted value runs on to the text's end, so the words
+/// that continue it after the text are redacted too.
+fn mask_words(
     text: &[u8],
     line_start: bool,
     mut redacting: bool,
     allow: &ShapeAllow<'_>,
-) -> String {
+) -> (String, bool) {
     if allow.secret_bearing {
         let lead = text.iter().take_while(|b| **b == b' ').count();
         return if lead == text.len() {
-            masked(text)
+            (masked(text), redacting)
         } else {
-            format!("{}{REDACTED_SHAPE}", masked(&text[..lead]))
+            (format!("{}{REDACTED_SHAPE}", masked(&text[..lead])), true)
         };
     }
     let mut out = String::with_capacity(text.len());
@@ -1206,7 +1437,7 @@ fn mask_plain(
                 out.push_str(&masked(&word[..=n]));
                 out.push(' ');
                 out.push_str(REDACTED_SHAPE);
-                break;
+                return (out, true);
             }
             _ if redacting => out.push_str(REDACTED_SHAPE),
             _ => out.push_str(&masked(word)),
@@ -1214,7 +1445,7 @@ fn mask_plain(
         first = false;
         i = end;
     }
-    out
+    (out, redacting)
 }
 
 #[cfg(test)]

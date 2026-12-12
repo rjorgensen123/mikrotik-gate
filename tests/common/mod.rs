@@ -189,6 +189,55 @@ Flags: X - DISABLED, R - RUNNING; S - SLAVE \r
       orig-mac-address=48:A9:8A:00:00:04 switch=switch1 \r
 ";
 
+/// CONSTRUCTED: `/interface ethernet print detail without-paging` on v7.12 or later, in the
+/// layout of published output: 80 columns, a space after each field, and the default
+/// `advertise` of a gigabit port longer than a line, cut inside a token after a comma with
+/// the rest indented deeper than the fields and no space before the cut.
+pub const V7_ETHERNET_ADVERTISE_CUT: &str = "\
+Flags: X - DISABLED, R - RUNNING; S - SLAVE \r
+ 0 R  name=\"ether1\" default-name=\"ether1\" mtu=1500 l2mtu=1568 \r
+      mac-address=48:A9:8A:00:00:01 orig-mac-address=48:A9:8A:00:00:01 \r
+      arp=enabled arp-timeout=auto loop-protect=default auto-negotiation=yes \r
+      advertise=10M-baseT-half,10M-baseT-full,100M-baseT-half,100M-baseT-full,\r
+          1G-baseT-half,1G-baseT-full rx-flow-control=off tx-flow-control=off \r
+      switch=switch1 \r
+";
+
+/// CONSTRUCTED: `/interface bonding print detail without-paging` on v7, 80 columns: a
+/// quoted `arp-ip-targets` cut inside the quotes, in the middle of an address, its rest
+/// indented deeper than the fields, and the record's fields going on after the closing
+/// quote.
+pub const V7_BONDING_QUOTED_CUT: &str = "\
+Flags: X - DISABLED, R - RUNNING \r
+ 0  R name=\"bond1\" mtu=1500 mac-address=48:A9:8A:00:00:02 arp=enabled \r
+      arp-timeout=auto slaves=ether2,ether3 mode=active-backup primary=ether2 \r
+      link-monitoring=arp arp-interval=100ms \r
+      arp-ip-targets=\"192.0.2.1,192.0.2.2,192.0.2.3,192.0.2.4,192.0.2.5,192.0.\r
+          2.6,192.0.2.7\" mii-interval=100ms down-delay=0ms up-delay=0ms \r
+";
+
+/// CONSTRUCTED: `/ip address print detail without-paging` on v7, modelled on the layout of
+/// published output: a `;;;` comment longer than the line, wrapped to the column its text
+/// began at.
+pub const V7_IP_ADDRESS_WRAPPED_COMMENT: &str = "\
+Flags: X - DISABLED, I - INVALID; D - DYNAMIC; S - SLAVE \r
+ 0   ;;; uplink to the regional office through the second provider, kept as the\r
+         backup route\r
+     address=192.0.2.1/24 network=192.0.2.0 interface=ether1 \r
+     actual-interface=ether1 \r
+";
+
+/// CONSTRUCTED: `/interface print detail without-paging` on v6, modelled on the layout of
+/// published output: a wireless interface whose comment the console prints as two `;;;`
+/// lines.
+pub const V6_INTERFACE_TWO_COMMENTS: &str = "\
+Flags: D - dynamic, X - disabled, R - running, S - slave \r
+ 0  R  ;;; managed by CAPsMAN\r
+       ;;; channel: 2412/20/gn(20dBm), SSID: office, CAPsMAN forwarding\r
+       name=\"wlan1\" type=\"wlan\" mtu=1500 l2mtu=1600 \r
+       mac-address=E4:8D:8C:00:00:10 \r
+";
+
 /// CONSTRUCTED: `/interface bonding print detail without-paging` on v6: the base field
 /// set (DP §5). The form of `slaves` the surveys leave open; this assumes the comma
 /// list of the CLI examples.

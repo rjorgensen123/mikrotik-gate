@@ -69,6 +69,12 @@ Every notable change to this crate is recorded here. The format follows
   `disabled` in the flag column is a protocol error, no longer read as flags.
 - Reading the list form takes time in proportion to the output: one record of very many fields
   no longer makes every later record cost as much.
+- A value the console cuts inside a token — the line full, the rest on the next line indented
+  deeper than the record's fields — reads as the device's one value: an unquoted one was joined
+  with a space that is not in it, and a quoted one failed the reply. The default `advertise` of a
+  gigabit port on RouterOS 7.12 and later is cut so on every 80-column exec output.
+- A `;;;` comment wrapped to the column its text began at (v7), and a second `;;;` line (v6),
+  belong to the record's comment, no longer fail the reply.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
 
 ## [0.1.0-rc1] — 2026-12-11

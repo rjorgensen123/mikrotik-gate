@@ -150,6 +150,99 @@ fn the_data_points_read_on_v6_and_v7() {
     assert_eq!(records(&v6)[0].text("from-pool"), Some(""));
 }
 
+/// The console cuts a value longer than the line inside a token: the line is full, and the
+/// rest goes on deeper than the record's fields. It reads as the device's one value, a
+/// quoted one too; a line that ends with a space was broken between words.
+#[test]
+fn a_value_cut_inside_a_token_reads_as_one_value() {
+    let policy = allowing(DATA_POINTS);
+    let reply = read(
+        &policy,
+        Menu::InterfaceEthernet,
+        out(V7_ETHERNET_ADVERTISE_CUT),
+    )
+    .unwrap();
+    let port = &records(&reply)[0];
+    assert_eq!(
+        port.text("advertise"),
+        Some(
+            "10M-baseT-half,10M-baseT-full,100M-baseT-half,100M-baseT-full,1G-baseT-half,\
+             1G-baseT-full"
+        )
+    );
+    // The fields after the cut piece, on its line and the next.
+    assert_eq!(port.text("tx-flow-control"), Some("off"));
+    assert_eq!(port.text("switch"), Some("switch1"));
+    let reply = read(&policy, Menu::InterfaceBonding, out(V7_BONDING_QUOTED_CUT)).unwrap();
+    let bond = &records(&reply)[0];
+    assert_eq!(
+        bond.text("arp-ip-targets"),
+        Some("192.0.2.1,192.0.2.2,192.0.2.3,192.0.2.4,192.0.2.5,192.0.2.6,192.0.2.7")
+    );
+    assert_eq!(bond.text("up-delay"), Some("0ms"));
+    // A piece only ever extends the value: what looks like a field in it is part of it.
+    let reply = read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R name=\"a\" comment=x,\r\n          mtu=1 l2mtu=2 \r\n"),
+    )
+    .unwrap();
+    assert_eq!(records(&reply)[0].text("comment"), Some("x,mtu=1"));
+    assert_eq!(records(&reply)[0].text("mtu"), None);
+    // After a line that ends with a space the word is joined with one, as before.
+    let reply = read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R name=\"a\" comment=x, \r\n          y \r\n"),
+    )
+    .unwrap();
+    assert_eq!(records(&reply)[0].text("comment"), Some("x, y"));
+    // A quote open at a line that ends with a space, or followed by a line at the
+    // fields' column, does not close: the reply fails at its field.
+    for (open, shape) in [
+        (
+            " 0  R name=\"a b \r\n          c\"\r\n",
+            "line 1: « 0  a aaaa=\"a a »",
+        ),
+        (
+            " 0  R name=\"a b\r\n      c\"\r\n",
+            "line 1: « 0  a aaaa=\"a a»",
+        ),
+    ] {
+        match read(&policy, Menu::Interface, out(open)) {
+            Err(GateError::Protocol(e)) => {
+                assert_eq!(e.detail, "a quoted value that does not close on its line");
+                assert_eq!(e.shape.as_deref(), Some(shape), "{open:?}");
+            }
+            other => panic!("{open:?}: expected a protocol error, got {other:?}"),
+        }
+    }
+}
+
+/// A `;;;` comment longer than the line wraps to the column its text began at (v7); v6
+/// prints a second `;;;` line. Both belong to the record's comment.
+#[test]
+fn wrapped_and_repeated_comments_belong_to_the_record() {
+    let policy = allowing(DATA_POINTS);
+    let reply = read(&policy, Menu::IpAddress, out(V7_IP_ADDRESS_WRAPPED_COMMENT)).unwrap();
+    let address = &records(&reply)[0];
+    assert_eq!(
+        address.comment().and_then(Value::as_str),
+        Some(
+            "uplink to the regional office through the second provider, kept as the backup \
+             route"
+        )
+    );
+    assert_eq!(address.text("actual-interface"), Some("ether1"));
+    let reply = read(&policy, Menu::Interface, out(V6_INTERFACE_TWO_COMMENTS)).unwrap();
+    let wlan = &records(&reply)[0];
+    assert_eq!(
+        wlan.comment().and_then(Value::as_str),
+        Some("managed by CAPsMAN\nchannel: 2412/20/gn(20dBm), SSID: office, CAPsMAN forwarding")
+    );
+    assert_eq!(wlan.text("mac-address"), Some("E4:8D:8C:00:00:10"));
+}
+
 #[test]
 fn the_properties_form_gives_one_record() {
     let policy = allowing(DATA_POINTS);
@@ -457,6 +550,8 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
             1,
         ),
         (" 0  R last-link-up-time=jan/02\r\n 1", 0),
+        // A quote still open leaves its record unfinished, though the next has begun.
+        (" 0  R name=\"ether1\"\r\n 1  R comment=\"cut\r\n 2  R ", 1),
     ] {
         let timed_out = written(
             partial.into(),
