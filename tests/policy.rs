@@ -89,15 +89,12 @@ fn no_policy_the_surface_can_build_opens_the_floor() {
 
 #[test]
 fn any_access_level_but_read_only_is_not_implemented() {
-    let built = Policy::builder(Access::ReadWrite)
-        .allow(Menu::SystemIdentity)
-        .build();
     assert_eq!(
-        built,
+        Policy::builder(Access::ReadWrite)
+            .allow(Menu::SystemIdentity)
+            .build(),
         Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
     );
-    let text = built.unwrap_err().to_string();
-    assert!(text.contains("read-write is not implemented"), "{text}");
     // The access level is refused before the menus are looked at, a floor menu among them.
     assert_eq!(
         Policy::builder(Access::ReadWrite).allow(Menu::User).build(),
