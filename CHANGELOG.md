@@ -8,6 +8,10 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc2] — 2026-12-12
+
+The second release candidate. Not ready for production.
+
 An entry marked **Breaking:** needs a change in the code or the error handling of an application
 built on 0.1.0-rc1; it says what to change.
 
@@ -296,5 +300,6 @@ Reserves the name on crates.io. The package contains no functionality.
 `spec/` and the CI workflows are not part of the package; `exclude` in `Cargo.toml` leaves
 them out.
 
-[Unreleased]: https://github.com/rjorgensen123/mikrotik-gate/compare/0.1.0-rc1...HEAD
+[Unreleased]: https://github.com/rjorgensen123/mikrotik-gate/compare/0.1.0-rc2...HEAD
+[0.1.0-rc2]: https://github.com/rjorgensen123/mikrotik-gate/compare/0.1.0-rc1...0.1.0-rc2
 [0.1.0-rc1]: https://github.com/rjorgensen123/mikrotik-gate/releases/tag/0.1.0-rc1

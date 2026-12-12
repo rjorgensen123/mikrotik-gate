@@ -10,7 +10,7 @@ the policy rules in prose are in [`Filter.md`](Filter.md).
 
 ```toml
 [dependencies]
-mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
+mikrotik-gate = { version = "0.1.0-rc2", features = ["russh-transport"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # Only to implement `Transport` yourself, as in §9's offline tests:
 async-trait = "0.1"

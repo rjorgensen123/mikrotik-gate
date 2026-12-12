@@ -27,7 +27,7 @@ trusted to do it responsibly.**
 
 ## Status
 
-**0.1.0-rc1 is the first release candidate, and it is not ready for production.** It reads
+**0.1.0-rc2 is a release candidate, and it is not ready for production.** It reads
 configuration and state from MikroTik RouterOS v6 and v7 over SSH, read-only, through the policy.
 Its output forms are built from MikroTik's documentation; output captured from a device takes
 precedence where the two differ.
@@ -92,7 +92,7 @@ which the crate re-exports as `mikrotik_gate::SecretString`.
 
 ```toml
 [dependencies]
-mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
+mikrotik-gate = { version = "0.1.0-rc2", features = ["russh-transport"] }
 ```
 
 Learn the device's host key — no credential is sent — and have a person compare it with the

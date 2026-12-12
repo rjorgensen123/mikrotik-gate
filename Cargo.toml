@@ -1,12 +1,12 @@
 [package]
 name = "mikrotik-gate"
-version = "0.1.0-rc1"
+version = "0.1.0-rc2"
 edition = "2024"
 # The crate follows the newest stable Rust it is built with and asks for it, with edition
 # 2024. CI installs exactly the version named here.
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-description = "First release candidate, not ready for production. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
+description = "Release candidate, not ready for production. Reads configuration and state from MikroTik RouterOS v6 and v7 over SSH, behind a default-deny policy that redacts device secrets."
 repository = "https://github.com/rjorgensen123/mikrotik-gate"
 documentation = "https://docs.rs/mikrotik-gate"
 authors = ["Roger Jørgensen <rogerj@gmail.com>"]

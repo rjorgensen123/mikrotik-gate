@@ -2,7 +2,7 @@
 //! mikrotik-gate — reads configuration and state from MikroTik RouterOS v6 and v7 over
 //! SSH, through a policy the consuming program cannot get around.
 //!
-//! **0.1.0-rc1 is the first release candidate, and it is not ready for production.**
+//! **0.1.0-rc2 is a release candidate, and it is not ready for production.**
 //!
 //! This page is the integration guide: everything an application needs to read a device.
 //! The full contract — every type, every error, every guarantee — is [`docs/API.md`][api];
@@ -32,7 +32,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! mikrotik-gate = { version = "0.1.0-rc1", features = ["russh-transport"] }
+//! mikrotik-gate = { version = "0.1.0-rc2", features = ["russh-transport"] }
 //! tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 //! ```
 //!
