@@ -241,13 +241,14 @@ not cover it.
 
 What each test file covers:
 
-- `tests/read.rs` — the list and properties forms, quoting and escapes, wrapped lines and a
-  wrapped legend, the absent-menu rule, hostile and truncated output as errors without device
-  text, the records a failure or a timeout hands back (a record is complete once the next has
-  begun), the masked shape of what could not be read, on standard output and standard error,
-  with probes that hold that no word of the device's own survives in it, and an exit status
-  other than 0 as a protocol error; through
-  `Policy::authorize` and `Authorized::read`, as the session calls them.
+- `tests/read.rs` — the list and properties forms, the data points on v6 and v7 (each
+  `/system resource` sample as one record, with its `version`), quoting and escapes, wrapped
+  lines and a wrapped legend, the absent-menu rule, hostile and truncated output as errors
+  without device text, the records a failure or a timeout hands back (a record is complete
+  once the next has begun), one masked shape of what could not be read, and probes — on
+  standard output and standard error, in secret-bearing menus too — that hold that no word of
+  the device's own survives in a shape, and an exit status other than 0 as a protocol error;
+  through `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level (refused
   before the menus, a floor menu among them, are looked at), secrets
   per single allowed menu, branches and `describe`.
@@ -275,9 +276,11 @@ What each test file covers:
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
 - Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
   walked with a representative error of every case and held character for character in the
-  crate documentation and `docs/API.md`; the parser's console-error
-  recognition and the exact masking of a shape, the version read, the catalogue, host keys and
-  time limits (the ceiling's range among them), and the output bound.
+  crate documentation and `docs/API.md`; the parser's console-error recognition; the masked
+  shape's grammar, held exactly in one test — what shows, what is masked by class, what is
+  redacted without its length, the cut after masking, and replies the parser refuses, shaped
+  as the session shapes them; the version read, the catalogue, host keys and time limits (the
+  ceiling's range among them), and the output bound.
 
 The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
 name an operation other than the read, that a menu the catalogue lacks cannot be named, that an
