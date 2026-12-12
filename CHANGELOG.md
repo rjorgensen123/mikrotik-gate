@@ -101,8 +101,8 @@ what such an application sees; it says what to change.
   `=` fails the reply: it could be a field, and was joined to the value, a secret with it.
 - Before a record's first field, a line at the column of its comment's text that begins with a
   field name and `=` fails the reply: it was read as comment text, a secret with it.
-- In the masked shape, a secret's cut piece, the close of its carried quote, or a word joined to
-  it that fails the reply is `[redacted]`: it showed by class and length.
+- In the masked shape, a secret's cut piece, the close of its carried quote to the end of its
+  token, or a word joined to it that fails the reply is `[redacted]`: it showed by class.
 - The parser keeps, of each line, only what the masked shape can show: a line of very many
   words cost many times the output in memory.
 

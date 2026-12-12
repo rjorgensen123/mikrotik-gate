@@ -702,10 +702,16 @@ impl List {
         };
         pending.raw.extend_from_slice(&text[..close]);
         // As for a cut piece: the value's rest is its field's in the shape, a failure
-        // stops after it.
-        let end = start + close + 1;
+        // stops after it — after the whole token, when the close is followed by more.
+        let spaced = close + 1 == text.len() || text[close + 1] == b' ';
+        let end = start
+            + if spaced {
+                close + 1
+            } else {
+                word_end(text, close + 1)
+            };
         self.span(Part::Value { name }, start, end);
-        if !(close + 1 == text.len() || text[close + 1] == b' ') {
+        if !spaced {
             return Err(self.fail_at(
                 "a quoted value followed by something other than a space",
                 at,
@@ -1440,7 +1446,8 @@ fn mask_plain(text: &[u8], line_start: bool, redacting: bool, allow: &ShapeAllow
 }
 
 /// [`mask_plain`], and whether a redacted value runs on to the text's end, so the words
-/// that continue it after the text are redacted too.
+/// that continue it after the text are redacted too. It stops once its output is longer
+/// than [`SHAPE_LINE`]: the line it is part of is cut there, so what follows never shows.
 fn mask_words(
     text: &[u8],
     line_start: bool,
@@ -1458,7 +1465,8 @@ fn mask_words(
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     let mut first = line_start;
-    while i < text.len() {
+    // Past the cut at `SHAPE_LINE` nothing shows: the rest is not expanded.
+    while i < text.len() && out.len() <= SHAPE_LINE {
         if text[i] == b' ' {
             out.push(' ');
             i += 1;
@@ -1641,7 +1649,7 @@ mod tests {
             ),
             (
                 " 0 R password=\"ab\r\n       c\"d mtu=1\r\n",
-                "line 1: « 0 a password=[redacted]»; line 2: «       [redacted]a aaa=9»",
+                "line 1: « 0 a password=[redacted]»; line 2: «       [redacted] aaa=9»",
             ),
             (
                 " 0 R password=ab\r\n     c\\d mtu=1\r\n",
