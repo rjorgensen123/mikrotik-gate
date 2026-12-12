@@ -425,9 +425,12 @@ impl List {
         });
     }
 
-    /// Note what the parser read from `start` to `end` on the line being read.
+    /// Note what the parser read from `start` to `end` on the line being read: the first
+    /// [`LINE_SPANS`] of the line, all [`shape`] can show.
     fn span(&mut self, part: Part, start: usize, end: usize) {
-        if let Some(line) = self.lines.back_mut() {
+        if let Some(line) = self.lines.back_mut()
+            && line.spans.len() < LINE_SPANS
+        {
             line.spans.push(Span { part, start, end });
         }
     }
@@ -1141,6 +1144,11 @@ fn strip_position(line: &str) -> &str {
 /// The longest part of a line [`shape`] shows, counted in the masked text: a cut never
 /// depends on the length of what was redacted.
 const SHAPE_LINE: usize = 200;
+
+/// The most spans the parser keeps of one line. Each span, with what stands between it and
+/// the span before, adds at least one character to the masked line, so a span past these
+/// falls past the cut at [`SHAPE_LINE`], and a line's shape is the same without it.
+const LINE_SPANS: usize = SHAPE_LINE;
 
 /// What [`shape`] may show as it is, and what it redacts. Everything else is masked.
 /// [`ShapeAllow::none`] shows no word at all.

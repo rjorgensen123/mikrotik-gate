@@ -551,7 +551,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 names,
                 secret_names: secrets,
                 secret_bearing: menu.is_secret_bearing(),
-                starts: failure.starts.clone(),
+                starts: failure.starts,
                 stop: Some(failure.stop),
                 flags: parse::legend_letters(text),
             };

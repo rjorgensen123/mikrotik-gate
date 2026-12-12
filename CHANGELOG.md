@@ -103,6 +103,8 @@ what such an application sees; it says what to change.
   field name and `=` fails the reply: it was read as comment text, a secret with it.
 - In the masked shape, a secret's cut piece, the close of its carried quote, or a word joined to
   it that fails the reply is `[redacted]`: it showed by class and length.
+- The parser keeps, of each line, only what the masked shape can show: a line of very many
+  words cost many times the output in memory.
 
 ## [0.1.0-rc1] — 2026-12-11
 
