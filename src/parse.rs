@@ -348,7 +348,9 @@ impl List {
             }
             self.starts.push(at);
             self.current = Some((at, RawRecord::default()));
-            self.names.clear();
+            // A new set, not `clear`: clearing costs the largest capacity reached so far,
+            // so one record of many fields would make every later record that costly.
+            self.names = HashSet::new();
             self.continues = false;
             return self.first_line(at, rest);
         }

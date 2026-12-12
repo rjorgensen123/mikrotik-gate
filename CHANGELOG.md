@@ -64,6 +64,8 @@ Every notable change to this crate is recorded here. The format follows
   at the start of a properties-form output.
 - Without a `Flags:` legend, only upper-case letters and `*` are read as flags: a word such as
   `disabled` in the flag column is a protocol error, no longer read as flags.
+- Reading the list form takes time in proportion to the output: one record of very many fields
+  no longer makes every later record cost as much.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
 
 ## [0.1.0-rc1] — 2026-12-11
