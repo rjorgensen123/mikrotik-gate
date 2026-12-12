@@ -300,17 +300,17 @@ impl<T: Transport> Session<T> {
     /// ([`Timeouts::total`](crate::Timeouts::total)) has passed. A closed session answers
     /// every further request with an error; the next task opens a new session, with a
     /// fresh password. A session over a transport that cannot tell says `false`. It is
-    /// not what decides after an error: after `Transport(Io)` on a live connection it may
-    /// still say `false` while [`GateError::recovery`] says `Reconnect`; follow
-    /// `recovery()`.
+    /// not what decides after an error: after `Transport(Io)` on a live connection, or
+    /// `Transport(Closed)` without `session_ended`, it may still say `false` while
+    /// [`GateError::recovery`] says `Reconnect`; follow `recovery()`.
     pub fn is_closed(&self) -> bool {
         self.transport.is_closed()
     }
 
     /// End the session and its connection. It returns no device text. It is safe after
     /// any error, and on a session whose connection has ended: the SSH transport sends a
-    /// disconnect if the connection is still there, waits at most five seconds for it,
-    /// and returns `Ok(())` either way.
+    /// disconnect if the connection is still there, waits at most one second for a left
+    /// channel's close and five seconds for the disconnect, and returns `Ok(())` either way.
     pub async fn close(self) -> Result<(), GateError> {
         self.transport.close().await
     }

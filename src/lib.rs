@@ -359,8 +359,8 @@
 //! ([`Recovery::Retry`]) or a new one is needed ([`Recovery::Reconnect`], or
 //! [`Recovery::ReconnectLater`] when the device was not reached or is short of resources). [`Session::is_closed`]
 //! says only whether the connection has ended or the lifetime passed: after
-//! `Transport(Io)` on a live connection it may still be `false` while `recovery()` says
-//! `Reconnect`. Follow `recovery()`.
+//! `Transport(Io)` on a live connection, or `Transport(Closed)` without `session_ended`, it
+//! may still be `false` while `recovery()` says `Reconnect`. Follow `recovery()`.
 //!
 //! # 9. Errors and what to do
 //!

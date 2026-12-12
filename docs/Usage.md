@@ -304,7 +304,8 @@ resources (`ReconnectLater`) — without the caller tracking whether it was conn
 `ConfigError::recovery()` is always `FixConfig`, and so is a `SecretError`. `Recovery` is
 `#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`. `Session::is_closed()` says only
 whether the connection has ended or the lifetime passed: after `Transport(Io)` on a live
-connection it may still be `false` while `recovery()` says `Reconnect`. Follow `recovery()`.
+connection, or `Transport(Closed)` without `session_ended`, it may still be `false` while
+`recovery()` says `Reconnect`. Follow `recovery()`.
 
 Which `recovery()` each error gives is the table in
 [`API.md`](API.md#what-to-do-recovery).
@@ -317,7 +318,8 @@ up to a cap of minutes, never a tight loop.
 the crate wipes it after the login, and it is not `Clone`: fetch it from the application's store
 for every session. Close a session with `close()`, also after an error: it is safe on a session
 whose connection has ended, sends the SSH disconnect if the connection is still there, waits at
-most five seconds, and returns `Ok(())`. One that is dropped ends its connection too, without the
+most one second for a left channel's close and five seconds for the disconnect, and returns
+`Ok(())`. One that is dropped ends its connection too, without the
 SSH disconnect message.
 
 **Enrollment.** Store a pin once, after a person has compared it with the device's own:

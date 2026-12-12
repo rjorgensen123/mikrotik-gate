@@ -434,14 +434,14 @@ impl Facts {
 - **Close** ends the connection and returns no device text; the SSH transport logs
   `ssh_session_closed`. It is
   safe after any error and on a session whose connection has ended: the SSH transport sends the
-  disconnect if the connection is still there, waits at most five seconds, and returns `Ok(())`
-  either way. A session dropped without `close` ends its connection too, without the SSH
+  disconnect if the connection is still there, waits at most one second for a left channel's
+  close and five seconds for the disconnect, and returns `Ok(())` either way. A session dropped without `close` ends its connection too, without the SSH
   disconnect message.
 - **The policy is fixed** for the session's life; there is no setter.
 - **`is_closed`** says whether the session can no longer send: its connection has ended or its
   lifetime has passed. It does no I/O. It does not decide what follows an error: after
-  `Transport(Io)` on a live connection it may still be `false` while `recovery()` says
-  `Reconnect`.
+  `Transport(Io)` on a live connection, or `Transport(Closed)` without `session_ended`, it may
+  still be `false` while `recovery()` says `Reconnect`.
 
 ### The session's lifecycle
 
@@ -928,15 +928,19 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   closes before end-of-file, an exit signal, and a connection that ends are `Closed`, never a
   complete output. The command runs under
   `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
-  when time runs out the channel is closed and the output so far ends `TimedOut`. The channel
+  when time runs out the channel is closed and the output so far ends `TimedOut`. Closing a
+  channel is outside that budget and waits at most one second: before the command for a channel
+  a cancelled `run` left, and after it for the command's own. The channel
   of a `run` that is cancelled — its future dropped — is closed before the next command's
-  channel is opened, or at `close`. An exec the
+  channel is opened, or at `close`. A channel whose opening was cancelled before the device
+  confirmed it cannot be closed by the crate and stays until the connection ends. An exec the
   device refuses, or a channel open it refuses, is `Refused` — with `resource_shortage` when the
   device gives a resource shortage as the reason, which is transient (`ReconnectLater`); a channel that cannot be opened
   because the connection is gone is `Closed`. Another failure on a live connection is `Io` with
   `connecting: false`. Output past `MAX_OUTPUT_BYTES` is dropped and the channel closed
   (`Overflow`).
-- **`close`** closes a channel a cancelled `run` left, sends an SSH disconnect, waits at most five seconds, and returns `Ok`, also when the
+- **`close`** closes a channel a cancelled `run` left, waiting at most one second for it, sends
+  an SSH disconnect, waiting at most five seconds for it, and returns `Ok`, also when the
   connection has already ended.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the
   key exchanges curve25519 and Diffie-Hellman group exchange and groups 14–18 with SHA-2;
