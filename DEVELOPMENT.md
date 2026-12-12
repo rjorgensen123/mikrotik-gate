@@ -217,7 +217,7 @@ What each test file covers:
 - `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
 - Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
   walked with a representative error of every case and held character for character in the
-  crate documentation, `docs/Usage.md` and `docs/API.md`; the parser's console-error
+  crate documentation and `docs/API.md`; the parser's console-error
   recognition and the exact masking of a shape, the version read, the catalogue, host keys and
   time limits (the ceiling's range among them), and the output bound.
 

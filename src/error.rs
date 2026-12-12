@@ -867,7 +867,7 @@ mod tests {
     use crate::transport::{HostKey, HostKeyType};
     use std::time::Duration;
 
-    /// The recovery table, as `src/lib.rs`, `docs/Usage.md` and `docs/API.md` all hold it.
+    /// The recovery table, as `src/lib.rs` and `docs/API.md` both hold it.
     const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
@@ -1004,7 +1004,7 @@ mod tests {
 
     /// Every row of the table, walked with a representative error of each case; every
     /// error's text holds one ` — `, with the action after it; and the table itself,
-    /// character for character, in the three documents that show it.
+    /// character for character, in the two documents that show it.
     #[test]
     fn the_recovery_table_holds_for_every_case_and_in_every_document() {
         use Recovery::*;
@@ -1165,7 +1165,6 @@ mod tests {
             .join("\n");
         for (name, text) in [
             ("src/lib.rs", crate_docs),
-            ("docs/Usage.md", read("docs/Usage.md")),
             ("docs/API.md", read("docs/API.md")),
         ] {
             assert!(

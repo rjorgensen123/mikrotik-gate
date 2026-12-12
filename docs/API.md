@@ -770,7 +770,7 @@ impl GateError {
 phase nor `Session::is_closed`. `ConfigError::recovery()` is always `FixConfig`; a
 `SecretError` from `SecretString::from_string` is `FixConfig` too. `Recovery` is
 `#[non_exhaustive]`: treat a wildcard arm as `Recovery::Report`. This table is the same in the
-crate documentation and `docs/Usage.md`, and a test holds it to the code:
+crate documentation, and a test holds it to the code:
 
 | Error | `recovery()` | What to do |
 |---|---|---|
