@@ -22,7 +22,8 @@
 //!   after it, and the token goes on at the start of the next line, indented deeper than
 //!   the record's field column — where its first field, or its `;;;` marker, begins. Such
 //!   a line's first token is joined to the last value with no separator, an open quote
-//!   carried across, and the rest of the line is read as fields. Before the first field, a
+//!   carried across, and the rest of the line is read as fields; outside a quote, a first
+//!   token that begins with a field name and `=` fails the reply. Before the first field, a
 //!   line indented to where the comment's text began continues the comment, joined by a
 //!   space, and a `;;;` line adds a line to it.
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
@@ -636,7 +637,8 @@ impl List {
 
     /// A line that goes on with an unquoted value the console cut inside a token: its
     /// first token, `text`'s, is joined to the value with no separator, and the rest of
-    /// the line is read as fields.
+    /// the line is read as fields. A piece that begins with a field name and `=` could be
+    /// the value's rest or a field: the reply fails.
     fn cut_piece(&mut self, at: usize, text: &[u8]) -> Result<(), Failure> {
         let end = text.iter().position(|b| *b == b' ').unwrap_or(text.len());
         let piece = &text[..end];
@@ -644,6 +646,13 @@ impl List {
         if piece.iter().any(|b| matches!(b, b'"' | b'\\')) {
             return Err(self.fail_at(
                 "an unquoted value that holds a quote or a backslash",
+                at,
+                start,
+            ));
+        }
+        if field_name(piece, b'=').is_some() {
+            return Err(self.fail_at(
+                "a value cut onto a line that begins with a field",
                 at,
                 start,
             ));

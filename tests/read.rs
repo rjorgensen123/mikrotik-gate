@@ -182,15 +182,17 @@ fn a_value_cut_inside_a_token_reads_as_one_value() {
         Some("192.0.2.1,192.0.2.2,192.0.2.3,192.0.2.4,192.0.2.5,192.0.2.6,192.0.2.7")
     );
     assert_eq!(bond.text("up-delay"), Some("0ms"));
-    // A piece only ever extends the value: what looks like a field in it is part of it.
-    let reply = read(
+    // A piece that begins like a field may be the value's rest or a field: the reply fails.
+    match read(
         &policy,
         Menu::Interface,
         out(" 0  R name=\"a\" comment=x,\r\n          mtu=1 l2mtu=2 \r\n"),
-    )
-    .unwrap();
-    assert_eq!(records(&reply)[0].text("comment"), Some("x,mtu=1"));
-    assert_eq!(records(&reply)[0].text("mtu"), None);
+    ) {
+        Err(GateError::Protocol(e)) => {
+            assert_eq!(e.detail, "a value cut onto a line that begins with a field");
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
     // After a line that ends with a space the word is joined with one, as before.
     let reply = read(
         &policy,

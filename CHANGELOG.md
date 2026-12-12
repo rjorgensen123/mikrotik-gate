@@ -97,6 +97,8 @@ what such an application sees; it says what to change.
   a second `;;;` line, as published v6 output prints it, belong to the record's comment, no
   longer fail the reply.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
+- A line that continues an unquoted value cut inside a token and begins with a field name and
+  `=` fails the reply: it could be a field, and was joined to the value, a secret with it.
 
 ## [0.1.0-rc1] — 2026-12-11
 

@@ -148,9 +148,10 @@ How the list form is read (`parse::parse_list`):
   a field (v6, some v7) the indentation alone tells the two apart. The line's first token is
   then joined to the value with no separator; a quote open at the end of the line before is
   carried, so the value may close on this line, and each of its bytes is scanned once. After
-  that token the line is read as fields. The piece only ever extends the value: a `name=` in it
-  is part of the value, never a field. A quote that does not close this way fails the reply at
-  the line it opened on, at its field.
+  that token the line is read as fields. Inside an open quote every byte of the piece is value
+  text. Outside one, a piece that begins with a field name and `=` could be the value's rest or
+  a field, and fails the reply. A quote that does not close this way fails the reply at the
+  line it opened on, at its field.
 - Before the record's first field, a line indented to the column where the comment's text began
   continues the comment, joined by one space (v7 wraps a long comment so), and a line that
   begins with `;;;` adds a line to it, joined by a line feed (v6 prints a second `;;;` line).
@@ -206,7 +207,7 @@ forms is the parser's side of the same assumptions.
 | 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
 | 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
 | 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
-| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error |
+| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error — or, when the line begins with a field after an unquoted value, `Protocol`: `Report` |
 | 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
 | 15 | A missing menu answers `bad command name <word>` with the catalogue's word, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
 | 16 | Quoted values escape `"` and `\`, and write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
