@@ -1450,7 +1450,10 @@ fn mask_words(
 
 #[cfg(test)]
 mod tests {
-    use super::{Accepted, ShapeAllow, device_message, mask_line, parse_list, parse_single};
+    use super::{
+        Accepted, ShapeAllow, device_message, legend_letters, mask_line, parse_list, parse_single,
+        shape,
+    };
 
     /// The lines of `text` the parser accepts, with what it read on each: `text` read up to
     /// and including each line, then stopped by a line it refuses.
@@ -1493,95 +1496,171 @@ mod tests {
         mask_line(text.as_bytes(), from, allow)
     }
 
+    /// The shape of `text` where the parser refuses it, built as the session builds it: at
+    /// the line the parser reports, from the lines it accepted, where it stopped, and the
+    /// legend's letters.
+    fn refused(text: &str, allow: &mut ShapeAllow<'_>) -> String {
+        let text = text.as_bytes();
+        let failure = if allow.list {
+            parse_list(text)
+        } else {
+            parse_single(text)
+        }
+        .expect_err("a refused reply");
+        allow.starts = failure.starts;
+        allow.stop = Some(failure.stop);
+        allow.flags = legend_letters(text);
+        shape(text, failure.line, allow).expect("a shape")
+    }
+
+    /// The grammar of the masked shape, held exactly: what shows as it is, what is masked
+    /// by class with its length, what is redacted without it, and where a line is cut.
     #[test]
     fn the_shape_keeps_only_what_is_allowed() {
         const ALL: Option<usize> = None;
-        let mut allow = ShapeAllow {
+        let menu = || ShapeAllow {
             list: true,
             names: vec!["name", "mtu", "user", "password"],
             secret_names: vec!["password"],
             flags: "RXS".to_string(),
             ..ShapeAllow::none()
         };
+        let mut allow = menu();
+
+        // The line and the one before it, every byte by its class, lengths kept. Structure
+        // shows only on a line that started a record: its number, the legend's flags right
+        // after it, `;;;` with its comment masked, and the catalogued names before `=`.
         let out = b" 0  R name=\"secret one\" mtu=1500\n 1  X ;;; private note\n  user: alice\n";
         allow.starts = accepted(out, true);
-        let shape = super::shape(out, 40, &allow).unwrap();
         assert_eq!(
-            shape,
+            shape(out, 40, &allow).unwrap(),
             "line 1: « 0  R name=\"aaaaaa aaa\" mtu=9999»; line 2: « 1  X ;;; aaaaaaa aaaa»"
         );
-        // A line the parser did not start a record on shows nothing, a number included.
-        let wrapped = super::shape(out, out.len() - 2, &allow).unwrap();
+        let wrapped = shape(out, out.len() - 2, &allow).unwrap();
         assert!(wrapped.ends_with("line 3: «  aaaa: aaaaa»"), "{wrapped}");
         assert_eq!(
-            render(" 0 RXSD name=hunter2", 0, false, ALL, &mut allow),
-            " 9 aaaa aaaa=aaaaaa9"
+            render("junk \x1b[31m", 0, false, ALL, &mut ShapeAllow::none()),
+            "aaaa ^*99a"
         );
-        // A secret's value is redacted without its length, wherever it stands.
+        // Structure stops where the parser stopped.
         assert_eq!(
-            render(
+            render(" 0 R name=x bad mtu=5", 0, true, Some(12), &mut allow),
+            " 0 R name=a aaa aaa=9"
+        );
+
+        // Replies the parser refuses, shaped where it reports the failure. A second record
+        // 0, out of order, is masked whole, its number and flags included; a line indented
+        // past the record numbers after a comment starts no record; a catalogued name on a
+        // continuation line is masked with the rest of the line; with no legend, no flag
+        // letter shows.
+        for (text, expected) in [
+            (
+                "Flags: X - disabled, R - running, S - slave, D - dynamic\r\n \
+                 0  R ;;; door code\r\n 0 RXSD name=hunter2 mtu=4711 comment=x\r\n",
+                "line 2: « 0  R ;;; aaaa aaaa»; line 3: « 9 aaaa aaaa=aaaaaa9 aaa=9999 aaaaaaa=a»",
+            ),
+            (
+                " 0  R ;;; note\r\n      1 RX name=\"x\"\r\n 1 R name=\"y\"\r\n",
+                "line 1: « 0  a ;;; aaaa»; line 2: «      9 aa aaaa=\"a\"»",
+            ),
+            (
+                " 0  R ;;; see\r\n   name=hunter2 x=\"\r\n",
+                "line 1: « 0  a ;;; aaa»; line 2: «   aaaa=aaaaaa9 a=\"»",
+            ),
+            // A quote that does not close — open at a line that ends with a space, or
+            // followed by a line at the fields' column — at the line it opened on, at its
+            // field.
+            (
+                " 0  R name=\"a b \r\n          c\"\r\n",
+                "line 1: « 0  a aaaa=\"a a »",
+            ),
+            (
+                " 0  R name=\"a b\r\n      c\"\r\n",
+                "line 1: « 0  a aaaa=\"a a»",
+            ),
+        ] {
+            assert_eq!(refused(text, &mut menu()), expected, "{text:?}");
+        }
+
+        // A secret's value is `[redacted]`, without its length, wherever it stands, empty
+        // too, and so is every word or piece the parser joined to it, on the next line too.
+        for (text, n, expected) in [
+            (
                 " 0\n 1\n 2 R password=\"hunter2\" name=x",
                 2,
-                true,
-                ALL,
-                &mut allow
+                " 2 R password=[redacted] name=a",
             ),
-            " 2 R password=[redacted] name=a"
-        );
+            (
+                " 0 R password=ab cd ef name=x",
+                0,
+                " 0 R password=[redacted] [redacted] [redacted] name=a",
+            ),
+            (" 0 password= name=x", 0, " 0 password=[redacted] name=a"),
+            (" 0 R password=ab\n   cd ef", 1, "   [redacted] [redacted]"),
+            // A piece cut onto the next line and joined to an ordinary value is masked as
+            // text the parser did not accept: what looks like a secret there is redacted,
+            // with the words that continue it.
+            (
+                " 0 R name=x,\n        password=ab cd",
+                1,
+                "        aaaaaaaa=[redacted] [redacted]",
+            ),
+            // A continuation line that begins with a secret's `name:` is redacted after it.
+            (" 0 R name=ab\n   key: cd", 1, "   aaa: [redacted]"),
+        ] {
+            assert_eq!(render(text, n, true, ALL, &mut allow), expected, "{text:?}");
+        }
+        // On text the parser did not accept: a name that suggests a secret, before `=` or
+        // as the line's first word before `:`.
         assert_eq!(
             render("  api-token=abc123 x", 0, false, ALL, &mut allow),
             "  aaa*aaaaa=[redacted] [redacted]"
-        );
-        // The properties form: a listed name as an accepted line's first word, before `:`.
-        let mut single = ShapeAllow {
-            list: false,
-            ..allow
-        };
-        assert_eq!(
-            render("  user: alice", 0, true, ALL, &mut single),
-            "  user: aaaaa"
-        );
-        assert_eq!(
-            render("  user: alice", 0, false, ALL, &mut single),
-            "  aaaa: aaaaa"
-        );
-        assert_eq!(
-            render("  password: s3cret", 0, true, ALL, &mut single),
-            "  password: [redacted]"
         );
         assert_eq!(
             render("apikey: abc123", 0, false, ALL, &mut ShapeAllow::none()),
             "aaaaaa: [redacted]"
         );
-        // A secret-bearing menu: every value, and every line without structure.
+
+        // The properties form: a catalogued name as an accepted line's first word, before
+        // `:`.
+        let mut single = ShapeAllow {
+            list: false,
+            ..menu()
+        };
+        for (text, parsed, expected) in [
+            ("  user: alice", true, "  user: aaaaa"),
+            ("  user: alice", false, "  aaaa: aaaaa"),
+            ("  password: s3cret", true, "  password: [redacted]"),
+        ] {
+            assert_eq!(render(text, 0, parsed, ALL, &mut single), expected);
+        }
+
+        // A secret-bearing menu: every value, empty or not, every comment, and every line
+        // without structure.
+        let mut bearing = ShapeAllow {
+            list: false,
+            secret_bearing: true,
+            ..menu()
+        };
+        for (text, parsed, expected) in [
+            ("  name: x", true, "  name: [redacted]"),
+            ("  password:", true, "  password: [redacted]"),
+            ("   any 12", false, "   [redacted]"),
+        ] {
+            assert_eq!(render(text, 0, parsed, ALL, &mut bearing), expected);
+        }
         let mut bearing = ShapeAllow {
             secret_bearing: true,
-            ..single
+            ..menu()
         };
         assert_eq!(
-            render("  name: x", 0, true, ALL, &mut bearing),
-            "  name: [redacted]"
+            render(" 0 R ;;; door code", 0, true, ALL, &mut bearing),
+            " 0 R ;;; [redacted]"
         );
-        assert_eq!(
-            render("   any 12", 0, false, ALL, &mut bearing),
-            "   [redacted]"
-        );
-        // An empty secret value is redacted as well.
-        assert_eq!(
-            render("  password:", 0, true, ALL, &mut bearing),
-            "  password: [redacted]"
-        );
-        assert_eq!(
-            render("junk \x1b[31m", 0, false, ALL, &mut ShapeAllow::none()),
-            "aaaa ^*99a"
-        );
-    }
 
-    /// A line is cut in its masked form, so what fits before the cut never depends on the
-    /// length of a redacted value.
-    #[test]
-    fn the_cut_does_not_tell_a_secrets_length() {
-        let mut allow = ShapeAllow {
+        // A line is cut in its masked form, so what fits before the cut never depends on
+        // the length of a redacted value.
+        let mut long = ShapeAllow {
             list: true,
             names: vec!["name", "comment"],
             secret_names: vec!["password"],
@@ -1596,55 +1675,12 @@ mod tests {
                     "x".repeat(120),
                     "y".repeat(120)
                 );
-                render(&line, 0, true, None, &mut allow)
+                render(&line, 0, true, ALL, &mut long)
             })
             .collect();
         assert!(shapes[0].ends_with(" [cut]"), "{}", shapes[0]);
         assert_eq!(shapes[0], shapes[1]);
         assert_eq!(shapes[1], shapes[2]);
-    }
-
-    /// Structure stops where the parser stopped; a redacted value's continuation words
-    /// and, in a secret-bearing menu, a comment are redacted.
-    #[test]
-    fn the_shape_follows_the_parser_and_the_redaction() {
-        let mut allow = ShapeAllow {
-            list: true,
-            names: vec!["name", "mtu", "password"],
-            secret_names: vec!["password"],
-            flags: "R".to_string(),
-            ..ShapeAllow::none()
-        };
-        assert_eq!(
-            render(" 0 R name=x bad mtu=5", 0, true, Some(12), &mut allow),
-            " 0 R name=a aaa aaa=9"
-        );
-        assert_eq!(
-            render(" 0 R password=ab cd ef name=x", 0, true, None, &mut allow),
-            " 0 R password=[redacted] [redacted] [redacted] name=a"
-        );
-        assert_eq!(
-            render(" 0 password= name=x", 0, true, None, &mut allow),
-            " 0 password=[redacted] name=a"
-        );
-        // Words the parser joined to a redacted value are redacted on the next line too; a
-        // continuation line that begins with a secret's `name:` is redacted after it.
-        assert_eq!(
-            render(" 0 R password=ab\n   cd ef", 1, true, None, &mut allow),
-            "   [redacted] [redacted]"
-        );
-        assert_eq!(
-            render(" 0 R name=ab\n   key: cd", 1, true, None, &mut allow),
-            "   aaa: [redacted]"
-        );
-        let mut bearing = ShapeAllow {
-            secret_bearing: true,
-            ..allow
-        };
-        assert_eq!(
-            render(" 0 R ;;; door code", 0, true, None, &mut bearing),
-            " 0 R ;;; [redacted]"
-        );
     }
 
     #[test]

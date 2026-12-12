@@ -198,22 +198,16 @@ fn a_value_cut_inside_a_token_reads_as_one_value() {
     .unwrap();
     assert_eq!(records(&reply)[0].text("comment"), Some("x, y"));
     // A quote open at a line that ends with a space, or followed by a line at the
-    // fields' column, does not close: the reply fails at its field.
-    for (open, shape) in [
-        (
-            " 0  R name=\"a b \r\n          c\"\r\n",
-            "line 1: « 0  a aaaa=\"a a »",
-        ),
-        (
-            " 0  R name=\"a b\r\n      c\"\r\n",
-            "line 1: « 0  a aaaa=\"a a»",
-        ),
+    // fields' column, does not close: the reply fails.
+    for open in [
+        " 0  R name=\"a b \r\n          c\"\r\n",
+        " 0  R name=\"a b\r\n      c\"\r\n",
     ] {
         match read(&policy, Menu::Interface, out(open)) {
-            Err(GateError::Protocol(e)) => {
-                assert_eq!(e.detail, "a quoted value that does not close on its line");
-                assert_eq!(e.shape.as_deref(), Some(shape), "{open:?}");
-            }
+            Err(GateError::Protocol(e)) => assert_eq!(
+                e.detail, "a quoted value that does not close on its line",
+                "{open:?}"
+            ),
             other => panic!("{open:?}: expected a protocol error, got {other:?}"),
         }
     }
@@ -569,10 +563,11 @@ fn errors_carry_only_the_records_complete_before_the_failure() {
     }
 }
 
-/// A malformed reply gives the shape of what could not be read: only the catalogue's
-/// field names for the menu on a record's first line, the due record numbers and the
-/// legend's flag letters stay; every other byte becomes its class (`a` letter, `9` digit,
-/// `*` other, `^` control), lengths kept, and a continuation line is masked whole.
+/// A malformed reply gives the shape of what could not be read, as the session builds it:
+/// the catalogue's field names for the menu and the reply's legend letters show, every
+/// other byte becomes its class. The shape's grammar is held exactly by the unit test in
+/// `src/parse.rs`; here, one shape end to end, and probes that hold that no word of the
+/// device's own survives.
 #[test]
 fn a_protocol_error_carries_a_masked_shape_and_no_values() {
     let policy = allowing(DATA_POINTS);
@@ -611,6 +606,10 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
         "Password",
         "secretname",
         "hunter2",
+        "s3cret9",
+        "junk",
+        "public",
+        "a1b2c3",
     ];
     let probes: Vec<(Menu, Written)> = vec![
         // A wrapped comment line.
@@ -645,99 +644,46 @@ fn a_protocol_error_carries_a_masked_shape_and_no_values() {
             Menu::Interface,
             out(" 0  R name=\"a\"\r\n  hunter2: x y\r\n"),
         ),
+        // A secret-bearing menu: a secret's value, a line without structure, every value
+        // of a record, and standard error.
+        (
+            Menu::SystemLicense,
+            out("  software-id: X\r\n     password: s3cret9\r\n2024 junk\r\n"),
+        ),
+        (
+            Menu::SnmpCommunity,
+            out(" 0 name=\"public\" authentication-password=\"a1b2c3\" x\r\n"),
+        ),
+        (
+            Menu::SnmpCommunity,
+            written(
+                Vec::new(),
+                b"public a1b2c3\r\n".to_vec(),
+                Some(1),
+                OutputEnd::Complete,
+            ),
+        ),
     ];
+    let probed = allowing(&[
+        Menu::Interface,
+        Menu::SystemIdentity,
+        Menu::SystemLicense,
+        Menu::SnmpCommunity,
+    ]);
     for (menu, output) in probes {
-        match read(&policy, menu, output) {
+        match read(&probed, menu, output) {
             Err(GateError::Protocol(e)) => {
                 let shape = e.shape.clone().expect("a shape");
                 for word in words {
                     assert!(!shape.contains(word), "{word} in {shape}");
                 }
+                // In a secret-bearing menu a value leaves not even its classes: no digit
+                // shows as `9`.
+                if menu.is_secret_bearing() {
+                    assert!(!shape.contains('9'), "a class in {shape}");
+                }
             }
             other => panic!("{menu}: expected a protocol error, got {other:?}"),
         }
     }
-
-    // A catalogued name on a continuation line is masked with the rest of the line; with
-    // no legend, no flag letter shows.
-    match read(
-        &policy,
-        Menu::Interface,
-        out(" 0  R ;;; see\r\n   name=hunter2 x=\"\r\n"),
-    ) {
-        Err(GateError::Protocol(e)) => {
-            assert_eq!(
-                e.shape.as_deref(),
-                Some("line 1: « 0  a ;;; aaa»; line 2: «   aaaa=aaaaaa9 a=\"»")
-            );
-        }
-        other => panic!("expected a protocol error, got {other:?}"),
-    }
-
-    // Structure shows only on a line the parser started a record on: a second record 0,
-    // out of order, is masked whole, its number and flags included.
-    let bearing = allowing(&[Menu::SystemLicense, Menu::SnmpCommunity]);
-    let shape_of = |menu: Menu, output: Written| match read(
-        if menu.is_secret_bearing() {
-            &bearing
-        } else {
-            &policy
-        },
-        menu,
-        output,
-    ) {
-        Err(GateError::Protocol(e)) => e.shape.expect("a shape"),
-        other => panic!("{menu}: expected a protocol error, got {other:?}"),
-    };
-    assert_eq!(
-        shape_of(
-            Menu::Interface,
-            out(
-                "Flags: X - disabled, R - running, S - slave, D - dynamic\r\n \
-                 0  R ;;; door code\r\n 0 RXSD name=hunter2 mtu=4711 comment=x\r\n"
-            ),
-        ),
-        "line 2: « 0  R ;;; aaaa aaaa»; line 3: « 9 aaaa aaaa=aaaaaa9 aaa=9999 aaaaaaa=a»"
-    );
-    // A line indented past the record numbers after a comment starts no record, however
-    // it begins: the parser refuses it, and it shows nothing.
-    assert_eq!(
-        shape_of(
-            Menu::Interface,
-            out(" 0  R ;;; note\r\n      1 RX name=\"x\"\r\n 1 R name=\"y\"\r\n"),
-        ),
-        "line 1: « 0  a ;;; aaaa»; line 2: «      9 aa aaaa=\"a\"»"
-    );
-
-    // A secret's value is redacted without its length or classes, and in a
-    // secret-bearing menu so is every value and every line without structure.
-    let license = shape_of(
-        Menu::SystemLicense,
-        out("  software-id: X\r\n     password: s3cret9\r\n2024 junk\r\n"),
-    );
-    assert_eq!(
-        license,
-        "line 2: «     password: [redacted]»; line 3: «[redacted]»"
-    );
-    let community = shape_of(
-        Menu::SnmpCommunity,
-        out(" 0 name=\"public\" authentication-password=\"a1b2c3\" x\r\n"),
-    );
-    assert!(
-        community.contains("authentication-password=[redacted]")
-            && community.contains("name=[redacted]")
-            && !community.contains("a9a9a9"),
-        "{community}"
-    );
-    // Standard error in a secret-bearing menu: masked whole, without lengths or classes.
-    let on_stderr = written(
-        Vec::new(),
-        b"public a1b2c3\r\n".to_vec(),
-        Some(1),
-        OutputEnd::Complete,
-    );
-    assert_eq!(
-        shape_of(Menu::SnmpCommunity, on_stderr),
-        "line 1: \u{ab}[redacted]\u{bb}"
-    );
 }
