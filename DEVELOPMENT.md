@@ -31,8 +31,8 @@ spec/                 the specification, the policy model and the surveys (not p
 ## What each module owns
 
 - **`catalogue`** is the only place a menu is defined. Each entry has its path, its class
-  (allowable or floor, with the reason), its shape (`List` or `Single`), the path word that may be
-  missing, and its known ordinary fields. Secret fields are not kept here: they come from
+  (allowable or floor, with the reason), its shape (`List` or `Single`), the path words an absent
+  menu's error may name, and its known ordinary fields. Secret fields are not kept here: they come from
   `redact::SENSITIVE_FIELDS` by path, so the list is the single source. `Menu::command` builds the
   command line from the path and the shape. Adding a menu: an enum variant, its place in `Menu::ALL`,
   a `CATALOGUE` entry in the same position, its ordinary fields, its classification in FILTER §5,
