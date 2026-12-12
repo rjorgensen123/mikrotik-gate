@@ -100,6 +100,7 @@ fn any_access_level_but_read_only_is_not_implemented() {
         Policy::builder(Access::ReadWrite).allow(Menu::User).build(),
         Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
     );
+    assert_eq!(Access::ReadWrite.to_string(), "read-write");
 }
 
 #[test]

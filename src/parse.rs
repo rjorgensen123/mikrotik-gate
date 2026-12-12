@@ -1586,10 +1586,15 @@ mod tests {
             render("junk \x1b[31m", 0, false, ALL, &mut ShapeAllow::none()),
             "aaaa ^*99a"
         );
-        // Structure stops where the parser stopped.
+        // Structure stops where the parser stopped; past it, words that continue a
+        // secret's value are redacted with it.
         assert_eq!(
             render(" 0 R name=x bad mtu=5", 0, true, Some(12), &mut allow),
             " 0 R name=a aaa aaa=9"
+        );
+        assert_eq!(
+            render(" 0 R password=ab cd mtu=5", 0, true, Some(17), &mut allow),
+            " 0 R password=[redacted] [redacted] aaa=9"
         );
 
         // Replies the parser refuses, shaped where it reports the failure. A second record
@@ -1621,6 +1626,12 @@ mod tests {
             (
                 " 0  R name=\"a b\r\n      c\"\r\n",
                 "line 1: « 0  a aaaa=\"a a»",
+            ),
+            // Carried over a cut first, its structure is that of the lines kept when it
+            // opened.
+            (
+                " 0  R name=\"a\"\r\n      comment=\"x,\r\n          yz\r\n      mtu=1\r\n",
+                "line 1: « 0  a name=\"a\"»; line 2: «      aaaaaaa=\"a*»",
             ),
             // A secret's cut piece, the close of its carried quote, and a word joined to
             // it, each failing the reply at its first token: still the secret's.
@@ -1662,6 +1673,18 @@ mod tests {
                 " 0 R name=x,\n        password=ab cd",
                 1,
                 "        aaaaaaaa=[redacted] [redacted]",
+            ),
+            // A secret's value cut inside a token, unquoted or quoted: its piece is
+            // `[redacted]` on the next line, the fields after it masked.
+            (
+                " 0 R password=ab\n       cd mtu=1",
+                1,
+                "       [redacted] aaa=9",
+            ),
+            (
+                " 0 R password=\"ab\n       cd\" mtu=1",
+                1,
+                "       [redacted] aaa=9",
             ),
             // A continuation line that begins with a secret's `name:` is redacted after it.
             (" 0 R name=ab\n   key: cd", 1, "   aaa: [redacted]"),

@@ -216,6 +216,18 @@ Flags: X - DISABLED, R - RUNNING \r
           2.6,192.0.2.7\" mii-interval=100ms down-delay=0ms up-delay=0ms \r
 ";
 
+/// CONSTRUCTED: `/interface bonding print detail without-paging` on v7, modelled on the
+/// layout of published output with a quoted value cut over three lines: no space at a line's
+/// end, the number at the line's start, the fields at column 5, each line cut at 79
+/// characters, and the value's rest at column 8.
+pub const V7_BONDING_QUOTED_CUT_THREE_LINES: &str = "\
+Flags: X - DISABLED; R - RUNNING\r
+0  R name=\"bond1\" mode=broadcast link-monitoring=arp arp-interval=100ms\r
+     arp-ip-targets=\"192.0.2.1,192.0.2.2,192.0.2.3,192.0.2.4,192.0.2.5,192.0.2.\r
+        6,192.0.2.7,192.0.2.8,192.0.2.9,192.0.2.10,192.0.2.11,192.0.2.12,192.0.\r
+        2.13,192.0.2.14,192.0.2.15,192.0.2.16\" mii-interval=100ms up-delay=0ms\r
+";
+
 /// CONSTRUCTED: `/ip address print detail without-paging` on v7, modelled on the layout of
 /// published output: a `;;;` comment longer than the line, wrapped to the column its text
 /// began at.

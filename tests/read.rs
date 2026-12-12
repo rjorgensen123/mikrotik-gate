@@ -182,6 +182,46 @@ fn a_value_cut_inside_a_token_reads_as_one_value() {
         Some("192.0.2.1,192.0.2.2,192.0.2.3,192.0.2.4,192.0.2.5,192.0.2.6,192.0.2.7")
     );
     assert_eq!(bond.text("up-delay"), Some("0ms"));
+    // A quoted value cut over three lines; an escape cut between its backslash and the
+    // escaped quote.
+    let reply = read(
+        &policy,
+        Menu::InterfaceBonding,
+        out(V7_BONDING_QUOTED_CUT_THREE_LINES),
+    )
+    .unwrap();
+    let targets: Vec<String> = (1..=16).map(|n| format!("192.0.2.{n}")).collect();
+    assert_eq!(
+        records(&reply)[0].text("arp-ip-targets"),
+        Some(targets.join(",").as_str())
+    );
+    let reply = read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R name=\"a\" comment=\"x\\\r\n          \"y\" mtu=1\r\n"),
+    )
+    .unwrap();
+    assert_eq!(records(&reply)[0].text("comment"), Some("x\"y"));
+    // A quoted value is no unquoted one: a deeper line after it is read as fields.
+    let reply = read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R name=\"a\" comment=\"x\"\r\n          mtu=1\r\n"),
+    )
+    .unwrap();
+    assert_eq!(records(&reply)[0].text("mtu"), Some("1"));
+    // A carried quote's close followed by anything but a space fails the reply.
+    match read(
+        &policy,
+        Menu::Interface,
+        out(" 0  R name=\"a\" comment=\"x,\r\n          y\"mtu=1\r\n"),
+    ) {
+        Err(GateError::Protocol(e)) => assert_eq!(
+            e.detail,
+            "a quoted value followed by something other than a space"
+        ),
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
     // A piece that begins like a field may be the value's rest or a field: the reply fails.
     match read(
         &policy,
@@ -239,6 +279,15 @@ fn wrapped_and_repeated_comments_belong_to_the_record() {
         Some("managed by CAPsMAN\nchannel: 2412/20/gn(20dBm), SSID: office, CAPsMAN forwarding")
     );
     assert_eq!(wlan.text("mac-address"), Some("E4:8D:8C:00:00:10"));
+    // A comment wraps to exactly that column: a line deeper is no comment text.
+    assert!(matches!(
+        read(
+            &policy,
+            Menu::IpAddress,
+            out(" 0   ;;; uplink\r\n          to the office\r\n")
+        ),
+        Err(GateError::Protocol(_))
+    ));
     // A field at the column of the comment's text could be either: the reply fails.
     let radius = allowing(&[Menu::Radius]);
     match read(

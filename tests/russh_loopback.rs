@@ -52,6 +52,14 @@ const ENDS_WITHOUT_STATUS: &str = "ends-without-status";
 /// answers every later exec as for `ENDS_WITHOUT_STATUS`.
 const ONE_CHANNEL_AT_A_TIME: &str = "one-channel-at-a-time";
 
+/// The user for whom the server answers an exec with `ANSWER` and end-of-file, and holds
+/// the channel open with neither an exit status nor a close.
+const SENDS_ONLY_EOF: &str = "sends-only-eof";
+
+/// The user for whom the server answers an exec with `ANSWER` and the exit status 0, and
+/// holds the channel open with no end-of-file.
+const SENDS_ONLY_STATUS: &str = "sends-only-status";
+
 /// The user for whom the server answers the first exec — the version read at open — with
 /// `VERSION`, and holds every later exec open without an answer.
 const NEVER_ANSWERS: &str = "never-answers";
@@ -129,6 +137,14 @@ impl russh::server::Handler for Server {
             self.held = Some(channel);
             self.has_held = true;
             return Ok(());
+        }
+        if self.user.starts_with(SENDS_ONLY_EOF) {
+            session.data(channel, ANSWER.as_bytes().to_vec())?;
+            return session.eof(channel);
+        }
+        if self.user.starts_with(SENDS_ONLY_STATUS) {
+            session.data(channel, ANSWER.as_bytes().to_vec())?;
+            return session.exit_status_request(channel, 0);
         }
         if self.user.starts_with(CLOSES_THE_CHANNEL) {
             // A close with neither an exit status nor end-of-file.
@@ -389,6 +405,32 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         reply.single().and_then(|r| r.text("name")),
         Some("router-1")
     );
+
+    // End-of-file with neither an exit status nor a close, and an exit status with no
+    // end-of-file, do not complete it: the read runs into its limit.
+    for user in [SENDS_ONLY_EOF, SENDS_ONLY_STATUS] {
+        let (port, _) = start().await;
+        let held = ConnectOptions {
+            username: user.into(),
+            ..self::options(port, server_pin(), PASSWORD)
+        }
+        .with_timeouts(Timeouts {
+            per_request: Duration::from_secs(1),
+            ..Timeouts::default()
+        });
+        let mut transport = RusshTransport::connect(held)
+            .await
+            .map_err(|e| e.to_string())
+            .expect("logs in");
+        let output = transport
+            .run(authorized.command())
+            .await
+            .expect("an output");
+        assert!(
+            matches!(authorized.clone().read(output), Err(GateError::Timeout(_))),
+            "{user}"
+        );
+    }
 
     // At open no session exists yet: a channel closed during the version read ends it.
     let (port, _) = start().await;
