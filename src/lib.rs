@@ -19,7 +19,8 @@
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`] and an [`Operation`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
-//!   guessed reply. No error carries device text the parser did not accept; a protocol error
+//!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
+//!   parser reads"). No error carries device text the parser did not accept; a protocol error
 //!   carries only the masked shape of what it could not read, which holds no values.
 //! - **Secrets redacted** by the crate's own list, [`SENSITIVE_FIELDS`], unless the policy
 //!   shows them for that one menu.

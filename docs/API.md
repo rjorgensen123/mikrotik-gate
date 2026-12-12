@@ -664,12 +664,24 @@ The parser is crate-internal. It reads:
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.
 
-Two limits follow from the form. A word joined to an unquoted value with one space — v6 prints a
-reference to a name with spaces unquoted — gives two spaces inside the name back as one, and a
-word of the name that holds `=` is read as a field. Published v7 output does not escape a `"`
-inside a quoted value, and nothing in the form tells it from the closing quote: such a record
-fails the reply where the parser cannot read it, and a value shaped `x" name="y` reads as two
-fields unless that name appears again in the record.
+The forms cannot tell every case apart, and in these the reply is not what the device holds:
+
+- **The one-space join.** A word joined to an unquoted value with one space — v6 prints a
+  reference to a name with spaces unquoted — gives two spaces inside the name back as one, and a
+  word of the name that holds `=` is read as a field: a wrong value, no error.
+- **An unescaped `"`.** Published v7 output does not escape a `"` inside a quoted value, and
+  nothing in the form tells it from the closing quote: such a record fails the reply
+  (`Protocol`) where the parser cannot read it, and a value shaped `x" name="y` reads as two
+  fields — a wrong value, no error — unless that name appears again in the record.
+- **A break read as a cut.** A line that ends in an unquoted value with no space after it,
+  followed by a line indented deeper than the record's fields, is read as a token the device cut
+  there: where the device broke the line between two words of the value instead, they come back
+  joined with no space — a wrong value, no error.
+- **A value cut short with `>`.** An unquoted value the device cut short with `>` and did not
+  continue, as published output in a wide terminal shows, comes back as the cut text with its
+  `>` — a wrong value, no error; a quoted one so cut fails the reply (`Protocol`).
+- **The properties form** cannot tell a value's trailing spaces from the console's: they are
+  removed. A value in it is taken as the device printed it, without unescaping.
 
 Anything else fails: a line it cannot place, an unclosed quote, an unknown escape, a record
 number out of order, a field twice in a record, a legend that names a letter twice or holds more

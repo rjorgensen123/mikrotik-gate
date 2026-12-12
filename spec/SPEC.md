@@ -92,7 +92,8 @@ through input that got too far. The protection sits below the thing that might b
   read operation from the crate's catalogue, as typed values, and the crate builds the command
   itself. There is no lower-level path around the policy.
 - **Fail-closed.** Device output the crate cannot read with certainty is an error, never a partial
-  or guessed result.
+  or guessed result, within the limits of the output forms it reads (`docs/API.md`, "What the
+  parser reads").
 - **Reads are gated, and secrets are redacted.** Every read goes through the policy. The device's
   secrets are taken out of every reply before it reaches the consumer, unless the policy says
   otherwise for that menu.

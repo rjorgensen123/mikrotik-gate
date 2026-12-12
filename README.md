@@ -49,7 +49,8 @@ The design follows from that:
 - **Default-deny.** A session cannot be opened without a policy, and a policy permits only the
   menus it names.
 - **Fail-closed.** Device output the strict parser cannot read is an error, never a partial or
-  guessed reply.
+  guessed reply, within the limits of the output forms
+  ([`docs/API.md`](docs/API.md#what-the-parser-reads), "What the parser reads").
 - **Reads are gated too.** Sensitive parts of the configuration are gated, and device
   secrets are redacted before they reach the consumer unless the policy says otherwise.
 - **Reading comes first.** Writing is a separate, later concern, because RouterOS applies

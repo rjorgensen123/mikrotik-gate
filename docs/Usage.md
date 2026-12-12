@@ -202,7 +202,9 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 ```
 
 - **Records as the device gave them.** Fields keep the device's names and order; values are its
-  bytes with the output form's quoting undone — `mtu` is the string `"1500"`. `Value` is valid
+  bytes with the list form's quoting undone, and in the properties form as printed, without
+  unescaping: `mtu` is the string `"1500"`. The limits of the forms are in
+  [`API.md`](API.md#what-the-parser-reads), "What the parser reads". `Value` is valid
   UTF-8 through `as_str`, and available as bytes through `as_bytes` unless it is redacted.
 - **State is flags.** `record.flags()` holds the letters the device printed (`D`, `X`, `R`, `S`,
   …), and `flag_legend()` says what each means on that device.
