@@ -314,7 +314,7 @@ pub struct Record { /* private */ }
 impl Record {
     pub fn flags(&self) -> &str;               // as printed: "DR", "*"
     pub fn has_flag(&self, letter: char) -> bool;
-    pub fn comment(&self) -> Option<&Value>;   // the `;;;` line
+    pub fn comment(&self) -> Option<&Value>;   // the `;;;` text; wrapped lines joined by a space, further `;;;` lines by "\n"
     pub fn fields(&self) -> &[Field];          // the device's order
     pub fn field(&self, name: &str) -> Option<&Field>;
     pub fn get(&self, name: &str) -> Option<&Value>;

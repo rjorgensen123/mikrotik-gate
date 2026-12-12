@@ -127,10 +127,12 @@ impl Record {
         self.flags.contains(letter)
     }
 
-    /// The record's comment, which the device prints after `;;;`: in the list form on the
-    /// record's first line, in the properties form on a line before the first property
-    /// (`/system routerboard print` after a firmware upgrade). It is free text, returned as the device wrote it, with trailing spaces
-    /// removed; it is never redacted (see [`crate::redact`]).
+    /// The record's comment, which the device prints after `;;;`. In the list form it begins
+    /// on the record's first line: a line indented to where its text began continues it,
+    /// joined by one space, and a further `;;;` line adds a line, joined by a line feed. In
+    /// the properties form it is one line before the first property; published output shows
+    /// one in `/system routerboard print` after a firmware upgrade. It is free text, each line
+    /// with its trailing spaces removed; it is never redacted (see [`crate::redact`]).
     pub fn comment(&self) -> Option<&Value> {
         self.comment.as_ref()
     }
