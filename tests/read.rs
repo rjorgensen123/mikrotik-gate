@@ -130,9 +130,11 @@ fn the_data_points_read_on_v6_and_v7() {
     }
     let ethernet = read(&policy, Menu::InterfaceEthernet, out(V7_ETHERNET)).unwrap();
     assert_eq!(records(&ethernet)[3].text("default-name"), Some("ether4"));
-    let v4 = read(&policy, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
-    assert_eq!(records(&v4)[0].text("actual-interface"), Some("bridge"));
-    assert!(records(&v4)[1].has_flag('D'));
+    for addresses in [V6_IP_ADDRESSES, V7_IP_ADDRESSES] {
+        let v4 = read(&policy, Menu::IpAddress, out(addresses)).unwrap();
+        assert_eq!(records(&v4)[0].text("actual-interface"), Some("bridge"));
+        assert!(records(&v4)[1].has_flag('D'));
+    }
     let v6 = read(&policy, Menu::Ipv6Address, out(V7_IPV6_ADDRESSES)).unwrap();
     assert_eq!(records(&v6)[1].flags(), "DL");
     // VLANs and bridge ports: the relations between interfaces.
@@ -280,6 +282,19 @@ fn the_properties_form_gives_one_record() {
             Err(e @ GateError::Protocol(_)) => assert!(!format!("{e:?}").contains("HOSTILE")),
             other => panic!("{text:?}: expected a protocol error, got {other:?}"),
         }
+    }
+    // `/system resource` on v6 and v7: one record, with its `version`.
+    for (sample, version) in [
+        (V6_CHR_RESOURCE, "6.49.7 (long-term)"),
+        (V6_X86_RESOURCE, "6.49.24 (long-term)"),
+        (V7_CHR_RESOURCE, "7.24.8 (long-term)"),
+        (V7_HAP_RESOURCE, "7.25.3 (stable)"),
+    ] {
+        let resource = read(&policy, Menu::SystemResource, out(sample)).unwrap();
+        assert_eq!(
+            resource.single().and_then(|r| r.text("version")),
+            Some(version)
+        );
     }
     let resource = read(&policy, Menu::SystemResource, out(V7_CHR_RESOURCE)).unwrap();
     assert_eq!(
