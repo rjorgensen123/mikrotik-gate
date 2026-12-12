@@ -218,8 +218,10 @@ fn the_root_reexports_match_the_contract() {
     );
 }
 
+/// Every public name is in `docs/API.md`, and every item `docs/API.md` declares is in the
+/// code: the contract and the code, both ways.
 #[test]
-fn every_public_name_is_in_the_contract() {
+fn the_public_names_and_the_contract_match_both_ways() {
     let names = public_names();
     // Positive controls: an extractor that finds nothing passes for nothing.
     assert!(names.len() >= 150, "only {} names found", names.len());
@@ -233,26 +235,18 @@ fn every_public_name_is_in_the_contract() {
         assert!(names.contains(name), "the extractor did not collect {name}");
     }
     let api = read("docs/API.md");
-    let missing: Vec<&String> = names.iter().filter(|n| !mentions(&api, n)).collect();
-    assert!(
-        missing.is_empty(),
-        "docs/API.md does not mention these public names: {missing:?}"
-    );
-}
-
-#[test]
-fn the_contract_declares_nothing_the_code_does_not_have() {
-    let names = public_names();
-    let declared = contract_declarations(&read("docs/API.md"));
+    let declared = contract_declarations(&api);
     assert!(
         declared.len() >= 80,
         "only {} declarations found",
         declared.len()
     );
+    let missing: Vec<&String> = names.iter().filter(|n| !mentions(&api, n)).collect();
     let unknown: Vec<&String> = declared.iter().filter(|n| !names.contains(*n)).collect();
     assert!(
-        unknown.is_empty(),
-        "docs/API.md declares items the code does not have: {unknown:?}"
+        missing.is_empty() && unknown.is_empty(),
+        "docs/API.md does not mention these public names: {missing:?}; \
+         it declares items the code does not have: {unknown:?}"
     );
 }
 

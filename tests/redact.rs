@@ -9,7 +9,8 @@ use common::*;
 use std::time::Duration;
 
 use mikrotik_gate::{
-    Access, GateError, Menu, Output, OutputEnd, Policy, PolicyError, REDACTED, Request, Value,
+    Access, GateError, Menu, Output, OutputEnd, Policy, PolicyError, REDACTED, Request,
+    SECRET_HINTS, Value,
 };
 
 fn radius(show: bool) -> Policy {
@@ -103,6 +104,14 @@ fn unknown_fields_are_redacted_by_menu_or_by_name() {
     assert!(records.records()[0].get("vpn-psk").unwrap().is_redacted());
     assert_eq!(records.records()[0].text("colour"), Some("blue"));
     assert_eq!(records.unknown_fields(), ["vpn-psk", "colour"]);
+    // Every hint word marks an unknown field as a secret.
+    for hint in SECRET_HINTS {
+        let name = format!("vpn-{hint}");
+        let line = format!(" 0   address=192.0.2.1/24 {name}=x \r\n");
+        let reply = read(&allowing(&[Menu::IpAddress]), Menu::IpAddress, out(&line)).unwrap();
+        let field = reply.records().unwrap().records()[0].field(&name).unwrap();
+        assert!(!field.is_known() && field.value().is_redacted(), "{name}");
+    }
 
     // `secret` is listed for `/radius`, not for `/ip/address`: there it is an unknown field
     // whose name suggests a secret. `lacp-user-key` is an LACP key, known and ordinary.

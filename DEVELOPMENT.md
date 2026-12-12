@@ -193,10 +193,11 @@ What each test file covers:
   with probes that hold that no word of the device's own survives in it, and an exit status
   other than 0 as a protocol error; through
   `Policy::authorize` and `Authorized::read`, as the session calls them.
-- `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level, secrets
+- `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level (refused
+  before the menus, a floor menu among them, are looked at), secrets
   per single allowed menu, branches and `describe`.
-- `tests/redact.rs` — a listed field, the name rule and unknown fields (any name in a
-  secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
+- `tests/redact.rs` — a listed field, the name rule with every hint word and unknown fields (any
+  name in a secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
   and a timeout carry, and a read that refuses the output of another menu's command.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
