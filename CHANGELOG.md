@@ -36,6 +36,9 @@ Every notable change to this crate is recorded here. The format follows
   `HostKey` with "re-enroll": it does not show which key the device has.
 - The documentation and the specification state device behaviour the crate relies on as
   assumptions; `DEVELOPMENT.md` lists each with the error an application sees if it is wrong.
+- The masked shape of a protocol error is built from what the parser read, not from a second
+  reading of the line: a word the parser joined to a secret's value is `[redacted]` on a
+  continuation line too, and a `;;;` read as part of a value is masked as that value.
 
 ### Fixed
 
