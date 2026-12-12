@@ -653,25 +653,27 @@ impl List {
         let end = text.iter().position(|b| *b == b' ').unwrap_or(text.len());
         let piece = &text[..end];
         let start = self.offset(text, 0);
+        // The piece is its field's in the shape, also when it fails the reply: a failure
+        // stops after it.
+        let name = self.last_name;
+        self.span(Part::Value { name }, start, start + end);
         if piece.iter().any(|b| matches!(b, b'"' | b'\\')) {
             return Err(self.fail_at(
                 "an unquoted value that holds a quote or a backslash",
                 at,
-                start,
+                start + end,
             ));
         }
         if field_name(piece, b'=').is_some() {
             return Err(self.fail_at(
                 "a value cut onto a line that begins with a field",
                 at,
-                start,
+                start + end,
             ));
         }
         if let Some((_, value)) = self.current.as_mut().and_then(|(_, r)| r.fields.last_mut()) {
             value.extend_from_slice(piece);
         }
-        let name = self.last_name;
-        self.span(Part::Value { name }, start, start + end);
         self.fields(at, &text[end..], true)
     }
 
@@ -696,21 +698,24 @@ impl List {
             }
         };
         pending.raw.extend_from_slice(&text[..close]);
+        // As for a cut piece: the value's rest is its field's in the shape, a failure
+        // stops after it.
+        let end = start + close + 1;
+        self.span(Part::Value { name }, start, end);
         if !(close + 1 == text.len() || text[close + 1] == b' ') {
             return Err(self.fail_at(
                 "a quoted value followed by something other than a space",
                 at,
-                start,
+                end,
             ));
         }
         let value = match unescape_all(&pending.raw) {
             Ok(value) => value,
-            Err(reason) => return Err(self.fail_at(reason, at, start)),
+            Err(reason) => return Err(self.fail_at(reason, at, end)),
         };
         if let Some((_, record)) = self.current.as_mut() {
             record.fields.push((pending.name, value));
         }
-        self.span(Part::Value { name }, start, start + close + 1);
         self.continues = false;
         self.fields(at, &text[close + 1..], true)
     }
@@ -743,6 +748,18 @@ impl List {
                         at_value = true;
                         pos = end;
                         continue;
+                    }
+                    // A word in a value's place that cannot continue it is still the
+                    // value's in the shape: the failure stops after it.
+                    Some(_) if self.continues => {
+                        let name = self.last_name;
+                        let end = stop + word.len();
+                        self.span(Part::Value { name }, stop, end);
+                        return Err(self.fail_at(
+                            "a word that is neither a field nor part of a value",
+                            at,
+                            end,
+                        ));
                     }
                     _ => {
                         return Err(self.fail_at(
@@ -1596,6 +1613,20 @@ mod tests {
             (
                 " 0  R name=\"a b\r\n      c\"\r\n",
                 "line 1: « 0  a aaaa=\"a a»",
+            ),
+            // A secret's cut piece, the close of its carried quote, and a word joined to
+            // it, each failing the reply at its first token: still the secret's.
+            (
+                " 0 R password=ab\r\n       c\"d mtu=1\r\n",
+                "line 1: « 0 a password=[redacted]»; line 2: «       [redacted] aaa=9»",
+            ),
+            (
+                " 0 R password=\"ab\r\n       c\"d mtu=1\r\n",
+                "line 1: « 0 a password=[redacted]»; line 2: «       [redacted]a aaa=9»",
+            ),
+            (
+                " 0 R password=ab\r\n     c\\d mtu=1\r\n",
+                "line 1: « 0 a password=[redacted]»; line 2: «     [redacted] aaa=9»",
             ),
         ] {
             assert_eq!(refused(text, &mut menu()), expected, "{text:?}");
