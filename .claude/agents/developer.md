@@ -46,6 +46,7 @@ cargo clippy --all-targets --locked --all-features -- -D warnings
 cargo test --locked --all-targets
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc
+cargo test --locked --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 cargo deny check
 ```
