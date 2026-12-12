@@ -108,6 +108,8 @@ cargo run --example inventory --features russh-transport -- \
     192.0.2.1 reader "ssh-ed25519 SHA256:…"
 ```
 
+The examples are for Unix terminals: they read the password from `/dev/tty` or `/dev/stdin`.
+
 **RouterOS v6 devices commonly offer only older SSH algorithms** (SHA-1 key exchange and MACs,
 CBC, `ssh-rsa` signatures). Add `--ssh-policy legacy` for such a device; in an application, set
 `options.ssh_policy = SshPolicy::Legacy` for it once the operator accepts older algorithms. The

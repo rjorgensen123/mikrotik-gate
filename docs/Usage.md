@@ -2,7 +2,8 @@
 
 How a program reads a RouterOS device through mikrotik-gate. The walkthrough follows
 [`examples/inventory.rs`](../examples/inventory.rs), which reads the hostname, the model, the
-interfaces, bonding and the addresses of one device. The exact surface is in [`API.md`](API.md);
+interfaces, bonding and the addresses of one device, and beside them its VLANs, bridges, bridge
+ports and licence. The exact surface is in [`API.md`](API.md);
 the policy rules in prose are in [`Filter.md`](Filter.md).
 
 ## 1. Dependencies
@@ -60,6 +61,8 @@ async fn enroll() -> Result<(), GateError> {
 cargo run --example inventory --features russh-transport -- --enroll 192.0.2.1
 ```
 
+The examples are for Unix terminals: they read the password from `/dev/tty` or `/dev/stdin`.
+
 `observe_host_key` takes no user name, no password and no read policy; it pins nothing. **A person
 compares the fingerprint with the device's own before it is pinned** — the crate never trusts on
 first use. A RouterOS device presents one SSH host key, of the type it is configured with: new
@@ -75,7 +78,8 @@ holds the floor menus and grows with the catalogue. The inventory is not free of
 `/system/license` holds the licence's `password`, a secret field. Three catalogued menus are
 outside the inventory, for an application that needs them: `/radius` and `/snmp/community`, which hold secrets
 (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are shown as
-configuration. The inventory example allows exactly the menus it reads, and shows no secrets:
+configuration. The inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
+and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
 
 ```rust
 use mikrotik_gate::{Access, Menu, Policy};
@@ -84,8 +88,12 @@ let policy = Policy::builder(Access::ReadOnly)
     .allow(Menu::SystemIdentity)
     .allow(Menu::SystemResource)
     .allow(Menu::SystemRouterboard)
+    .allow(Menu::SystemLicense)
     .allow(Menu::Interface)
     .allow(Menu::InterfaceEthernet)
+    .allow(Menu::InterfaceVlan)
+    .allow(Menu::InterfaceBridge)
+    .allow(Menu::InterfaceBridgePort)
     .allow(Menu::InterfaceBonding)
     .allow(Menu::IpAddress)
     .allow(Menu::Ipv6Address)
@@ -130,8 +138,8 @@ async fn connect(policy: Policy, from_store: String) -> Result<(), Box<dyn std::
   secret is then not made, and never placed in ordinary memory instead) or the text is longer
   than krypto's limit (`Format`). Either is `Recovery::FixConfig`: raise the process's
   locked-memory limit, or store a shorter password. `Display` and `Debug` print
-  `SecretString([REDACTED], len=N)`, never the secret. The example reads the password from the
-  terminal with echo off, or from standard input with `--password-stdin`. An application may take
+  `SecretString([REDACTED], len=N)`, never the secret. The example, on a Unix terminal, reads
+  the password from the terminal with echo off, or from standard input with `--password-stdin`. An application may take
   it from its secret store or from the environment — read once into the `String` that
   `from_string` wipes, the variable removed — never from the command line, where the process list
   would show it.

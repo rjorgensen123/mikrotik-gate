@@ -735,10 +735,10 @@ which the v6 sources list no such field [DP §3]; and the character set of ident
   appears on the command line or in the process list.
 - Offers the credential-free enrollment path: given only a host, it prints the device's host-key
   type and fingerprint and does nothing else.
-- Opens the session with a policy that allows exactly the menus of the five data points —
-  `/system/identity`, `/system/resource`, `/system/routerboard`, `/interface`,
-  `/interface/ethernet`, `/interface/bonding`, `/ip/address` and `/ipv6/address` — and no secrets.
-- Prints the five data points. The program, not the crate, decides how to present them: it marks
+- Opens the session with a policy that allows exactly the inventory set, `Menu::INVENTORY` (FILTER
+  §8) — the menus of the five data points and the VLAN, bridge, bridge-port and licence menus read
+  beside them (section 11.2) — and no secrets, and reads every menu of it.
+- Prints the five data points, and the VLANs, bridges, bridge ports and licence. The program, not the crate, decides how to present them: it marks
   the Ethernet ports by combining `/interface` with `/interface/ethernet`, and takes the model from
   `/system/resource` where `/system/routerboard` is absent or reports no routerboard. That logic
   lives in the example as an illustration of what a consumer does; the crate does not interpret.

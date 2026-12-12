@@ -21,6 +21,7 @@ src/
   wire.rs             (private) making text printable
 examples/inventory.rs the example program of the first release
 examples/embed.rs     how an application embeds the crate
+examples/password/    the password read both examples include (Unix terminals)
 tests/                integration tests; tests/common/mod.rs holds the constructed replies
 docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
 .github/, .gitea/     the CI workflows, one per segment, the same on both

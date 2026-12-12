@@ -20,6 +20,8 @@ Every notable change to this crate is recorded here. The format follows
   audits dependencies weekly.
 - The code blocks of `README.md` and `docs/Usage.md` are compiled as doctests, and CI runs them
   when either document changes.
+- `examples/inventory.rs` allows and reads every menu of `Menu::INVENTORY`, VLANs, bridges, bridge
+  ports and the licence included. Both examples share one password reader, for Unix terminals.
 - `Menu::may_be_absent` returns the list of path words an absent menu's error may name
   (`&'static [&'static str]`, empty for most menus), no longer one optional word.
 - Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,

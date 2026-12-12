@@ -12,15 +12,17 @@
 //! first line of standard input, read once for the one session this program opens. An
 //! application fetches it again for every session: the crate takes it by value and wipes
 //! it after the login.
+//!
+//! For Unix: the password is read from `/dev/stdin`.
 
-use std::io::Read;
+mod password;
+
 use std::process::ExitCode;
 
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, Menu, Policy, PolicyError, Records, Reply,
     SecretString, Session, SshPolicy, Transport,
 };
-use zeroize::Zeroizing;
 
 /// One device, as an application stores it.
 #[derive(Clone)]
@@ -190,40 +192,6 @@ fn parse_args() -> Result<Device, String> {
     })
 }
 
-/// The most bytes a password may have here: the buffer is allocated once, at this size.
-const MAX_PASSWORD: usize = 1024;
-
-/// The first line of standard input — in an application, its secret store. It is read a
-/// byte at a time from `/dev/stdin`, without the standard library's buffer, into a buffer
-/// allocated once and wiped when dropped, and moved without a copy into the secret type,
-/// which wipes the `String` it takes. Not wiped: the kernel's buffers and the pipe.
-fn fetch_password() -> Result<SecretString, String> {
-    let mut stdin = std::fs::File::open("/dev/stdin")
-        .map_err(|e| format!("cannot open standard input: {e}"))?;
-    let mut line = Zeroizing::new(Vec::with_capacity(MAX_PASSWORD));
-    let mut byte = Zeroizing::new([0u8; 1]);
-    loop {
-        match stdin.read(&mut byte[..]) {
-            Ok(0) => break,
-            Ok(_) if byte[0] == b'\n' => break,
-            Ok(_) if line.len() == MAX_PASSWORD => {
-                return Err(format!("the password is longer than {MAX_PASSWORD} bytes"));
-            }
-            Ok(_) => line.push(byte[0]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(format!("cannot read the password: {e}")),
-        }
-    }
-    if line.last() == Some(&b'\r') {
-        line.pop();
-    }
-    let text = String::from_utf8(std::mem::take(&mut *line)).map_err(|e| {
-        drop(Zeroizing::new(e.into_bytes()));
-        "the password is not valid UTF-8".to_string()
-    })?;
-    SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
-}
-
 #[tokio::main]
 async fn main() -> ExitCode {
     let device = match parse_args() {
@@ -233,7 +201,8 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let password = match fetch_password() {
+    // The first line of standard input — in an application, its secret store.
+    let password = match password::read_password(true) {
         Ok(password) => password,
         Err(e) => {
             eprintln!("{e}");

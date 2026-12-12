@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Reads the five data points of the first release from one RouterOS device, over SSH,
-//! through a policy that allows exactly the menus they need and no secrets: the
-//! hostname, the model, every interface, bonding with its member ports, and the IPv4 and
-//! IPv6 addresses with their interfaces — and the device's version.
+//! Reads every menu of `Menu::INVENTORY` from one RouterOS device, over SSH, through a
+//! policy that allows exactly that list and shows no secrets: the five data points of the
+//! first release — the hostname, the model, every interface, bonding with its member
+//! ports, and the IPv4 and IPv6 addresses with their interfaces — and beside them the
+//! VLANs, the bridges and their ports, and the licence; and the device's version.
+//!
+//! For Unix terminals: the password is read from `/dev/tty` or `/dev/stdin`, with `stty`
+//! turning the terminal's echo off.
 //!
 //! Enrollment, with no credential — prints the device's host-key type and fingerprint
 //! and does nothing else:
@@ -29,16 +33,15 @@
 //! model from `/system/resource` where `/system/routerboard` is absent or says there is
 //! no routerboard.
 
-use std::io::{Read, Write};
+mod password;
+
 use std::process::ExitCode;
 
 use mikrotik_gate::russh_transport::observe_host_key;
 use mikrotik_gate::{
     Access, ConnectOptions, HostKey, HostKeyType, Menu, Policy, Record, Records, Reply, Session,
-    Timeouts, Transport,
+    SshPolicy, Timeouts, Transport,
 };
-use mikrotik_gate::{SecretString, SshPolicy};
-use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 usage: inventory --enroll HOST [--port N] [--key-type TYPE] [--ssh-policy POLICY]
@@ -122,97 +125,14 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-/// The most bytes a password may have here: the buffer is allocated once at this size
-/// and never grows, so no copy of a part of the password is left behind by a reallocation.
-const MAX_PASSWORD: usize = 1024;
-
-/// One line from `reader`, a byte at a time, into a buffer of `MAX_PASSWORD` bytes
-/// allocated once, without the line end. The buffer and the one-byte read slot are wiped
-/// when they are dropped, on every path.
-fn read_line(reader: &mut impl Read) -> Result<Zeroizing<Vec<u8>>, String> {
-    let mut line = Zeroizing::new(Vec::with_capacity(MAX_PASSWORD));
-    let mut byte = Zeroizing::new([0u8; 1]);
-    loop {
-        match reader.read(&mut byte[..]) {
-            Ok(0) => break,
-            Ok(_) if byte[0] == b'\n' => break,
-            Ok(_) if line.len() == MAX_PASSWORD => {
-                // Read and discard the rest of the line, so it is not left for the next
-                // read of the terminal; each byte passes through the wiped slot alone.
-                while matches!(reader.read(&mut byte[..]), Ok(1) if byte[0] != b'\n') {}
-                return Err(format!("the password is longer than {MAX_PASSWORD} bytes"));
-            }
-            Ok(_) => line.push(byte[0]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(format!("cannot read the password: {e}")),
-        }
-    }
-    if line.last() == Some(&b'\r') {
-        line.pop();
-    }
-    Ok(line)
-}
-
-/// The password, from the terminal with echo off, or from the first line of standard
-/// input — never from the command line.
-///
-/// What is wiped: the line is read without buffering — straight from `/dev/tty`, or from
-/// `/dev/stdin` rather than through the standard library's buffered stdin — into the
-/// fixed buffer of [`read_line`], which is wiped on every error path; on success its bytes
-/// move, without a copy, into a `String` and then into the secret type, which wipes that
-/// `String` as it takes it. What is not: the terminal's and the kernel's own buffers, the
-/// pipe that fed standard input, and the copy the SSH library makes when it logs in.
-fn read_password(from_stdin: bool) -> Result<SecretString, String> {
-    let line = if from_stdin {
-        let mut stdin = std::fs::File::open("/dev/stdin")
-            .map_err(|e| format!("cannot open standard input: {e}"))?;
-        read_line(&mut stdin)?
-    } else {
-        let mut tty = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open("/dev/tty")
-            .map_err(|e| {
-                format!("no terminal to read the password from ({e}); use --password-stdin")
-            })?;
-        let stty = |tty: &std::fs::File, arg: &str| {
-            std::process::Command::new("stty")
-                .arg(arg)
-                .stdin(tty.try_clone().map_err(|e| e.to_string())?)
-                .status()
-                .map_err(|e| e.to_string())
-                .and_then(|s| s.success().then_some(()).ok_or("stty failed".to_string()))
-        };
-        eprint!("password: ");
-        let _ = std::io::stderr().flush();
-        stty(&tty, "-echo").map_err(|e| format!("cannot turn the terminal's echo off: {e}"))?;
-        let read = read_line(&mut tty);
-        let restored = stty(&tty, "echo");
-        eprintln!();
-        let line = read?;
-        restored.map_err(|e| format!("cannot turn the terminal's echo back on: {e}"))?;
-        line
-    };
-    let mut line = line;
-    let bytes = std::mem::take(&mut *line);
-    let text = String::from_utf8(bytes).map_err(|e| {
-        drop(Zeroizing::new(e.into_bytes()));
-        "the password is not valid UTF-8".to_string()
-    })?;
-    SecretString::from_string(text).map_err(|e| format!("cannot hold the password: {e}"))
-}
-
-/// The policy: exactly the menus of the five data points, and no secrets.
+/// The policy: exactly the menus of `Menu::INVENTORY`, each an ordinary allow entry, and
+/// no secrets — the licence's `password` comes back redacted.
 fn policy() -> Policy {
-    Policy::builder(Access::ReadOnly)
-        .allow(Menu::SystemIdentity)
-        .allow(Menu::SystemResource)
-        .allow(Menu::SystemRouterboard)
-        .allow(Menu::Interface)
-        .allow(Menu::InterfaceEthernet)
-        .allow(Menu::InterfaceBonding)
-        .allow(Menu::IpAddress)
-        .allow(Menu::Ipv6Address)
+    Menu::INVENTORY
+        .iter()
+        .fold(Policy::builder(Access::ReadOnly), |builder, menu| {
+            builder.allow(*menu)
+        })
         .build()
         .expect("a read-only policy of allowable menus builds")
 }
@@ -254,7 +174,8 @@ fn records(reply: &Reply) -> Option<&Records> {
     reply.records()
 }
 
-/// Read and print the five data points.
+/// Read every menu of the inventory, and print the five data points and what lies beside
+/// them.
 async fn inventory<T: Transport>(session: &mut Session<T>) -> Result<(), String> {
     println!("version:   {}", session.facts().version());
     if let Some(key) = session.facts().host_key() {
@@ -267,6 +188,7 @@ async fn inventory<T: Transport>(session: &mut Session<T>) -> Result<(), String>
     }
 
     let routerboard = read(session, Menu::SystemRouterboard).await?;
+    let resource = read(session, Menu::SystemResource).await?;
     let board = records(&routerboard)
         .and_then(|r| r.records().first())
         .filter(|r| r.text("routerboard") != Some("no"));
@@ -278,7 +200,6 @@ async fn inventory<T: Transport>(session: &mut Session<T>) -> Result<(), String>
             text(record, "revision")
         ),
         None => {
-            let resource = read(session, Menu::SystemResource).await?;
             if let Some(record) = records(&resource).and_then(|r| r.records().first()) {
                 println!(
                     "model:     {} ({}; no routerboard)",
@@ -287,6 +208,21 @@ async fn inventory<T: Transport>(session: &mut Session<T>) -> Result<(), String>
                 );
             }
         }
+    }
+
+    // The licence: `software-id` and `nlevel` on hardware and x86, `system-id` and `level`
+    // on CHR. Its `password` is a secret field, redacted by this policy, and not printed.
+    let licence = read(session, Menu::SystemLicense).await?;
+    if let Some(record) = records(&licence).and_then(|r| r.records().first()) {
+        let (id, level) = match record.get("system-id") {
+            Some(_) => ("system-id", "level"),
+            None => ("software-id", "nlevel"),
+        };
+        println!(
+            "licence:   {id} {}, {level} {}",
+            text(record, id),
+            text(record, level)
+        );
     }
 
     let interfaces = read(session, Menu::Interface).await?;
@@ -323,6 +259,46 @@ async fn inventory<T: Transport>(session: &mut Session<T>) -> Result<(), String>
                 text(record, "name"),
                 text(record, "mode"),
                 text(record, "slaves")
+            );
+        }
+    }
+
+    let vlans = read(session, Menu::InterfaceVlan).await?;
+    if let Some(all) = records(&vlans) {
+        println!("\nVLANs ({}):", all.records().len());
+        for record in all.records() {
+            println!(
+                "  {:<20} id {:<6} on {}",
+                text(record, "name"),
+                text(record, "vlan-id"),
+                text(record, "interface")
+            );
+        }
+    }
+
+    let bridges = read(session, Menu::InterfaceBridge).await?;
+    let bridge_ports = read(session, Menu::InterfaceBridgePort).await?;
+    if let Some(all) = records(&bridges) {
+        println!("\nbridges ({}):", all.records().len());
+        for record in all.records() {
+            println!(
+                "  {:<20} vlan-filtering {:<4} protocol {}",
+                text(record, "name"),
+                text(record, "vlan-filtering"),
+                text(record, "protocol-mode")
+            );
+        }
+    }
+    if let Some(all) = records(&bridge_ports) {
+        println!("\nbridge ports ({}):", all.records().len());
+        for record in all.records() {
+            println!(
+                "  {:<20} in {:<16} pvid {:<6} hw {:<4} state {}",
+                text(record, "interface"),
+                text(record, "bridge"),
+                text(record, "pvid"),
+                text(record, "hw"),
+                state(all, record)
             );
         }
     }
@@ -367,7 +343,7 @@ async fn run(args: Args) -> Result<(), String> {
             key,
             password_stdin,
         } => {
-            let password = read_password(password_stdin)?;
+            let password = password::read_password(password_stdin)?;
             let mut options = ConnectOptions::new(host, user, password, key);
             options.port = args.port;
             options.ssh_policy = args.ssh_policy;
