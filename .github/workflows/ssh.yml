@@ -3,8 +3,9 @@
 # The build with the `russh-transport` feature: clippy, the tests (the SSH algorithm
 # tests and the loopback tests against an in-process SSH server among them), the
 # doctests that need the feature, and the documentation with warnings as errors. It
-# runs when any source file, a test, an example, the manifest or this workflow
-# change: the transport builds on the whole crate.
+# runs when any source file, a test, an example, the manifest, the README or the guide,
+# whose code blocks are doctests, or this workflow change: the transport builds on the
+# whole crate.
 #
 # The same steps as .gitea/workflows/ssh.yml, in the same rust:1-trixie container;
 # only the checkout differs, and the `permissions` block, which only GitHub has.
@@ -19,6 +20,8 @@ on:
       - "examples/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "README.md"
+      - "docs/Usage.md"
       - ".github/workflows/ssh.yml"
       - ".gitea/workflows/ssh.yml"
   pull_request:
@@ -28,6 +31,8 @@ on:
       - "examples/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "README.md"
+      - "docs/Usage.md"
       - ".github/workflows/ssh.yml"
       - ".gitea/workflows/ssh.yml"
 

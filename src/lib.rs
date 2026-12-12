@@ -425,6 +425,16 @@ pub mod session;
 pub mod transport;
 mod wire;
 
+// The code blocks of the README and the guide are doctests, so a block that no longer
+// compiles fails `cargo test --doc`. The guide's blocks connect, so they need the transport.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+#[cfg(all(doctest, feature = "russh-transport"))]
+#[doc = include_str!("../docs/Usage.md")]
+struct UsageDoctests;
+
 /// The crate version, for consumers that surface component versions. Which floor,
 /// catalogue and sensitive-field list it carries is in `CHANGELOG.md`; the policy in
 /// force can be read back through [`Policy::describe`]. Mirrors `Cargo.toml`.

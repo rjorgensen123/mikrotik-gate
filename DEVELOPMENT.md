@@ -225,6 +225,11 @@ name an operation other than the read, that a menu the catalogue lacks cannot be
 `Output` cannot be read and that neither a `Command` nor an `Authorized` can be built outside the
 crate.
 
+The code blocks of `README.md` and `docs/Usage.md` are doctests too: `src/lib.rs` includes both
+documents in items that exist only under `cfg(doctest)`, the guide's only with `russh-transport`,
+because its blocks connect. A block that no longer compiles fails `cargo test --doc`; blocks that
+connect to a device are `no_run`, and blocks that are not Rust are fenced as what they are.
+
 **Constructed samples are marked as constructed** in `tests/common/mod.rs`; they are built from
 the data-point survey. Captured output, when added, sits beside them and says where it came from;
 where the two disagree, the capture is right.
@@ -244,6 +249,7 @@ cargo clippy --all-targets --locked --all-features -- -D warnings
 cargo test --locked --all-targets
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc
+cargo test --locked --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 cargo deny check
 ```
@@ -260,8 +266,8 @@ each job stops after 15 minutes. Every workflow runs when its own two files chan
 
 | Workflow | Runs when these change | Steps |
 |---|---|---|
-| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, `docs/Usage.md`, the workflows | fmt, clippy, tests and doctests — default build |
-| `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, its own files | clippy, tests and doctests with `russh-transport`; `cargo doc` with every feature, warnings as errors |
+| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, `docs/Usage.md`, `README.md` (its code blocks are doctests), the workflows | fmt, clippy, tests and doctests — default build |
+| `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `README.md` and `docs/Usage.md` (their code blocks are doctests), its own files | clippy, tests and doctests with `russh-transport`; `cargo doc` with every feature, warnings as errors |
 | `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml`, its own files; and weekly, for advisories published against an unchanged lock file | `cargo deny check`, the archive checked against its SHA-256 |
 
 A change to documents, the specification or other Markdown that no test reads runs no Rust

@@ -3,7 +3,8 @@
 # The default build, without the SSH transport: format, clippy, the tests and the
 # doctests. It runs when the code, the tests, the example or the manifest change, and when
 # a file a test reads changes: the changelog, SECURITY.md, the third-party list,
-# docs/API.md, docs/Usage.md and the workflows themselves.
+# docs/API.md, docs/Usage.md, the README, whose code blocks are doctests, and the
+# workflows themselves.
 #
 # The same steps as .github/workflows/rust.yml, in the same rust:1-trixie container;
 # only the checkout differs.
@@ -24,6 +25,7 @@ on:
       - "THIRD_PARTY_LICENSES.md"
       - "docs/API.md"
       - "docs/Usage.md"
+      - "README.md"
       - ".github/workflows/**"
       - ".gitea/workflows/**"
   pull_request:
@@ -38,6 +40,7 @@ on:
       - "THIRD_PARTY_LICENSES.md"
       - "docs/API.md"
       - "docs/Usage.md"
+      - "README.md"
       - ".github/workflows/**"
       - ".gitea/workflows/**"
 

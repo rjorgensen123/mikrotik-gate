@@ -56,7 +56,7 @@ async fn enroll() -> Result<(), GateError> {
 }
 ```
 
-```text
+```sh
 cargo run --example inventory --features russh-transport -- --enroll 192.0.2.1
 ```
 

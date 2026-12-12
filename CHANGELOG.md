@@ -18,6 +18,8 @@ Every notable change to this crate is recorded here. The format follows
 - `deny.toml` also bans `openssl-sys` and wildcard requirements and denies unsoundness advisories.
 - CI runs each workflow when its own files change, runs the feature doctests and `cargo doc`, and
   audits dependencies weekly.
+- The code blocks of `README.md` and `docs/Usage.md` are compiled as doctests, and CI runs them
+  when either document changes.
 - `Menu::may_be_absent` returns the list of path words an absent menu's error may name
   (`&'static [&'static str]`, empty for most menus), no longer one optional word.
 - Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,
