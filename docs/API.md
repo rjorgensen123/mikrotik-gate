@@ -511,6 +511,11 @@ no clock. A transport the consumer writes gets the same guarantees: it cannot ob
 the policy did not allow, and what it returns goes through the parser and redaction. The crate's
 own implementation is `russh_transport::RusshTransport`.
 
+A transport that ends an output `OutputEnd::TimedOut` sets `op` to `TimeoutError::REQUEST` when
+its time limit for the command ran out — on a read, `recovery()` is then `Retry` and the session
+stays usable; on the version read at open, `Reconnect` — or to `TimeoutError::SESSION_TTL` when
+the session's lifetime ran out: `Reconnect`. `limit` is the limit that ran out.
+
 `Output::new` is how a transport returns what the device wrote, bound to the command it was
 given; `Command::as_str` is the line to send. **An output is read only as the answer to its own
 command**: `Authorized::read` refuses an output bound to another command as
@@ -881,7 +886,9 @@ no value is ever in it.
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
 `HostKey::fingerprint_only`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
-`std::error::Error`, so `?` carries it into an application's error type. Its message never
+`std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
+It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
+parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
 echoes a fingerprint, a pin or a password; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
