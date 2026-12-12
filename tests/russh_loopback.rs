@@ -52,6 +52,9 @@ const ENDS_WITHOUT_STATUS: &str = "ends-without-status";
 /// answers every later exec as for `ENDS_WITHOUT_STATUS`.
 const ONE_CHANNEL_AT_A_TIME: &str = "one-channel-at-a-time";
 
+/// The user for whom the server refuses every channel, for want of resources.
+const NO_RESOURCES: &str = "no-resources";
+
 /// The user for whom the server answers an exec with `ANSWER` and end-of-file, and holds
 /// the channel open with neither an exit status nor a close.
 const SENDS_ONLY_EOF: &str = "sends-only-eof";
@@ -96,7 +99,7 @@ impl russh::server::Handler for Server {
         reply: ChannelOpenHandle,
         _: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        if self.held.is_some() {
+        if self.held.is_some() || self.user.starts_with(NO_RESOURCES) {
             reply.reject(ChannelOpenFailure::ResourceShortage).await;
             return Ok(());
         }
@@ -452,7 +455,8 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
 
 /// A read that is cancelled leaves no channel open: its channel is closed before the next
 /// command's is opened. The server opens one channel at a time, and would refuse the next
-/// read's channel while the cancelled one stayed open.
+/// read's channel while the cancelled one stayed open — for want of resources, which is
+/// transient.
 #[tokio::test]
 async fn a_cancelled_read_leaves_no_channel_open() {
     let (port, seen) = start().await;
@@ -488,11 +492,31 @@ async fn a_cancelled_read_leaves_no_channel_open() {
         .await
         .map_err(|e| e.to_string())
         .expect("the next read gets a channel");
-    let reply = authorized.read(output).unwrap();
+    let reply = authorized.clone().read(output).unwrap();
     assert_eq!(
         reply.single().and_then(|r| r.text("name")),
         Some("router-1")
     );
+
+    // A channel the device refuses for want of resources is transient.
+    let (port, _) = start().await;
+    let short = ConnectOptions {
+        username: NO_RESOURCES.into(),
+        ..options(port, server_pin(), PASSWORD)
+    };
+    let mut transport = RusshTransport::connect(short)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    match transport.run(authorized.command()).await {
+        Err(
+            e @ GateError::Transport(TransportError::Refused {
+                resource_shortage: true,
+                ..
+            }),
+        ) => assert_eq!(e.recovery(), Recovery::ReconnectLater),
+        other => panic!("expected a refused channel, got {other:?}"),
+    }
 }
 
 /// A read the device never answers ends at the per-request limit: a `Timeout` of `request`
