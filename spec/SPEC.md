@@ -338,9 +338,10 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   that must work identically on v6 and v7; the implementation must establish which. Of that read,
   only the `version` field is kept, as a fact of the session, as the device wrote it, channel
   included [DP §2]. The rest is discarded: none of its values is returned or logged; a failed
-  version read carries only the masked shape of the output (section 9.2). This is the one read
-  the crate makes that the consumer did not request. It is needed because the commands the crate
-  builds may differ between versions (section 6.3). If it fails, the session does not open.
+  version read carries only the masked shape of the output, or the console's recognised error
+  line (section 9.2). This is the one read the crate makes that the consumer did not request. It
+  is needed because the commands the crate builds may differ between versions (section 6.3). If
+  it fails, the session does not open.
 - **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
   for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
   not clamped. When the session's lifetime runs out, it says so with an error distinct from a
@@ -594,7 +595,7 @@ Without parsing text, the consumer must be able to tell:
 
 | Case | Meaning | What the device saw |
 |---|---|---|
-| **Policy** | The consumer's policy refused the request, or a policy could not be built (a floor menu named, an access level that is not implemented) | Nothing |
+| **Policy** | The consumer's policy refused the request, a policy could not be built (a floor menu named, an access level that is not implemented), or a read was handed the output of another command | Nothing; for the output of another command, that command |
 | **Transport** | The network, SSH, negotiation, authentication or the host key failed | A connection, and the command only when the failure came while it ran (the device refused the command's channel, the channel or connection closed, or a network failure on an established connection) |
 | **Device** | The device refused or failed the command, in an error form the implementation has established | The command |
 | **Protocol** | The device's output could not be placed: a form the crate does not know, or text it cannot read with certainty | The command |
@@ -662,9 +663,10 @@ tests call the crate's own code directly, as production calls it, on constructed
   disagree, the capture is right and the constructed one is corrected.
 - **Hostile output.** Truncated output, records that do not end, values with quotes, `=`,
   commas, line breaks and non-ASCII bytes, escapes the form does not define, terminal escape
-  sequences, wrapped lines, output larger than the bound, "bad command" errors for paths other
-  than the one the catalogue allows to be missing, and output that matches no known case. Each
-  must give an error, never a reply, and no error may carry the unparsed text.
+  sequences, lines wrapped other than the way the form is documented to wrap them
+  (DEVELOPMENT.md), output larger than the bound, "bad command" errors for paths other than the
+  one the catalogue allows to be missing, and output that matches no known case. Each must give
+  an error, never a reply, and no error may carry the unparsed text.
 - **The policy.** No policy the public surface can build opens a floor menu. An empty policy
   authorizes nothing. A refused request gets no command, so it has nothing to send.
 - **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that

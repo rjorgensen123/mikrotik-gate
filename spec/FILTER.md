@@ -196,7 +196,7 @@ in (section 13):
 | `/interface`, `/interface/ethernet`, `/interface/bonding` | no | no | `lacp-user-key` is ordinary |
 | `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port` | no | no | |
 | `/ip/address` | no | no | |
-| `/ipv6/address` | no | `ipv6` | |
+| `/ipv6/address` | no | `ipv6`, `address` | |
 | `/radius` | yes: `secret` | no | |
 | `/snmp/community` | yes: the SNMP v3 passwords | no | `name` is shown (above) |
 
