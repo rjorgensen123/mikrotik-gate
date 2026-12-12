@@ -167,8 +167,8 @@ once, and each record's duplicate check is its own — and the output is bounded
 
 How errors are read (`parse::device_message`): the whole output, one line, is
 `bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions` or
-`not enough permissions (<n>)`, each with an optional ` (line <n> column <n>)`. `bad command name <word>` with exactly the menu's
-`may_be_absent` word is the absent outcome; every other recognised line is a device error, and
+`not enough permissions (<n>)`, each with an optional ` (line <n> column <n>)`. `bad command name <word>` with exactly one of the
+menu's `may_be_absent` words is the absent outcome; every other recognised line is a device error, and
 anything else a protocol error. An exit status other than 0 with output that is not a recognised
 line is a protocol error, never records and never the absent outcome.
 
@@ -180,7 +180,7 @@ whether the forms hold on a given version:
 - `print detail` quotes every string value, on v6 and v7, and escapes `"`, `\` and non-ASCII
   bytes in the console's escapes;
 - the console wraps detail lines between fields, and cuts a token or a comment only as above
-  (assumptions 13, 23 and 24 below say what published output shows);
+  (assumptions 13, 23, 24 and 28 below say what published output shows);
 - the absent menus answer `bad command name routerboard`, `bad command name address` (or
   `ipv6`) and `bad command name key`, on standard output or standard error, as the whole output;
 - `/system routerboard print`, `/system identity print` and `/system resource print` print one
@@ -209,9 +209,9 @@ forms is the parser's side of the same assumptions.
 | 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
 | 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
 | 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
-| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error — or, when the line begins with a field after an unquoted value, `Protocol`: `Report` |
+| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error — or, when it begins with a field name and `=` after an unquoted value, `Protocol`: `Report` |
 | 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
-| 15 | A missing menu answers `bad command name <word>` with the catalogue's word, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
+| 15 | A missing menu answers `bad command name <word>` with one of the catalogue's words, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
 | 16 | Quoted values escape `"` and `\`, and write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
 | 17 | `slaves` in `/interface/bonding` holds the member names separated by commas, empty for none | the guidance and the examples only | the crate returns the value as printed; an application's split gives the wrong members |
 | 18 | `/interface` gives `type` on v6 as on v7 | the guidance and the examples only | `Record::text("type")` is `None` |
@@ -224,6 +224,7 @@ forms is the parser's side of the same assumptions.
 | 25 | A `Flags:` legend is `L - meaning` entries, each flag a letter or `*`, on one line or wrapped onto more. Published v7 output of a menu outside the catalogue (`/ip route`) shows a legend line cut short with `>` and a flag `+` | `parse::parse_list` | `Protocol`: `Report` |
 | 26 | A line's last token is whole, or cut as assumption 13 says. Output in a wide terminal shows a line's last token cut short with `>` and not continued; exec output has not shown it | `parse::parse_list` | a quoted value so cut is `Protocol`: `Report`; an unquoted one comes back as the cut text with its `>`: a wrong value, no error |
 | 27 | Every record of a list begins with its number. Published v7 output of a menu outside the catalogue (`/ip route`) prints dynamic records without one, the flags in its place | `parse::parse_list` | `Protocol`: `Report`: after the blank line that separates records, such a line is a continuation whose flags are no field |
+| 28 | The rest of a token the console cuts stands on the next line, deeper than the record's field column. Published v6 output, and some published v7 output, put it at the column equal to the length of the field's `name=`; other published v7 output puts it at a fixed column deeper than the fields. The crate relies only on the rest standing deeper than the record's fields, after a full line | `parse::parse_list` | a cut whose rest is not deeper than the fields: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report` |
 
 ## Build forms
 

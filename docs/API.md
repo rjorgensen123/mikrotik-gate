@@ -660,9 +660,11 @@ The parser is crate-internal. It reads:
   continues it with one space. A token the console cuts at the line's end — the line ends with
   it, no space after, and the next line goes on with it indented deeper than the record's fields
   (where its first field, or its `;;;` marker, begins) — is joined back with no separator, a
-  quoted one included. Before the first field, a line indented to where the comment's text
-  began continues the comment, joined by a space, and a further `;;;` line adds a line to it,
-  joined by a line feed;
+  quoted one included. Outside a quote, such a next line that begins with a field name and `=`
+  fails the reply: it could be the value's rest or a field. Before the first field, a line
+  indented to where the comment's text began continues the comment, joined by a space — unless
+  its first token is a field name and `=`, which fails the reply — and a further `;;;` line adds
+  a line to it, joined by a line feed;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
   optional `;;;` comment line;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
@@ -681,7 +683,8 @@ The forms cannot tell every case apart, and in these the reply is not what the d
 - **A break read as a cut.** A line that ends in an unquoted value with no space after it,
   followed by a line indented deeper than the record's fields, is read as a token the device cut
   there: where the device broke the line between two words of the value instead, they come back
-  joined with no space — a wrong value, no error.
+  joined with no space — a wrong value, no error — or, when the second word begins with a field
+  name and `=`, the reply fails (`Protocol`).
 - **A value cut short with `>`.** An unquoted value the device cut short with `>` and did not
   continue, as published output in a wide terminal shows, comes back as the cut text with its
   `>` — a wrong value, no error; a quoted one so cut fails the reply (`Protocol`).

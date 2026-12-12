@@ -129,7 +129,8 @@ impl Record {
 
     /// The record's comment, which the device prints after `;;;`. In the list form it begins
     /// on the record's first line: a line indented to where its text began continues it,
-    /// joined by one space, and a further `;;;` line adds a line, joined by a line feed. In
+    /// joined by one space — one that begins with a field name and `=` fails the reply — and
+    /// a further `;;;` line adds a line, joined by a line feed. In
     /// the properties form it is one line before the first property; published output shows
     /// one in `/system routerboard print` after a firmware upgrade. It is free text, each line
     /// with its trailing spaces removed; it is never redacted (see [`crate::redact`]).
