@@ -8,8 +8,8 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [Unreleased]
 
-An entry marked **Breaking:** needs a change in an application built on 0.1.0-rc1, or changes
-what such an application sees; it says what to change.
+An entry marked **Breaking:** needs a change in the code or the error handling of an application
+built on 0.1.0-rc1; it says what to change.
 
 ### Changed
 
@@ -66,24 +66,22 @@ what such an application sees; it says what to change.
 
 ### Fixed
 
-- **Breaking:** An exit status other than 0, with output that is not a console error the crate
-  recognises, is a protocol error that names the status: empty output with status 1 was read as
-  a menu without records. The application gets `Protocol` (`Report`) where it got no records.
-- **Breaking:** A `Flags:` legend that repeats a letter or holds more than 64 entries is a
-  protocol error, and flags are checked against the legend in constant time: a hostile legend
-  no longer makes one reply cost minutes of CPU. Such output is `Protocol` (`Report`) where it
-  gave records.
-- **Breaking:** Without a `Flags:` legend, only upper-case letters and `*` are read as flags: a
-  word such as `disabled` in the flag column is `Protocol` (`Report`), no longer read as flags.
-- **Breaking:** A value the console cuts inside a token — the line full, the rest on the next
-  line indented deeper than the record's fields — reads as the device's one value: an unquoted
-  one was joined with a space that is not in it, and comes back without it; a quoted one failed
-  the reply. Published output shows the default `advertise` of a v7 gigabit port cut so.
-- **Breaking:** `/ipv6/address` is `Reply::Absent` when a v6 device without the IPv6 package
-  answers `bad command name address`, as published output shows, not only `… ipv6`; it was a
-  `Device` error, and an application handles it as the absent menu.
-- **Breaking:** A `;;;` line before the properties of a single-record menu is the record's
-  comment, in `Record::comment`, no longer a protocol error: published output shows one in
+- An exit status other than 0, with output that is not a console error the crate recognises, is
+  a protocol error that names the status: empty output with status 1 was read as a menu without
+  records.
+- A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error, and
+  flags are checked against the legend in constant time: a hostile legend made one reply cost
+  minutes of CPU.
+- Without a `Flags:` legend, only upper-case letters and `*` are read as flags: a word such as
+  `disabled` in the flag column is a protocol error, no longer read as flags.
+- A value the console cuts inside a token — the line full, the rest indented deeper than the
+  record's fields — reads as one value: an unquoted one was joined with a space, a quoted one
+  failed the reply. Published output shows a v7 gigabit port's default `advertise` cut so.
+- `/ipv6/address` is `Reply::Absent` when a v6 device without the IPv6 package answers
+  `bad command name address`, as published output shows, not only `… ipv6`; it was a `Device`
+  error.
+- A `;;;` line before the properties of a single-record menu is the record's comment, in
+  `Record::comment`, no longer a protocol error: published output shows one in
   `/system routerboard print` after a firmware upgrade.
 - A command over SSH has completed once end-of-file has come and either the exit status or the
   channel's close: a device that sends no exit status could not be read.
@@ -103,8 +101,8 @@ what such an application sees; it says what to change.
   field name and `=` fails the reply: it was read as comment text, a secret with it.
 - In the masked shape, a secret's cut piece, the close of its carried quote to the end of its
   token, or a word joined to it that fails the reply is `[redacted]`: it showed by class.
-- The parser keeps, of each line, only what the masked shape can show: a line of very many
-  words cost many times the output in memory.
+- The parser and the masked shape keep, of each line, only what the shape can show: a line of
+  very many words cost many times the output in memory.
 
 ## [0.1.0-rc1] — 2026-12-11
 
