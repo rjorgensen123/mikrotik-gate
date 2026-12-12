@@ -929,7 +929,9 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   russh's post-quantum key exchanges, `russh::Preferred::DEFAULT` — and so this crate's list —
   includes them; `algorithms()` reports the lists as built.
 - **`algorithms`** returns the four lists a connection offers for `key_type` and `ssh_policy`,
-  in order of preference, by SSH name; `Algorithms` holds them.
+  in order of preference, by SSH name; `Algorithms` holds them. They are public so an
+  application can show an operator exactly what an `SshPolicy` offers — what `Legacy` adds to
+  `Modern`, say — before `Legacy` is chosen for a device.
 - **`observe_host_key`** takes no credential and no read policy: it runs the key exchange, keeps the
   key the device presented and disconnects. It pins nothing. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`

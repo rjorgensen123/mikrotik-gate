@@ -63,7 +63,9 @@ fn connect_io_err(e: impl std::fmt::Display) -> GateError {
     })
 }
 
-/// The algorithm lists a connection offers, each in order of preference, by SSH name.
+/// The algorithm lists a connection offers, each in order of preference, by SSH name, as
+/// [`algorithms`] reports them: so an application can show an operator exactly what an
+/// [`SshPolicy`] offers before `Legacy` is chosen for a device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Algorithms {
@@ -80,6 +82,10 @@ pub struct Algorithms {
 /// The lists a connection offers: russh's defaults with the host-key algorithms
 /// restricted to `key_type` — all of them for `None`, as the enrollment probe offers —
 /// and the algorithms `ssh_policy` adds after the defaults of their kind.
+///
+/// It sends nothing: it lets an application show an operator exactly what an
+/// [`SshPolicy`] offers — what `Legacy` adds to `Modern`, say — before `Legacy` is chosen
+/// for a device.
 pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algorithms {
     let preferred = preferred(key_type, &ssh_policy.extra_algorithms());
     let names = |list: &[russh::kex::Name]| {
