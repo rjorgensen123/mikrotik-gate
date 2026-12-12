@@ -13,7 +13,8 @@ trusted to do it responsibly.**
 - **License:** MIT or Apache-2.0, at your choice
 - **Devices:** MikroTik RouterOS v6 and v7
 - **Transport:** SSH, behind the `russh-transport` feature; without it the crate builds the
-  policy, the catalogue, the parser and redaction alone
+  catalogue, the policy, the parser and redaction, and the session over a transport of the
+  consumer's
 - **Secrets:** the device password is taken *only* as a `krypto` secret type. The SSH layer
   needs it as text for the login: one transient copy is made there and wiped after use, and
   the SSH library holds its own while it logs in

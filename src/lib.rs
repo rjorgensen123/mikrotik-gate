@@ -37,7 +37,8 @@
 //! ```
 //!
 //! The feature `russh-transport` is the SSH transport; without it the crate builds the
-//! policy, the parser and redaction alone. Any tokio runtime works: `rt-multi-thread` for
+//! catalogue, the policy, the parser and redaction, and the session over a transport of the
+//! consumer's. Any tokio runtime works: `rt-multi-thread` for
 //! `#[tokio::main]`'s default multi-thread runtime, or `rt` alone for
 //! `#[tokio::main(flavor = "current_thread")]`. [`SecretString`] and its error,
 //! [`SecretError`], are re-exported: no `krypto` line is needed. The connect and read
@@ -81,8 +82,9 @@
 //! RouterOS device presents one host key, of its configured type: Ed25519 on new
 //! installations, RSA kept on upgraded ones. At each session, parse the stored text with
 //! `stored.parse::<HostKey>()?`. A changed key, or a device that no longer offers the pinned
-//! key type, fails with [`Recovery::ReEnroll`] before the password is sent: pin the new key
-//! only after an operator has confirmed it.
+//! key type, fails with [`Recovery::ReEnroll`] before the password is sent (unless
+//! `suggests_legacy()`: an RSA pin on a device offering only `ssh-rsa`, `UseLegacy`): pin the
+//! new key only after an operator has confirmed it.
 //!
 //! Where the device shows its own fingerprint: MikroTik's manual documents a read-only
 //! `host-key-fingerprint` in `/ip/ssh/print` from RouterOS 7.25 on
