@@ -625,15 +625,14 @@ Device text reaches the consumer only through the strict parser.
 - **Anything else is dropped** — an incomplete tail, text the parser could not place, output past
   the bound. The error says only how much was dropped and where: its length, and its position in
   the output.
-- **A protocol error may carry the masked shape of what it could not read**, so a format mismatch
-  can be fixed from a log: the offending line and the line before it, bounded in length, every
-  byte replaced by a character of its class and lengths kept. What stays is decided by an
-  allow-list, never by guessing what is data: on a line the parser itself accepted as a record's
-  start or a property, its record number, flag letters of the reply's own legend right after it
-  and the field names the catalogue lists for that menu at a field's place; and the form's own
-  punctuation. Standard error, comment text and continuation lines are masked whole. A secret's
-  value shows neither its length nor its characters' classes, and in a menu that holds secrets
-  no value does. The masked shape is allowed; values never are.
+- **A protocol error may carry the masked shape of what it could not read**, because a format
+  mismatch on a device the developer cannot see has to be fixable from the application's log,
+  and that log must hold no device data. The shape may reveal the structure around the failure —
+  where it is, how the lines are laid out, and what the crate itself defines or the parser
+  accepted as structure — with every other byte reduced to its class. It may not reveal a value.
+  What stays is decided by an allow-list, never by guessing what is data, and a secret, or any
+  value in a menu that holds secrets, shows neither its length nor its characters' classes. The
+  masked shape is allowed; values never are.
 
 ### 9.3 Failing closed
 

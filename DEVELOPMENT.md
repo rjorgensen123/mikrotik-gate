@@ -65,6 +65,28 @@ spec/                 the specification, the policy model and the surveys (not p
   It keeps the channel of the command in progress: russh's channel does not close when dropped,
   so a cancelled `run` leaves it there, and the next `run`, or `close`, closes it first.
 
+### The masked shape
+
+What `ProtocolError::shape` keeps of output the parser could not read (SPEC §9.2 says why);
+`parse::shape` builds it, from an allow-list the session fills from the catalogue and the
+parser's failure:
+
+- The offending line and the one before it, every byte replaced by its class (`a` letter, `9`
+  digit, `*` other, `^` control), lengths kept, each line cut at 200 characters of the masked text
+  — so a cut never depends on the length of what was redacted.
+- Structure shows only on a line the parser accepted as a record's start or a property, and only
+  up to where it stopped: in the list form the record number, the legend's flag letters right
+  after it (a word of at most four), `;;;` with its comment masked, and each field name the
+  catalogue lists for the menu directly before its `=`; in the properties form a catalogued name
+  as the line's first word, directly before its `:`. `=`, `:`, quotes, backslashes and spaces
+  stay everywhere.
+- Every other line — standard error, comment text, continuation lines — is masked whole.
+- A value of a secret field of the menu, or of a field whose name suggests a secret, is
+  `[redacted]`, without its length, and so is every word that continues it up to the next field.
+  In a secret-bearing menu so is every value, every comment and every line, or rest of a line,
+  without structure.
+- A quote is followed to its close, so nothing inside a value can pass as a name.
+
 ## The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
