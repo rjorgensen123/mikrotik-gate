@@ -8,12 +8,43 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [Unreleased]
 
+An entry marked **Breaking:** needs a change in an application built on 0.1.0-rc1, or changes
+what such an application sees; it says what to change.
+
 ### Changed
 
+- **Breaking:** `Output::new` takes the `&Command` the output answers as its first argument; a
+  `Transport` passes the command `run` was given. `Authorized::read` and the version read refuse
+  an output of another command as `PolicyError::OutputOfAnotherCommand`: one menu's secrets
+  could be shown by reading its output under another menu's authorization.
+- **Breaking:** `TransportError::Refused` is a struct variant,
+  `Refused { detail, resource_shortage }`; a pattern on it names its fields or `..`. A channel
+  the device refuses for want of resources is transient, `ReconnectLater`, no longer `FixConfig`.
+- **Breaking:** `Menu::may_be_absent` returns the list of path words an absent menu's error may
+  name (`&'static [&'static str]`, empty for most menus), no longer one optional word; code that
+  read the `Option` reads the list.
+- **Breaking:** `Dropped` is `#[non_exhaustive]`, so fields can be added to it: outside the
+  crate it cannot be built with a struct literal, and a pattern on it ends with `..`.
+- **Breaking:** `Reply::single()` gives `Some` only when the reply holds exactly one record; it
+  gave a list menu's first record. Code that wants the first record uses `rows().first()`.
+- **Breaking:** A channel closed before end-of-file, and an exit signal, are `Transport(Closed)`
+  with recovery `Reconnect`, no longer `Retry`, since the device may fail the same way at every
+  attempt; an application that retried on them opens a new session.
+- **Breaking:** A bad host-key signature in the key exchange is `UnusableHostKey` (`Report`)
+  from `connect` too, no longer `HostKey` with "re-enroll": it does not show which key the
+  device has. An application that re-enrolled on it reports it.
+- **Breaking:** `Device` errors of kind `BadCommand` say to report them with the device's
+  version, no longer that the version lacks the menu, and `UnusableHostKey` without
+  `certificate` says that no key was accepted and no password was sent; an application that
+  matched the text matches the kind or the variant.
+- **Breaking:** `tokio` is asked only for the features the crate uses, `net` and `time`; an
+  application that used another tokio feature through this crate names it in its own `tokio`
+  line.
 - `krypto` is held to exactly `0.10.0-rc4`, since the crate re-exports its `SecretString`; the
   other dependencies name the release `Cargo.lock` holds.
-- `tokio` is asked only for the features the crate uses, `net` and `time`.
-- The package holds only the files `include` names; CI, spec and development files no longer ship.
+- The package holds only the files `include` names; `DEVELOPMENT.md`, `CONTRIBUTING.md`,
+  `deny.toml`, `.cargo/` and the documents other than `docs/API.md` and `docs/Usage.md` no
+  longer ship.
 - docs.rs marks each item of the `russh-transport` feature with the feature.
 - `deny.toml` also bans `openssl-sys` and wildcard requirements and denies unsoundness advisories.
 - CI runs each workflow when its own files change, runs the feature doctests and `cargo doc`, and
@@ -24,16 +55,9 @@ Every notable change to this crate is recorded here. The format follows
   ports and the licence included. Both examples share one password reader, for Unix terminals.
 - The enrollment guidance names where MikroTik's manual documents the device's own host-key
   fingerprint: `host-key-fingerprint` in `/ip/ssh/print`, from RouterOS 7.25.
-- `Menu::may_be_absent` returns the list of path words an absent menu's error may name
-  (`&'static [&'static str]`, empty for most menus), no longer one optional word.
 - Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,
   `denied-oids` in `/snmp/community` (both secret-bearing, so they were redacted as unknown),
   eleven `/interface/bridge` fields and `external-fdb` in `/interface/bridge/port`.
-- `Dropped` is `#[non_exhaustive]`, so fields can be added to it.
-- `Reply::single()` gives `Some` only when the reply holds exactly one record; it gave a list
-  menu's first record.
-- A bad host-key signature in the key exchange is `UnusableHostKey` (`Report`), no longer
-  `HostKey` with "re-enroll": it does not show which key the device has.
 - The documentation and the specification state device behaviour the crate relies on as
   assumptions; `DEVELOPMENT.md` lists each with the error an application sees if it is wrong.
 - The masked shape of a protocol error is built from what the parser read, not from a second
@@ -42,39 +66,36 @@ Every notable change to this crate is recorded here. The format follows
 
 ### Fixed
 
-- `Output::new` takes the `Command` the output answers, and `Authorized::read` refuses an output
-  of another command as `PolicyError::OutputOfAnotherCommand`: one menu's secrets could be shown
-  by reading its output under another menu's authorization. The version read checks the same.
-- An exit status other than 0, with output that is not a console error the crate recognises, is
-  a protocol error that names the status: empty output with status 1 was read as a menu without
-  records.
+- **Breaking:** An exit status other than 0, with output that is not a console error the crate
+  recognises, is a protocol error that names the status: empty output with status 1 was read as
+  a menu without records. The application gets `Protocol` (`Report`) where it got no records.
+- **Breaking:** A `Flags:` legend that repeats a letter or holds more than 64 entries is a
+  protocol error, and flags are checked against the legend in constant time: a hostile legend
+  no longer makes one reply cost minutes of CPU. Such output is `Protocol` (`Report`) where it
+  gave records.
+- **Breaking:** Without a `Flags:` legend, only upper-case letters and `*` are read as flags: a
+  word such as `disabled` in the flag column is `Protocol` (`Report`), no longer read as flags.
+- **Breaking:** A value the console cuts inside a token — the line full, the rest on the next
+  line indented deeper than the record's fields — reads as the device's one value: an unquoted
+  one was joined with a space that is not in it, and comes back without it; a quoted one failed
+  the reply. Published output shows the default `advertise` of a v7 gigabit port cut so.
+- **Breaking:** `/ipv6/address` is `Reply::Absent` when a v6 device without the IPv6 package
+  answers `bad command name address`, as published output shows, not only `… ipv6`; it was a
+  `Device` error, and an application handles it as the absent menu.
+- **Breaking:** A `;;;` line before the properties of a single-record menu is the record's
+  comment, in `Record::comment`, no longer a protocol error: published output shows one in
+  `/system routerboard print` after a firmware upgrade.
 - A command over SSH has completed once end-of-file has come and either the exit status or the
-  channel's close: a device that sends no exit status could not be read. A channel closed before
-  end-of-file, and an exit signal, are `Transport(Closed)` with recovery `Reconnect`, no longer
-  `Retry`, since the device may fail the same way at every attempt.
+  channel's close: a device that sends no exit status could not be read.
 - A cancelled read no longer leaves its SSH channel open on the device: the transport closes it
   before the next command's channel is opened, or at `close`.
-- `TransportError::Refused` is a struct variant with `detail` and `resource_shortage`; a channel
-  the device refuses for want of resources is transient, `ReconnectLater`, no longer `FixConfig`.
-- A `Flags:` legend that repeats a letter or holds more than 64 entries is a protocol error,
-  and flags are checked against the legend in constant time: a hostile legend no longer makes
-  one reply cost minutes of CPU.
-- `/ipv6/address` is `Reply::Absent` when a v6 device without the IPv6 package answers
-  `bad command name address`, as published output shows, not only `… ipv6`.
-- A `;;;` line before the properties of a single-record menu is the record's comment, no
-  longer a protocol error: `/system routerboard print` prints one after a firmware upgrade.
 - `Dropped` begins where the unaccepted output begins: at the line of a control character, and
   at the start of a properties-form output.
-- Without a `Flags:` legend, only upper-case letters and `*` are read as flags: a word such as
-  `disabled` in the flag column is a protocol error, no longer read as flags.
 - Reading the list form takes time in proportion to the output: one record of very many fields
   no longer makes every later record cost as much.
-- A value the console cuts inside a token — the line full, the rest on the next line indented
-  deeper than the record's fields — reads as the device's one value: an unquoted one was joined
-  with a space that is not in it, and a quoted one failed the reply. The default `advertise` of a
-  gigabit port on RouterOS 7.12 and later is cut so on every 80-column exec output.
-- A `;;;` comment wrapped to the column its text began at (v7), and a second `;;;` line (v6),
-  belong to the record's comment, no longer fail the reply.
+- A `;;;` comment wrapped to the column its text began at, as published v7 output wraps it, and
+  a second `;;;` line, as published v6 output prints it, belong to the record's comment, no
+  longer fail the reply.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
 
 ## [0.1.0-rc1] — 2026-12-11
