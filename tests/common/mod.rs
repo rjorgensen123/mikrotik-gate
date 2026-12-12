@@ -284,44 +284,44 @@ Flags: X - disabled, I - invalid, D - dynamic \r
 
 /// CONSTRUCTED: `/ip address print detail without-paging` on v7 with twelve addresses: the
 /// console right-aligns the record numbers, ` 9` above `10`, and the flag column follows
-/// them (DP §6).
+/// them; continuation lines begin at the column of the first field (DP §6).
 pub const V7_IP_ADDRESSES_TWELVE: &str = "\
 Flags: X - DISABLED, I - INVALID; D - DYNAMIC; S - SLAVE \r
  0   address=10.0.0.1/24 network=10.0.0.0 interface=vlan100 \r
-      actual-interface=vlan100 \r
+     actual-interface=vlan100 \r
 \r
  1   address=10.0.1.1/24 network=10.0.1.0 interface=vlan101 \r
-      actual-interface=vlan101 \r
+     actual-interface=vlan101 \r
 \r
  2   address=10.0.2.1/24 network=10.0.2.0 interface=vlan102 \r
-      actual-interface=vlan102 \r
+     actual-interface=vlan102 \r
 \r
  3   address=10.0.3.1/24 network=10.0.3.0 interface=vlan103 \r
-      actual-interface=vlan103 \r
+     actual-interface=vlan103 \r
 \r
  4   address=10.0.4.1/24 network=10.0.4.0 interface=vlan104 \r
-      actual-interface=vlan104 \r
+     actual-interface=vlan104 \r
 \r
  5   address=10.0.5.1/24 network=10.0.5.0 interface=vlan105 \r
-      actual-interface=vlan105 \r
+     actual-interface=vlan105 \r
 \r
  6   address=10.0.6.1/24 network=10.0.6.0 interface=vlan106 \r
-      actual-interface=vlan106 \r
+     actual-interface=vlan106 \r
 \r
  7   address=10.0.7.1/24 network=10.0.7.0 interface=vlan107 \r
-      actual-interface=vlan107 \r
+     actual-interface=vlan107 \r
 \r
  8   address=10.0.8.1/24 network=10.0.8.0 interface=vlan108 \r
-      actual-interface=vlan108 \r
+     actual-interface=vlan108 \r
 \r
  9   address=10.0.9.1/24 network=10.0.9.0 interface=vlan109 \r
-      actual-interface=vlan109 \r
+     actual-interface=vlan109 \r
 \r
 10 X address=10.0.10.1/24 network=10.0.10.0 interface=vlan110 \r
-      actual-interface=vlan110 \r
+     actual-interface=vlan110 \r
 \r
 11 D address=10.0.11.1/24 network=10.0.11.0 interface=vlan111 \r
-      actual-interface=vlan111 \r
+     actual-interface=vlan111 \r
 ";
 
 /// CONSTRUCTED: `/ipv6 address print detail without-paging` on v7: a global address and
