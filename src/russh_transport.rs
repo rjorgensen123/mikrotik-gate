@@ -511,7 +511,9 @@ pub struct RusshTransport {
     handle: russh::client::Handle<ClientHandler>,
     /// The channel of the command in progress. russh's channel does not close when it is
     /// dropped, so a `run` that is cancelled leaves it here, to be closed before the next
-    /// command's channel is opened, or at `close`.
+    /// command's channel is opened, or at `close`. A channel whose opening was cancelled
+    /// before the device confirmed it never comes here: the crate cannot close it, and it
+    /// stays until the connection ends.
     channel: Option<russh::Channel<russh::client::Msg>>,
     /// The key the device presented, with its type.
     host_key: HostKey,
