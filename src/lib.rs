@@ -83,6 +83,14 @@
 //! key type, fails with [`Recovery::ReEnroll`] before the password is sent: pin the new key
 //! only after an operator has confirmed it.
 //!
+//! Where the device shows its own fingerprint: MikroTik's manual documents a read-only
+//! `host-key-fingerprint` in `/ip/ssh/print` from RouterOS 7.25 on
+//! ([`/ip ssh`](https://manual.mikrotik.com/docs/cli-reference/ip/ssh/)); the operator
+//! reads it over a path already trusted, not over the connection being enrolled. The
+//! manual does not state the value's form: the operator compares it with the `SHA256:…`
+//! the crate reports, and what it means when the two forms differ is not documented. For
+//! versions before 7.25 the manual documents no place that shows the fingerprint.
+//!
 //! # 4. The SSH policy: modern for v7, commonly legacy for v6
 //!
 //! The crate assumes RouterOS v7 devices negotiate with [`SshPolicy::Modern`], the default. **RouterOS v6

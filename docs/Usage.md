@@ -70,6 +70,13 @@ installations have an Ed25519 key, upgraded ones keep their RSA key. The probe r
 with its type; store it in the typed form (§9), which also restricts later negotiations to that
 type.
 
+**Where the device shows its own fingerprint.** MikroTik's manual documents a read-only
+`host-key-fingerprint` in `/ip/ssh/print` from RouterOS 7.25 on
+([`/ip ssh`](https://manual.mikrotik.com/docs/cli-reference/ip/ssh/)); the operator reads it over a path already trusted, not
+over the connection being enrolled. The manual does not state the value's form: the operator
+compares it with the `SHA256:…` the crate reports, and what it means when the two forms differ is
+not documented. For versions before 7.25 the manual documents no place that shows the fingerprint.
+
 ## 4. The policy
 
 The program builds its policy in its own source. The data menus of 0.1.0 are `Menu::INVENTORY`, a
@@ -315,7 +322,7 @@ SSH disconnect message.
 
 1. `observe_host_key(host, 22, None, &ssh_policy, &Timeouts::default())` — no credential is sent;
 2. show `key.to_string()` (`ssh-ed25519 SHA256:…`) to an operator, who compares it with what the
-   device shows of its own host key;
+   device shows of its own host key (§3 says where the manual documents it);
 3. store `key.to_string()`, the typed form, with the device — always; a bare
    `key.fingerprint()` is accepted only for stores that already hold that form;
 4. at each session, `stored.parse::<HostKey>()` and pass it in `ConnectOptions`.

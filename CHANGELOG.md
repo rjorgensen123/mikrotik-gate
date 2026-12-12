@@ -22,6 +22,8 @@ Every notable change to this crate is recorded here. The format follows
   when either document changes.
 - `examples/inventory.rs` allows and reads every menu of `Menu::INVENTORY`, VLANs, bridges, bridge
   ports and the licence included. Both examples share one password reader, for Unix terminals.
+- The enrollment guidance names where MikroTik's manual documents the device's own host-key
+  fingerprint: `host-key-fingerprint` in `/ip/ssh/print`, from RouterOS 7.25.
 - `Menu::may_be_absent` returns the list of path words an absent menu's error may name
   (`&'static [&'static str]`, empty for most menus), no longer one optional word.
 - Ordinary fields added from published output: `radsec-timeout` and `status` in `/radius`,

@@ -276,8 +276,12 @@ it to.
 
 The crate must accept the host-key types the RouterOS SSH server offers [MI §5]. The
 fingerprint format is the developer's choice; the requirement is that it is the form an operator
-sees in common SSH clients. The implementation must establish where RouterOS shows its own
-host-key fingerprint, so an operator can compare the observed one with the device's own.
+sees in common SSH clients. MikroTik's manual documents a read-only `host-key-fingerprint` in
+`/ip/ssh/print` from RouterOS 7.25 on ([`/ip ssh`](https://manual.mikrotik.com/docs/cli-reference/ip/ssh/)), without stating the
+value's form, and documents no place that shows the fingerprint on earlier versions. The
+implementation must establish on real devices how that value compares with the fingerprint the
+crate reports, and where an operator reads the device's own fingerprint before 7.25, so an
+operator can compare the observed key with the device's own.
 
 ### 5.5 Authentication
 
