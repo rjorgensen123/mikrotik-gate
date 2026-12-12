@@ -155,6 +155,8 @@ How the list form is read (`parse::parse_list`):
 - Before the record's first field, a line indented to the column where the comment's text began
   continues the comment, joined by one space (v7 wraps a long comment so), and a line that
   begins with `;;;` adds a line to it, joined by a line feed (v6 prints a second `;;;` line).
+  A line at that column whose first token is a field name and `=` could be the comment's text
+  or the record's first field, and fails the reply.
 - Control characters other than the line end (`\n`, or `\r\n`) fail the reply, terminal escape
   sequences included; output must end with a line end.
 

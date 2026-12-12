@@ -25,7 +25,8 @@
 //!   carried across, and the rest of the line is read as fields; outside a quote, a first
 //!   token that begins with a field name and `=` fails the reply. Before the first field, a
 //!   line indented to where the comment's text began continues the comment, joined by a
-//!   space, and a `;;;` line adds a line to it.
+//!   space — unless its first token is a field name and `=`: then the reply fails — and a
+//!   `;;;` line adds a line to it.
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
 //!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
 //!   before the first property is the record's comment.
@@ -558,6 +559,15 @@ impl List {
                     return Ok(());
                 }
                 if indent == col {
+                    // A field there could be the comment's text or the record's first
+                    // field.
+                    if field_name(&trimmed[..word_end(trimmed, 0)], b'=').is_some() {
+                        return Err(self.fail_at(
+                            "a field at the column of the comment's text",
+                            at,
+                            self.offset(trimmed, 0),
+                        ));
+                    }
                     self.comment(at, trimmed, b' ');
                     return Ok(());
                 }

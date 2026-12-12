@@ -239,6 +239,18 @@ fn wrapped_and_repeated_comments_belong_to_the_record() {
         Some("managed by CAPsMAN\nchannel: 2412/20/gn(20dBm), SSID: office, CAPsMAN forwarding")
     );
     assert_eq!(wlan.text("mac-address"), Some("E4:8D:8C:00:00:10"));
+    // A field at the column of the comment's text could be either: the reply fails.
+    let radius = allowing(&[Menu::Radius]);
+    match read(
+        &radius,
+        Menu::Radius,
+        out(" 0   ;;; uplink\r\n         secret=\"s3cr3t\" address=192.0.2.1\r\n"),
+    ) {
+        Err(GateError::Protocol(e)) => {
+            assert_eq!(e.detail, "a field at the column of the comment's text");
+        }
+        other => panic!("expected a protocol error, got {other:?}"),
+    }
 }
 
 #[test]

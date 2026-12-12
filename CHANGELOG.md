@@ -99,6 +99,8 @@ what such an application sees; it says what to change.
 - `examples/inventory.rs` no longer echoes the value of `--password=…` or of an unknown option.
 - A line that continues an unquoted value cut inside a token and begins with a field name and
   `=` fails the reply: it could be a field, and was joined to the value, a secret with it.
+- Before a record's first field, a line at the column of its comment's text that begins with a
+  field name and `=` fails the reply: it was read as comment text, a secret with it.
 
 ## [0.1.0-rc1] — 2026-12-11
 
