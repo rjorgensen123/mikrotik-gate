@@ -433,7 +433,9 @@ by guessing. Each path is classified on its own (FILTER §5), since the fields d
 - **By platform where the form differs.** A menu whose form differs between platforms rather
   than versions has an entry for each, chosen by the `architecture-name` read at open:
   `/system/health` is a list of named values on v7 hardware, and one record on x86 (CHR among
-  them) and on v6. When the session cannot tell the platform, such a menu is not sent.
+  them) and on every v6 platform. Where the entries differ only within one major version, only
+  that version needs the platform: on v7, when the session cannot tell the platform, such a menu is
+  not sent; on v6 it is sent as its one v6 entry.
 - Finer distinctions, by minor version, are added when a menu needs them.
 - A menu's public description — its path, shape and fields — gives its v7 entry; the secret
   fields of every path, the v6 ones included, are on the public sensitive-field list (FILTER §5).
