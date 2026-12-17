@@ -266,6 +266,15 @@ in (section 13):
 | `/ip/firewall/connection` | no | no | Status; counted only (`print count-only`), never listed |
 | `/interface/wireless/registration-table` | no | `wireless` | Status |
 | `/interface/wifi/registration-table` (v7) | no | `wifi`; not on v6 | Status |
+| `/interface/wifi` (v7) | yes: `passphrase`, `eap-password` | `wifi`; not on v6 | Status: monitored once. Its printed fields are dotted (`security.passphrase`); in a secret-bearing menu every field the catalogue does not know is redacted |
+| `/interface/wireless` | no | `wireless` | Status: monitored once. Its keys are in the security profiles, which are not catalogued |
+| `/interface/lte` | yes: `pin` | `lte` | Status: monitored once. `pin-status` is ordinary; `imei`, `imsi` and `iccid` identify the modem and the subscription and are ordinary |
+| `/interface/pppoe-client`, `/interface/sstp-client`, `/interface/ovpn-client`, `/interface/pptp-client` | yes: `password` | no | Status: monitored once |
+| `/interface/l2tp-client` | yes: `password`, `ipsec-secret` | no | Status: monitored once |
+| `/interface/l2tp-ether` | yes: `ipsec-secret` | no | Status: monitored once |
+| `/interface/vpls` | no | no | Status: monitored once |
+| `/interface/macsec` | yes: `cak` | no | Status: monitored once. `key-server` is ordinary |
+| `/system/resource/irq` | no | no | Status |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
@@ -423,8 +432,8 @@ cannot be recognised by its name, and is returned. The crate's documentation say
 
 A request cannot name anything the crate does not know: menus and operations are typed catalogue
 values, and a request carries no arguments but a checked target value where the catalogue gives
-an operation one (SPEC §6.1). Operations that never end on their own, such as `listen` and
-`follow` [MI §3, §5], are expressible only as streams, which the crate bounds and closes itself
+an operation one (SPEC §6.1). Operations that never end on their own, such as `follow` and a
+monitor without `once` [MI §3, §5], are expressible only as streams, which the crate bounds and closes itself
 (COMMANDS §6).
 
 "Unclassified" therefore applies to device output: a form, an error or a line the strict parser

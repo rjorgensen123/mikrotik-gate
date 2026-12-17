@@ -108,6 +108,10 @@ forms»; SPEC §6.4). The operations here add three; each is read as strictly as
   cursor movement, clearing a line — is refused as a control sequence (SPEC §6.4), and is offered
   only once a form for it is established. `torch` and `bandwidth-test` are expected to redraw; each
   is offered when its output over an exec channel, with `duration=`, is shown to be one table.
+  `traceroute`, `ip-scan` and `mac-scan` print a `Columns:` line before the header in MikroTik's
+  examples, their header holds only the columns that have a value, and each takes a
+  `freeze-frame-interval`, a sign that it redraws; each is offered when its output over an exec
+  channel is established.
 - **Each operation's form is established on v6 and v7**, with captured output as fixtures, before
   it is offered (section 9); the catalogue names the form for each operation.
 
@@ -131,8 +135,22 @@ A count is of every record the device holds in the menu: the device counts, so a
 counting it, and fails to build: the number would tell how many records the selection leaves out.
 A field selection does not apply to the count's one field.
 
-Later, each classified when added: `print status` where a menu has it; `monitor … once` on Wi-Fi,
-LTE, SFP, PPP clients and tunnels; `/system/resource/irq`; LTE information.
+Monitoring once, `monitor "<name>" once` read in the properties form, on the menus whose state it
+reports; the RouterOS 7.25.3 command tree gives each of them `monitor` with `once` and the target
+as `numbers`:
+
+| Menu | Notes |
+|---|---|
+| `/interface/ethernet` | already catalogued; its monitor reports an SFP module's state too, so SFP needs no entry of its own |
+| `/interface/wifi` (v7) | may be absent (`wifi`); not on v6 |
+| `/interface/wireless` | v6, and v7 with the wireless package; may be absent (`wireless`) |
+| `/interface/lte` | may be absent (`lte`); its monitor is the LTE information (operator, cell, signal, `imei`, `imsi`, `iccid`) — there is no `info` command for it in 7.25.3 |
+| `/interface/pppoe-client`, `/interface/l2tp-client`, `/interface/sstp-client`, `/interface/ovpn-client`, `/interface/pptp-client` | the PPP clients |
+| `/interface/l2tp-ether`, `/interface/vpls`, `/interface/macsec` | the tunnels that have a monitor; the others (GRE, EoIP, IPIP, VXLAN, WireGuard and the like) have `print` only |
+
+`/system/resource/irq` is a status table read in the list form. No menu here has `print status`
+in 7.25.3: where `status` appears, it is a field of the monitor's output, so the crate offers no
+`print status`.
 
 ## 4. Diagnostics
 
@@ -148,8 +166,8 @@ they act on the network, and the policy allows each by name (section 7).
 | `mac-scan` | `duration=` | an interface | Lists the MAC addresses heard on an interface |
 | `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side |
 | `cable-test` | to be established; not offered until it is | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
-| `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet |
-| `fetch` into memory | a duration, set as the device's `idle-timeout` | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
+| `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet as an Ethernet frame on the interface; it prints nothing. The interface is required: without it the device sends the packet as UDP to 255.255.255.255 through its default route, usually out to the internet ([wol](https://manual.mikrotik.com/docs/cli-reference/tool/wol/)) |
+| `fetch` into memory | a duration, set as the device's `idle-timeout` | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so: the sign is a `data` exactly 64512 bytes long, since `downloaded` and `total` count whole KiB ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)). `user`, `password`, `http-auth-scheme`, `dst-path`, `src-path`, `upload`, `http-data`, `http-header-field` and any method but `get` are never sent, nor a URL with credentials in it; how the device prints `output=user` over an exec channel is established before it is offered |
 
 `bandwidth-test` is offered only against a server that asks no login (`authenticate=no`), since a
 password for the other side is not a value the crate carries. Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
@@ -201,7 +219,7 @@ there the consumer chooses the risk (FILTER §7).
 
 ## 6. Operations that never end: streams
 
-`log print follow`, `listen`, `follow` and a monitor without `once` run until stopped
+`log print follow` and a monitor without `once` run until stopped
 ([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply.
 
 - **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
