@@ -17,8 +17,9 @@ points where the write path needs the policy, and leaves the model to that docum
 Writing is the crate's direction, and every consumer reaches the device through the crate's API,
 so the API is where a write meets the crate. Until the write path is built:
 
-- **The crate offers one write call.** It is the only way to ask for a write, a change or an
-  action on the device.
+- **The crate offers one write call.** It is the only way to ask for a write or a change of the
+  device's configuration. It takes the menu the write would change. Actions are operations of
+  their own (COMMANDS §5), not writes.
 - **One write filter leads to it**: a policy at the writing level (FILTER §1), a filter or the
   open policy. Under a read-only policy the write call is refused for its level before anything
   else is looked at.
@@ -26,7 +27,8 @@ so the API is where a write meets the crate. Until the write path is built:
   nothing. No other filter, rule or check is applied to it.
 - **Reading, status and diagnostics are not affected.**
 
-This section, the write call's answer and the error go when the first step of section 15 is built.
+This section, the write call's answer and the error go when the first write is built (section 15,
+step 3).
 
 ## 1. About this document
 
@@ -182,7 +184,7 @@ The API also accepts a record's name in place of its identity
 ([API](https://manual.mikrotik.com/docs/developer-guides/api/)); the write path names a record by
 its identity only, so a name that looks like an identity, or an identity that looks like a name,
 cannot point a change at another record. The write path needs the identity in every reply it acts
-on, so the read path will carry it when writing begins (SPEC §6.5, §15 step 1). The identity is a
+on, so the read path will carry it when writing begins (SPEC §6.5; section 15, step 1). The identity is a
 target of its own form, an asterisk followed by hexadecimal digits (SPEC §6.1). The implementation must establish, on v6 and v7 and for each transport, how the
 identity is read and how a change names a record by it, and whether it survives a reboot. A menu
 with one record (`/system/identity`) has no identity to name and needs none.
@@ -308,8 +310,8 @@ following; how is that document's to decide.
 ### 10.1 The access level and what it opens
 
 - **An access level that permits writing**, distinct from read-only. Read-only stays what it is: no
-  change passes, whatever else the policy holds. Until a write operation exists, building a policy
-  with a writing level fails as not implemented (FILTER §1).
+  change passes, whatever else the policy holds. The writing level can be built now; until the
+  write path is built it leads to the write call of section 0.
 - **Writing a menu is allowed separately from reading it.** A policy that reads a menu does not write
   it; a policy that writes a menu must also read it, since the flow reads before and after.
 - **Operations per menu.** Set, enable and disable, add, remove and move are allowed one by one, per
@@ -376,8 +378,7 @@ inexpressible.
 consumer chooses what risk it takes: the dead-man restore is offered, and the consumer decides
 whether to use it, also for a change that can cut the management path; the write floor does not
 apply. A change that goes wrong under the open policy is the consumer's choice, never a fault of
-the crate. What the open policy lets
-through is the consumer's choice, never a fault of the crate.
+the crate.
 
 **The crate places its own dead-man restore** (section 11). It is a scheduler entry the crate
 builds from its own text, holding only the inverse of the changes it covers, placed before the
@@ -416,7 +417,9 @@ What the restore must satisfy:
   changed within v7 ([forum 166576](https://forum.mikrotik.com/t/warning-routeros-v7-10-will-break-all-scripts-based-on-system-clock-get-date-or-other-date-s/166576)),
   so the form is chosen per version. The implementation must establish what the device's clock and
   the scheduler do across a reboot, and on devices without a battery-backed clock.
-- **The management path is checked over a new connection**, not over the session's own. A firewall
+- **The management path is checked over a new connection** — the one connection the crate makes
+  beyond the session's own, for this check only, pinned and logged in like the first — not over
+  the session's own. A firewall
   rule that drops new connections lets an established one go on working, as the same third-party
   implementation found ([MikroMCP #137](https://github.com/AliKarami/MikroMCP/pull/137)); only a new
   connection, pinned like the first, shows that the next session can still reach the device. The
@@ -516,10 +519,11 @@ which changes nothing the device does, verified by reading it back.
 
 1. Record identity carried in every reply the write path acts on, and reading one record by its
    identity as a read operation of its own.
-2. The policy for writing, the open policy with a writing level, and the change as a typed value,
+2. The policy for writing beyond the write filter of section 0, and the change as a typed value,
    judged with nothing sent.
 3. Set of the `comment` of one record, over SSH, with a narrow value form, the drift check, the
-   verification and the evidence from the change history (section 9); the history must be readable
+   verification and the evidence from the change history (section 9); this replaces the write call
+  of section 0; the history must be readable
    before and after, or the write stops.
 4. The dead-man restore, offered on every write from here on (section 11).
 5. Set of several fields on one record; enable and disable, on menus the catalogue does not mark as

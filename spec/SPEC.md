@@ -135,10 +135,11 @@ This section records the first release. What has come since is named at its end.
 - **Read operations other than listing a menu's records** — monitoring, statistics, export
   (section 12; statistics and monitoring have since come, sections 6.3 and 12.2).
 - **Menus beyond those section 11.2 names**: the menus of the five data points, the four read
-  beside them, and the three catalogued outside them. The long-term direction is to read everything (section 12.1).
+  beside them, and the three catalogued outside them; section 11.2.1 names those added since. The
+  long-term direction is to read everything (section 12.1).
 
 What is out of scope altogether is listed in section 13. What came after 0.1.0, and the direction
-from here, is in sections 6.9 and 12, in [WRITE.md](WRITE.md) for writing, and in
+from here, is in sections 6.9, 11.2.1 and 12, in [WRITE.md](WRITE.md) for writing, and in
 [COMMANDS.md](COMMANDS.md) for status, diagnostics and actions.
 
 ## 4. The devices
@@ -365,7 +366,11 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   §11). It
   is needed because the commands the crate builds may differ between versions (sections 6.2,
   6.3). If
-  it fails, the session does not open.
+  it fails, the session does not open. If it succeeds and the major version or the platform cannot
+  be told from what the device wrote, the session opens with it unknown, and a menu whose entry
+  depends on it is not sent (section 6.2).
+- **A read that is cancelled leaves no channel open.** Its channel is closed before the next
+  command's is opened, so a late answer is never read as the next command's.
 - **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
   for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
   not clamped. When the session's lifetime runs out, it says so with an error distinct from a
@@ -495,7 +500,9 @@ menu's classification, from the crate.
   default, and has options to disable paging [MI §5]. How this is achieved — command options,
   user-name suffixes, or both — is the developer's choice; the requirement is that the output the
   parser sees is the same whatever terminal the device believes it is talking to.
-- **One command form per operation.** Listing is `print detail without-paging` (`print` for a
+- **One command form per operation.** The forms the crate reads are the list form and the
+  properties form (DEVELOPMENT.md, «The output forms»), and those of COMMANDS §2a. Listing is
+  `print detail without-paging` (`print` for a
   menu of one record). Statistics are `print stats-detail without-paging`, on the menus the
   catalogue gives the operation, starting with `/interface`; the implementation must establish on
   v6 and v7 that it reads only and gives the list form the parser reads. Until then a form the
@@ -637,12 +644,10 @@ The full model is in [FILTER.md](FILTER.md). In short:
 
 - **The policy decides two things per request:** whether the request may be sent, and whether the
   secret fields in its reply are shown.
-- **A policy carries an access level.** Read-only is the only level implemented; it covers
-  configuration, status and diagnostics, and an action or a write needs a writing level
-  (COMMANDS §5, WRITE.md §10.1). Building a policy
-  with any other level, read-write included, fails at once with an explicit error saying that the
-  access level is not implemented — before any connection, never as a silent downgrade to
-  read-only, never as a generic refusal. The floor and default-deny apply on top of the level.
+- **A policy carries an access level.** Read-only covers configuration, status and diagnostics;
+  the writing level covers actions and writes as well (COMMANDS §5, WRITE.md §0, §10.1). Both can
+  be built. Never a silent downgrade to read-only, never a generic refusal. The floor and
+  default-deny apply on top of the level.
 - **Default-deny.** A session is opened with a policy; an empty policy refuses every request. A
   menu is readable only if the policy names it, alone or as part of a subtree the consumer allowed.
 - **The floor is absolute for every filter.** The floor refuses, under every filter, the floor menus the catalogue
@@ -965,12 +970,13 @@ or long-term release:
 11. The crate builds and its suite passes without the SSH feature, and builds with it.
 12. The public surface accepts the password only as a `krypto` secret type; the enrollment path
     takes no credential.
-13. Building a policy with any access level other than read-only fails with the not-implemented
-    error, and nothing is sent.
+13. Under a policy at the writing level, the write call answers that writing is not implemented
+    yet, and nothing is sent (WRITE.md §0).
 
 ## 12. Later directions
 
-These are directions, not designs. Each will be specified when it is taken up.
+These are directions; each is specified when it is taken up. Section 12.2 is specified now, for
+monitoring once, as are COMMANDS.md and WRITE.md for what they cover.
 
 ### 12.1 Read everything, as the device structures it
 

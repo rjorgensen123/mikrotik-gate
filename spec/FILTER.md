@@ -118,8 +118,9 @@ them (WRITE.md §4):
 Diagnostics that make the device send (`ping`, `traceroute`, `bandwidth-test`, the scans, `wol`),
 `torch`, `fetch` into memory, and the actions of COMMANDS §5 that are not in the first table
 above were under this floor in 0.1.0; they are now operations a filter allows by name, each
-bounded by the crate (COMMANDS §2). An action that can cut the management path or takes the device
-away is guarded as a write that can (WRITE.md §10.3).
+bounded by the crate (COMMANDS §2). Rebooting is allowed only by name; shutting down and releasing
+a DHCP lease are in the first table above (COMMANDS §5). Of the rest of the first table, the
+catalogue offers no operation yet; the open policy runs one when the catalogue offers it.
 
 The settings menus of these tools — where the e-mail server or the sniffer is configured, for
 example — are not under the floor. They are readable like any other menu, with their secret
@@ -151,7 +152,8 @@ each is then recorded here first, and in the crate after:
 | Any other menu whose records are credentials, or that holds or runs scripts | Same reasons as the entries above |
 
 Under the open policy, a catalogued floor menu is read like any other menu; the catalogue holds a
-read for each floor menu that the device can print. `/system/backup` has no `print`, so it has no
+read for each floor menu that the device can print. `/zerotier` may be absent, without its
+package (`zerotier`). `/system/backup` has no `print`, so it has no
 read, under any policy. A floor menu the crate has not catalogued
 cannot be named under any policy (section 10).
 
@@ -219,6 +221,7 @@ The crate adds, by its own decision:
 |---|---|---|
 | `/system/history` | `action`, `undo`, `redo` [MI §9] | They record changes, and a change can set a secret |
 | `/log` | `message` | Free text: a log line can quote a command, and a command can set a secret |
+| `/system/license` | `password` | The password a licence upgrade logs in to MikroTik's account with |
 | The menus whose fields hold script source or command text, each field by name: `/system/script` `source`, `/system/scheduler` `on-event`, `/tool/netwatch` `up-script`, `down-script` and `test-script`, `/ip/dhcp-server` `lease-script`, `/ip/dhcp-client` `script`, `/ppp/profile` `on-up` and `on-down`, `/ip/hotspot/user/profile` `on-login` and `on-logout` | those fields | Code and commands can carry any secret. A script field of a menu not named here is added when its menu is catalogued |
 
 **Deliberately not treated as secret, by design.** Both fields below are commonly
@@ -292,14 +295,14 @@ shows unknown fields as well.
 
 The model has filters the consumer chooses, and one deliberate way out: the open policy,
 `all_free`. A filter allows or refuses, and refuses what it does not allow. The open policy allows
-everything the crate can read. It is for a consumer that needs everything and chooses it on
+everything the catalogue offers at its access level. It is for a consumer that needs everything and chooses it on
 purpose; it is never a shortcut for a filter that was hard to write.
 
 | | Under a filter | Under the open policy |
 |---|---|---|
 | Menus | Those the filter allows; floor menus never | Every catalogued menu, the floor menus included |
 | Secrets | Redacted, unless the filter shows them for that menu | Shown in every reply |
-| Access level | Read-only; any other level fails to build | The same |
+| Access level | Read-only, or the writing level | The same |
 
 **What the open policy lifts:** default-deny, the floor of section 4 for what the catalogue
 offers — the menus of section 4.2 and the operations of section 4.1 — and the redaction of fields
@@ -307,7 +310,7 @@ offers — the menus of section 4.2 and the operations of section 4.1 — and th
 
 **What still holds, because it is the form and not the access:**
 
-- the access level: read-only; any other level fails to build as not implemented (section 1);
+- the access level: read-only, or the writing level (section 1);
 - the typed request: catalogue menus and their operations, no arguments but a checked target
   value where the catalogue gives one (SPEC §6.1), no command text. What the catalogue does not
   offer as an operation (section 4.1), and the arguments and channels of sections 4.3 and 4.4,
@@ -341,13 +344,13 @@ way out ([WRITE.md](WRITE.md) §10).
 
 | The consumer can | Effect |
 |---|---|
-| Set the access level | Read-only. Any other level fails to build as not implemented (section 1) |
+| Set the access level | Read-only, or the writing level, which leads to the write call (section 1; WRITE.md §0) |
 | Allow a menu | Requests for that menu are sent |
 | Allow a subtree | Requests for a menu and every catalogued menu below it are sent — except floor menus, which stay refused |
 | Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
 | Select fields in an allowed menu | Only the named fields of each record are returned, with its state flags; the rest are removed (SPEC §6.9) |
 | Select records in an allowed menu | Only the records whose ordinary field equals a value, or one of a list of values, are returned (SPEC §6.9) |
-| Allow an operation beyond listing for an allowed menu | Requests for that operation on that menu are sent; the catalogue must give the menu the operation (section 8) |
+| Allow an operation beyond listing for an allowed menu | Requests for that operation on that menu are sent; the catalogue must give the menu the operation |
 | Choose the open policy, `all_free` | Every catalogued menu is read, the floor menus included, and secrets are shown in every reply (section 7) |
 
 Rules for building a policy:
@@ -453,8 +456,8 @@ the strength of a document.
   contradicts itself on how hidden fields appear, and fields have leaked [MI §8].
 - **Secrets shown per menu, never by subtree or globally,** so a program that needs one key does
   not see all of them.
-- **An explicit error for an unimplemented access level,** because a consumer that asked for more
-  than it got must know at once, not discover it at the first refused request.
+- **An explicit error for what is not built,** because a consumer that asked for more than it got
+  must know at once: the write call answers that writing is not implemented yet (WRITE.md §0).
 - **Unknown output refused, unknown fields treated with suspicion,** because RouterOS changes
   between releases [DP §7, MI §16], and the crate must not become less safe when the device is
   upgraded.

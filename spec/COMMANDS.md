@@ -29,7 +29,9 @@ operation by operation (FILTER §8); the named filters (section 7) take a group 
 
 The principles of reading (SPEC §2.3) hold. Each operation added here:
 
-- **is a typed operation of a catalogue menu**, never command text (SPEC §6.1). A target is a
+- **is a typed operation of a catalogue entry**, never command text (SPEC §6.1): a command
+  without a menu of its own (`ping`, `reboot`) is an entry whose only operation is the command; an
+  action on a menu's records (resetting counters) is an operation of that menu. A target is a
   checked target value (SPEC §6.1), in the one place the catalogue defines for it; any other
   argument is the crate's own text. Each kind of target has its own form, checked when the target
   is made, inside the narrow set of SPEC §6.1:
@@ -42,14 +44,20 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   | A MAC address | Six pairs of hexadecimal digits joined by `:` |
   | A URL | `http://` or `https://`, a host and a path, within the narrow set; a URL that needs `?`, `&` or `%` is refused until it is established how the command line carries them (the console reads `?` as a request for help); a URL with a user name or password in it (`user:password@host`) is refused |
 
-- **ends within a bound the crate sets.** The bound is a checked number (SPEC §6.1); the consumer
-  chooses it within the crate's range:
-  a count from 1 to 100, 4 by default; a duration from 1 to 60 seconds, 10 by default; and never
-  past the session's time limit for a request (SPEC §5.7), whichever is shorter. A bandwidth test
-  is held to 30 seconds.
-- **ends on its own.** The crate sets the bound itself — `count=`, `duration=`, `once` — as the
-  bullet above says. The manual says `ping`, `traceroute`,
-  `torch`, `mac-scan`, `ip-scan` and `bandwidth-test` run until stopped unless bounded
+- **ends on its own, within a bound the crate sets** — `count=`, `duration=`, `once`. The bound is
+  a checked number (SPEC §6.1), chosen by the consumer within the crate's range, and a number
+  outside the range is refused when it is made, never clamped:
+
+  | Bound | Range | Default |
+  |---|---|---|
+  | A count | 1 to 100 | 4 |
+  | A duration | 1 to 60 seconds; 30 for `bandwidth-test` | 10 seconds |
+  | A stream's duration (section 6) | 1 to 3600 seconds | 60 seconds |
+  | A stream's number of records | 1 to 10000 | 1000 |
+
+  The session's time limit for a request (SPEC §5.7) still ends any operation that runs past it,
+  as a timeout. The manual says `ping`, `traceroute`, `torch`, `mac-scan`, `ip-scan` and
+  `bandwidth-test` run until stopped unless bounded
   ([ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/),
   [traceroute](https://manual.mikrotik.com/docs/cli-reference/tool/traceroute/),
   [torch](https://manual.mikrotik.com/docs/cli-reference/tool/torch/),
@@ -58,33 +66,35 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   [bandwidth-test](https://manual.mikrotik.com/docs/cli-reference/tool/bandwidth-test/)), and that
   `once` makes a monitor run a single time
   ([scripting tips](https://manual.mikrotik.com/docs/developer-guides/scripting/scripting-tips-and-tricks/)).
-  An operation that never ends on its own is a stream, bounded and closed by the crate
-  (section 6).
+  An operation that never ends on its own is a stream (section 6).
 - **has a class**, which the policy judges: it reads only; it makes the device send or receive
   traffic; it changes the device's state; or it takes the device away for a while (a reboot).
 - **is established on v6 and v7** before it is offered: that it ends, what it touches, and the form
-  of its output, which the strict parser reads like any other (SPEC §6.4, §9.3).
+  of its output (section 2a), which the strict parser reads like any other (SPEC §6.4, §9.3).
+  Until then it is not offered.
 - **returns what the device reports, redacted** like any reply (FILTER §5, §6). A status operation
-  or a diagnostic returns records, read by the strict parser. An action returns what the device
-  did: done, refused by the device in an established error form, or unknown when no answer came.
-  An action that takes the device away ends the connection as it goes down; its outcome says that
-  the action was sent and the device went away, never a bare transport error.
+  or a diagnostic returns records, read by the strict parser. An action returns its outcome
+  (section 5): as a reply when it was done, or sent and its connection ended; as an error when the
+  device refused it (a device error, SPEC §9.1) or no answer came (a timeout or a transport error,
+  whose outcome is unknown).
 - **needs the device account to allow it**: `test` for `ping` and `traceroute`, `sniff` for
-  `torch` [MI §8], `reboot` for rebooting, `write` for actions that change state; the
-  documentation names each.
+  `torch` [MI §8], `reboot` for rebooting, `write` for actions that change state. For the other
+  operations the policy each needs is established on the device, and the documentation names it.
 
 ## 2a. The output forms
 
-The parser reads two forms today, the list form and the properties form (SPEC §6.4). The
+The parser reads two forms today, the list form and the properties form (DEVELOPMENT.md, «The
+output forms»; SPEC §6.4). The
 operations here add three; each is read as strictly as those two (SPEC §6.4, §9.3), and a form
 that does not match is an error, never a guessed reply.
 
 | Form | What it looks like | Read as | Used by |
 |---|---|---|---|
-| **list**, **properties** | As SPEC §6.4 | Records | Listing, statistics, `monitor … once`, the status tables |
+| **list**, **properties** | As DEVELOPMENT.md, «The output forms» | Records | Listing, statistics, `monitor … once`, the status tables |
 | **count** | One line holding a non-negative whole number | One record with one field, `count` | `print count-only` |
 | **table** | A header line of column names, then one row per line with each value under its column, then an optional last line of `name=value` pairs | One record per row, its fields named by the header; the last line as one record of its own, the summary | `ping`, `traceroute`, the scans, `mac-scan`, `cable-test` |
-| **none** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
+| **empty** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
+| **fetched** | The properties form with `status`, `downloaded` and `data` | One record; `data` is the body as text, and when `downloaded` reaches 64512 bytes the reply says the body may be cut | `fetch` into memory |
 
 - **A table is read by its header.** Each column begins where its name begins in the header line;
   a row's value is the text under it, trimmed. A row with text outside every column, or a header
@@ -98,22 +108,20 @@ that does not match is an error, never a guessed reply.
 
 ## 3. Status
 
-Reading what the device reports about itself. Every operation here reads only and ends. Candidates,
-each classified when added:
+Reading what the device reports about itself. Every operation here reads only and ends. The first
+set, each classified in FILTER §5 when it is added:
 
-- statistics on further menus (`print stats-detail`), and `print status` where a menu has it;
-- `monitor … once` on further menus: wireless and Wi-Fi interfaces, LTE, SFP, PPP clients and
-  tunnels, where each has `monitor`;
-- `/system/resource/cpu`, `/system/resource/irq`, and `/system/health` (SPEC §6.2);
-- counts without the records (`print count-only`), for tables too large to read whole, such as the
-  connection tracking table and the routing table;
-- the tables the device keeps: DHCP leases, wireless and Wi-Fi registration tables
-  ([wifi registration-table](https://manual.mikrotik.com/docs/cli-reference/interface/wifi/registration-table/)),
-  neighbours, LTE information;
-- the log as it stands (`/log print`, already catalogued), with selection by topic.
+| Operation | Menu | Form | Notes |
+|---|---|---|---|
+| Statistics | `/interface/ethernet` | list (`print stats-detail without-paging`) | beside `/interface`, which has it |
+| CPU load | `/system/resource/cpu` | list | |
+| Count of records | `/ip/firewall/connection`, `/ip/route`, `/ipv6/route` | count (`print count-only`) | for tables too large to read whole |
+| DHCP leases | `/ip/dhcp-server/lease` | list | not secret-bearing: no field is on MikroTik's list; an unknown field whose name suggests a secret is redacted (FILTER §6) |
+| Wireless registrations | `/interface/wireless/registration-table` (v6, and v7 with the wireless package); `/interface/wifi/registration-table` (v7 with the Wi-Fi package) | list | an entry per version and package (SPEC §6.2); may be absent without its package |
+| The log by topic | `/log` (already catalogued) | list | a record selection on `topics` (SPEC §6.9); nothing goes on the command line |
 
-The menus for wireless and Wi-Fi differ between v6 and v7 and between packages; each takes the
-catalogue entry per version (SPEC §6.2).
+Later, each classified when added: `print status` where a menu has it; `monitor … once` on Wi-Fi,
+LTE, SFP, PPP clients and tunnels; `/system/resource/irq`; LTE information.
 
 ## 4. Diagnostics
 
@@ -144,7 +152,8 @@ it costs:
 | Operation | Class |
 |---|---|
 | Resetting counters on an interface | Changes state |
-| Releasing or renewing a DHCP client lease | Changes state; can cut the management path |
+| Renewing a DHCP client lease | Changes state; comes with writing (section 8) |
+| Releasing a DHCP client lease | Cuts the management path when the device is reached over that lease |
 | Disconnecting an active PPP session | Changes state |
 | Checking for updates (`/system/package/update/check-for-updates`) | Makes the device reach the update server; changes nothing on the device |
 | Rebooting | Takes the device away for a while; it comes back by itself |
@@ -159,15 +168,17 @@ it costs:
   documented argument runs it without one; which, for each action, is established on v6 and v7.
   A device that answers with a prompt is a refusal by the device, and the outcome says so;
   nothing was done.
-- **Done** is the device ending the command with its success form (often nothing; section 2a).
-- **Refused** is the device's error in an established form.
-- **Unknown** is a command that got no answer it could read: the action may or may not have been
-  done, and a new session finds out.
+- **Done** is the device ending the command with its success form (often empty; section 2a): a
+  reply.
+- **Refused by the device** is the device's error in an established form: a device error
+  (SPEC §9.1).
+- **Unknown** is a command that got no answer it could read: a timeout or a transport error, whose
+  outcome says the action may or may not have been done, and a new session finds out.
 - **Sent, the device went away** is an action that takes the device away (rebooting), whose
   connection ends after the command was sent and before an answer. The crate cannot tell that
   from a connection that broke for another reason at the same moment, so the outcome says what
   it knows — the command was sent, and the connection ended — and never claims that the device
-  rebooted. The consumer confirms it on a new session.
+  rebooted. The consumer confirms it on a new session. It is a reply.
 
 An action has no inverse, so the dead-man restore of WRITE.md §11 cannot bring the device back from
 one. Under a filter, therefore: rebooting is allowed only by name, at the writing level; an action
@@ -207,13 +218,14 @@ consumer can take a sensible whole in one line and narrow it from there:
 
 | Named filter | What it allows |
 |---|---|
-| nothing | Nothing (`Policy::deny_all`) |
-| configuration | Listing every allowable menu, secrets redacted |
-| status | Configuration, and every status operation (section 3) |
-| diagnostics | Status, and every diagnostic operation (section 4) |
-| operations | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5); a writing access level |
-| writing | Operations, and writing as WRITE.md allows it under a filter |
-| everything | The open policy, `all_free`, at the writing level (FILTER §1, §7) |
+| configuration | Listing every allowable menu, secrets redacted; read-only |
+| status | Configuration, and every status operation (section 3); read-only |
+| diagnostics | Status, and every diagnostic operation (section 4); read-only |
+| actions | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5); the writing level |
+| writing | Actions, and the write call (WRITE.md §0); the writing level. When writing is built, the menus and fields a filter writes are still named one by one (WRITE.md §10.1) |
+
+The ladder has two ends beside the named filters: nothing (`Policy::deny_all`), and everything —
+the open policy, `all_free`, at the writing level (FILTER §1, §7), which is not a filter.
 
 - **No named filter includes rebooting**; a filter allows it only by naming it (section 5).
 - **Each named filter is a filter**: the floor holds under it, secrets are redacted unless shown,
@@ -222,7 +234,7 @@ consumer can take a sensible whole in one line and narrow it from there:
   its groups, as a subtree covers new menus under it (FILTER §8); the changelog names what a release
   adds to each. A consumer that wants a fixed set names its menus and operations one by one.
 - **A named filter describes itself**, like any policy (FILTER §11).
-- **How a filter allows these operations.** A diagnostic or an action is an operation of a menu,
+- **How a filter allows these operations.** A diagnostic or an action is an operation of a catalogue entry,
   and a filter allows it by naming the operation on that menu, as it allows statistics
   (FILTER §8). A named filter allows the operations of its groups on every menu that has them.
   A named filter is reached in one call and narrowed from there; how they are named in code is the
@@ -233,10 +245,10 @@ consumer can take a sensible whole in one line and narrow it from there:
 Reading and status come before writing, and each group before the next:
 
 1. Status (section 3), on the menus already catalogued and then on new ones.
-2. The named filters for configuration and status (section 7).
+2. The named filters (section 7), each as its groups come.
 3. Diagnostics (section 4), starting with `ping` and `traceroute`, operations allowed by name
    (FILTER §4.1).
-4. The actions that change state without risk (section 5), and with them the writing level.
+4. The actions that change state without risk (section 5).
 5. Writing (WRITE.md §15), and with it rebooting and renewing a lease.
 6. Streams (section 6), starting with `log print follow`.
 
