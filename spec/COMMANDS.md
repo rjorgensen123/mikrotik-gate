@@ -146,7 +146,7 @@ as `numbers`:
 | `/interface/wireless` | v6, and v7 with the wireless package; may be absent (`wireless`) |
 | `/interface/lte` | may be absent (`lte`); its monitor is the LTE information (operator, cell, signal, `imei`, `imsi`, `iccid`) — there is no `info` command for it in 7.25.3 |
 | `/interface/pppoe-client`, `/interface/l2tp-client`, `/interface/sstp-client`, `/interface/ovpn-client`, `/interface/pptp-client` | the PPP clients |
-| `/interface/l2tp-ether`, `/interface/vpls`, `/interface/macsec` | the tunnels that have a monitor; the others (GRE, EoIP, IPIP, VXLAN, WireGuard and the like) have `print` only |
+| `/interface/l2tp-ether` (v7), `/interface/vpls`, `/interface/macsec` (v7) | the tunnels that have a monitor; the others (GRE, EoIP, IPIP, VXLAN, WireGuard and the like) have `print` only |
 
 `/system/resource/irq` is a status table read in the list form. No menu here has `print status`
 in 7.25.3: where `status` appears, it is a field of the monitor's output, so the crate offers no

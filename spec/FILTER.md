@@ -267,13 +267,13 @@ in (section 13):
 | `/interface/wireless/registration-table` | no | `wireless` | Status |
 | `/interface/wifi/registration-table` (v7) | no | `wifi`; not on v6 | Status |
 | `/interface/wifi` (v7) | yes: `passphrase`, `eap-password` | `wifi`; not on v6 | Status: monitored once. Its printed fields are dotted (`security.passphrase`); in a secret-bearing menu every field the catalogue does not know is redacted |
-| `/interface/wireless` | no | `wireless` | Status: monitored once. Its keys are in the security profiles, which are not catalogued |
+| `/interface/wireless` | yes: `nv2-preshared-key` | `wireless` | Status: monitored once. Its other keys are in the security profiles, which are not catalogued |
 | `/interface/lte` | yes: `pin` | `lte` | Status: monitored once. `pin-status` is ordinary; `imei`, `imsi` and `iccid` identify the modem and the subscription and are ordinary |
 | `/interface/pppoe-client`, `/interface/sstp-client`, `/interface/ovpn-client`, `/interface/pptp-client` | yes: `password` | no | Status: monitored once |
 | `/interface/l2tp-client` | yes: `password`, `ipsec-secret` | no | Status: monitored once |
-| `/interface/l2tp-ether` | yes: `ipsec-secret` | no | Status: monitored once |
+| `/interface/l2tp-ether` (v7) | yes: `ipsec-secret` | not on v6 | Status: monitored once |
 | `/interface/vpls` | no | no | Status: monitored once |
-| `/interface/macsec` | yes: `cak` | no | Status: monitored once. `key-server` is ordinary |
+| `/interface/macsec` (v7) | yes: `cak` | not on v6 | Status: monitored once. `key-server` is ordinary |
 | `/system/resource/irq` | no | no | Status |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
