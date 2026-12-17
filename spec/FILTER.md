@@ -314,6 +314,7 @@ This decision is for reading. A later write path makes its own, in its own speci
 | Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
 | Select fields in an allowed menu | Only the named fields of each record are returned; the rest are removed (SPEC §6.9) |
 | Select records in an allowed menu | Only the records whose ordinary field equals a value, or one of a list of values, are returned (SPEC §6.9) |
+| Allow an operation beyond listing for an allowed menu | Requests for that operation on that menu are sent; the catalogue must give the menu the operation (section 8) |
 | Choose the open policy, `all_free` | Every catalogued menu is read, the floor menus included, and secrets are shown in every reply (section 7) |
 
 Rules for building a policy:
@@ -336,8 +337,15 @@ Rules for building a policy:
   meaning across releases — a later release does not add to it. The consumer allows its menus one
   by one, as ordinary entries, so a policy built from it says exactly which menus it reads.
 
-When the crate gains read operations beyond listing records (SPEC §12.2), the policy will name the
-operations it allows per menu. In 0.1.0 there is one operation, and allowing a menu allows it.
+**Operations are named per menu.** The catalogue says which read operations each menu has:
+listing, which every menu has, and statistics for the menus it names (SPEC §6.1, §6.3).
+
+- Allowing a menu allows listing it. Any other operation is allowed by name, for a single menu the
+  filter also allows, and only where the catalogue gives the menu that operation; otherwise the
+  filter fails to build.
+- A subtree allows listing its menus, nothing more.
+- The open policy allows every operation the catalogue gives each menu.
+- A request for an operation the policy does not allow is refused like a menu it does not allow.
 
 Adding a menu to the catalogue widens nothing for a policy that names menus one by one. A policy
 that allows a subtree covers new catalogue entries in it, under the floor and with redaction; the

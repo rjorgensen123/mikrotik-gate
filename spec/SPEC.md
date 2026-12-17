@@ -382,7 +382,9 @@ The consumer never sends text to the device. A request is made of two typed valu
 crate's catalogue:
 
 - **a menu**, and
-- **a read operation.** In 0.1.0 there is one: list every record in the menu, with every field.
+- **a read operation**, one the catalogue gives the menu: listing every record with every field,
+  which every menu has, and, for the menus the catalogue names, reading their statistics
+  (section 6.3).
 
 The crate builds the command from these two values alone. Nothing the consumer supplies is
 inserted into the command line. A consumer cannot name a menu the catalogue lacks, an operation
@@ -434,6 +436,11 @@ menu's classification, from the crate.
   default, and has options to disable paging [MI §5]. How this is achieved — command options,
   user-name suffixes, or both — is the developer's choice; the requirement is that the output the
   parser sees is the same whatever terminal the device believes it is talking to.
+- **One command form per operation.** Listing is `print detail without-paging` (`print` for a
+  menu of one record). Statistics are `print stats-detail without-paging`, on the menus the
+  catalogue gives the operation, starting with `/interface`; the implementation must establish on
+  v6 and v7 that it reads only and gives the list form the parser reads. Until then a form the
+  parser does not read is a protocol error, never a reply.
 - **Version-dependent where it must be.** If v6 and v7 need different commands for the same
   request, the crate chooses by the version read at open (section 5.7). The choice is visible in
   the session's facts.
@@ -889,7 +896,9 @@ targets in MI §14 are a natural next set.
 ### 12.2 More read operations
 
 Monitoring once (for example LACP state from `monitor-slaves` [DP §5], Ethernet link state
-[MI §14]) and statistics. Selecting fields and records is section 6.9. Each new operation is classified like a
+[MI §14]). Every monitor names its target, an interface or a bond, so it waits for a way to name
+a target on the command line. Statistics are section 6.3; selecting fields and records is
+section 6.9. Each new operation is classified like a
 menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
 their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 
