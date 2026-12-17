@@ -386,11 +386,26 @@ crate's catalogue:
   which every menu has, and, for the menus the catalogue names, reading their statistics
   (section 6.3).
 
-The crate builds the command from these two values alone. Nothing the consumer supplies is
-inserted into the command line. A consumer cannot name a menu the catalogue lacks, an operation
-other than the read, or an argument of any kind: the request type cannot express them. How the
-values are typed is the developer's choice; the requirement is that this holds by construction,
-not by a check at run time.
+The crate builds the command from these values alone. A consumer cannot name a menu the catalogue
+lacks, an operation the catalogue does not give the menu, or an argument of any kind: the request
+type cannot express them. How the values are typed is the developer's choice; the requirement is
+that this holds by construction, not by a check at run time.
+
+**One exception: a target value, where the catalogue gives an operation a target.** Monitoring
+once names what it monitors — an interface, a bond (section 12.2) — and the request then carries
+one value from the consumer, in the one place the catalogue defines for it:
+
+- **The value is a type of its own, checked when it is made.** It holds only the characters
+  `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, and is not empty; anything else is refused
+  when the value is made, before any request exists, and the refusal does not quote the value.
+- **The crate writes it in double quotes, always.** The set leaves out every character RouterOS
+  reads specially inside a quoted string — `"`, `\`, `$` — so the value can neither end the
+  string nor run an expression. Nothing is escaped: what cannot be written plainly is refused.
+- **It goes only where the catalogue puts it.** An operation without a target takes none, and
+  the request type cannot give it one.
+
+A target in this set is a name as the device writes it; a record's internal id is not needed for
+reading, and waits until a later operation needs it.
 
 ### 6.2 The catalogue
 
@@ -895,10 +910,13 @@ targets in MI §14 are a natural next set.
 
 ### 12.2 More read operations
 
-Monitoring once (for example LACP state from `monitor-slaves` [DP §5], Ethernet link state
-[MI §14]). Every monitor names its target, an interface or a bond, so it waits for a way to name
-a target on the command line. Statistics are section 6.3; selecting fields and records is
-section 6.9. Each new operation is classified like a
+Monitoring once names its target with a target value (section 6.1): Ethernet link state with
+`/interface/ethernet monitor "<name>" once` [MI §14], an interface's traffic with
+`/interface monitor-traffic "<name>" once` [MI §14], a bond's members with
+`/interface/bonding monitor-slaves bond="<name>" once` [DP §5]. Each is a read operation of its
+menu (FILTER §8); the implementation must establish on v6 and v7 that each ends on its own with
+`once`, reads only, and gives the one-record form the parser reads. Statistics are section 6.3;
+selecting fields and records is section 6.9. Each new operation is classified like a
 menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
 their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 

@@ -132,7 +132,8 @@ cannot be named under any policy (section 10).
 
 ### 4.3 Arguments and forms — not expressible
 
-A request in 0.1.0 carries no arguments. These stay under the floor for every later operation:
+A request carries no arguments but a checked target value where the catalogue gives an operation
+one (SPEC §6.1). These stay under the floor for every operation:
 
 | Entry | Reason |
 |---|---|
@@ -280,8 +281,9 @@ of fields (sections 5, 6 and 9).
 **What still holds, because it is the form and not the access:**
 
 - the access level: read-only; any other level fails to build as not implemented (section 1);
-- the typed request: catalogue menus and the read operation, no arguments, no command text. The
-  operations, arguments and channels of sections 4.1, 4.3 and 4.4 stay inexpressible;
+- the typed request: catalogue menus and their read operations, no arguments but a checked target
+  value where the catalogue gives one (SPEC §6.1), no command text. The operations, arguments and
+  channels of sections 4.1, 4.3 and 4.4 stay inexpressible;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream: unparsed device text
   never reaches the consumer (section 10);
@@ -379,7 +381,8 @@ cannot be recognised by its name, and is returned. The crate's documentation say
 ## 10. Anything the crate cannot place
 
 A request cannot name anything the crate does not know: menus and operations are typed catalogue
-values, and a request carries no arguments (SPEC §6.1). Operations that never end on their own,
+values, and a request carries no arguments but a checked target value where the catalogue gives
+an operation one (SPEC §6.1). Operations that never end on their own,
 such as `listen` and `follow` [MI §3, §5], are among what it cannot express.
 
 "Unclassified" therefore applies to device output: a form, an error or a line the strict parser
