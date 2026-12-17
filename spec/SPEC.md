@@ -512,6 +512,32 @@ bytes.
 - A request that runs past its time limit fails. Reading a large menu can be slow [MI §14]. What
   the timeout error may carry from the device is set by section 9.2.
 
+### 6.9 Selecting fields and records
+
+A filter can narrow what a read returns, per allowed menu, in two ways: the fields of each record
+(a field selection), and the records themselves (a record selection). Both are done by the crate
+on records it has already parsed. Nothing the consumer supplies goes on the command line: the
+command stays the catalogue's own (section 6.1).
+
+- **A field selection** names the fields a filter reads from a menu. Every other field is removed
+  from each record before the record leaves the crate, not replaced by a marker. A record keeps its
+  state flags. Its comment is free text that can hold anything (FILTER §9), so it is kept only
+  when the selection names it. A secret field in the selection is redacted as before, unless the
+  filter shows secrets for the menu.
+- **A record selection** keeps the records whose field equals a value, or equals one of a list of
+  values. It compares the value the device wrote, exactly. It may name only ordinary fields: a
+  selection on a secret field fails to build, so the crate never reveals a secret by which records
+  it keeps. A selection that keeps no record gives an empty reply, not an error.
+- **Field names are checked when the filter is built.** A selection that names a field the
+  catalogue does not know for the menu fails to build, so a misspelt name is seen at once.
+- **The order is fixed:** parse, keep the selected records, remove the fields outside the
+  selection, then redact.
+- **The open policy has no selections.** It reads everything; a consumer that wants less builds a
+  filter.
+
+The bound on output (section 6.8) still applies to the whole reply the device sends: a selection
+narrows what is returned, not what is read.
+
 ## 7. The policy
 
 The full model is in [FILTER.md](FILTER.md). In short:
@@ -740,6 +766,28 @@ What the surveys leave open, the implementation must establish on real devices: 
 `slaves` in the chosen output [DP §5, §8]; whether and how v6 gives `type` in `/interface`, for
 which the v6 sources list no such field [DP §3]; and the character set of identity on v6 [DP §8].
 
+### 11.2.1 Status and configuration menus
+
+The catalogue grows with menus a reading program needs for status and configuration, each
+classified in FILTER §5. These are allowable, outside the inventory set:
+
+| Menu | What it holds | Notes |
+|---|---|---|
+| `/system/package` | Installed packages and their versions | |
+| `/system/health` | Voltages, temperatures, fans | What CHR and x86 give must be established |
+| `/system/device-mode` | The device mode and the features it allows | v7 only. May be absent (`device-mode`) |
+| `/system/history` | The device's own record of changes | Secret-bearing: `action`, `undo`, `redo` (FILTER §5) |
+| `/log` | The device's log | Secret-bearing: `message` is free text (FILTER §5) |
+| `/interface/bridge/host` | The bridges' MAC tables | |
+| `/interface/bridge/vlan` | The bridges' VLAN tables | |
+| `/ip/arp` | The ARP table | |
+| `/ip/route`, `/ipv6/route` | The routing tables | Can be large; the bound on output applies (section 6.8). `/ipv6/route` may be absent (`ipv6`) |
+| `/ip/neighbor` | Neighbours found by discovery | Values come from other devices |
+| `/routing/ospf/neighbor` | OSPF neighbours | May be absent where routing is not installed; the word must be established |
+
+Menus whose path differs between v6 and v7, BGP among them, wait for the catalogue per version
+(section 4.3).
+
 ### 11.3 The example program
 
 - Takes a host, a user name, a pinned host key, and the password, which it reads so that it never
@@ -817,7 +865,7 @@ targets in MI §14 are a natural next set.
 ### 12.2 More read operations
 
 Monitoring once (for example LACP state from `monitor-slaves` [DP §5], Ethernet link state
-[MI §14]), statistics, and selecting fields or records. Each new operation is classified like a
+[MI §14]) and statistics. Selecting fields and records is section 6.9. Each new operation is classified like a
 menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
 their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 

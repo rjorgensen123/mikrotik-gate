@@ -180,6 +180,7 @@ The crate adds, by its own decision:
 | Where | Field | Reason |
 |---|---|---|
 | `/system/history` | `action`, `undo`, `redo` [MI §9] | They record changes, and a change can set a secret |
+| `/log` | `message` | Free text: a log line can quote a command, and a command can set a secret |
 | The menus whose fields hold script source or command text, each field by name: `/system/script` `source`, `/system/scheduler` `on-event`, `/tool/netwatch` `up-script`, `down-script` and `test-script`, `/ip/dhcp-server` `lease-script`, `/ip/dhcp-client` `script`, `/ppp/profile` `on-up` and `on-down`, `/ip/hotspot/user/profile` `on-login` and `on-logout` | those fields | Code and commands can carry any secret. A script field of a menu not named here is added when its menu is catalogued |
 
 **Deliberately not treated as secret, by design.** Both fields below are commonly
@@ -210,6 +211,12 @@ in (section 13):
 | `/ipv6/address` | no | `ipv6`, `address` | |
 | `/radius` | yes: `secret` | no | |
 | `/snmp/community` | yes: the SNMP v3 passwords | no | `name` is shown (above) |
+| `/system/package`, `/system/health`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`, `/ip/neighbor` | no | no | |
+| `/system/device-mode` | no | `device-mode` | |
+| `/system/history` | yes: `action`, `undo`, `redo` | no | |
+| `/log` | yes: `message` | no | `message` is free text, and treated as secret |
+| `/ip/route`, `/ipv6/route` | no | `/ipv6/route` (`ipv6`) | |
+| `/routing/ospf/neighbor` | no | to be established | |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
@@ -291,6 +298,8 @@ This decision is for reading. A later write path makes its own, in its own speci
 | Allow a menu | Requests for that menu are sent |
 | Allow a subtree | Requests for a menu and every catalogued menu below it are sent — except floor menus, which stay refused |
 | Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
+| Select fields in an allowed menu | Only the named fields of each record are returned; the rest are removed (SPEC §6.9) |
+| Select records in an allowed menu | Only the records whose ordinary field equals a value, or one of a list of values, are returned (SPEC §6.9) |
 | Choose the open policy, `all_free` | Every catalogued menu is read, the floor menus included, and secrets are shown in every reply (section 7) |
 
 Rules for building a policy:
@@ -305,6 +314,9 @@ Rules for building a policy:
   the policy also allows. A program that needs one menu's secrets does not get another's because
   it sits nearby. Nor through another menu's read: a read takes only the output of its own
   menu's command, and refuses one bound to another command before anything of it is read.
+- **Selections name fields the catalogue knows for the menu**, and only menus the filter also
+  allows. A record selection on a secret field fails to build: which records are kept must not
+  tell what a secret is.
 - **Named sets** for common cases may be offered by the crate. The one it offers is the inventory
   set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
   meaning across releases — a later release does not add to it. The consumer allows its menus one
@@ -326,6 +338,9 @@ There are two layers, and they answer different questions:
 2. **Field redaction** — of what is read, what may be seen? Secret fields are replaced by a marker
    that keeps the field's name and place, says that the crate hid it because it is sensitive, and
    says how to see it. Under the open policy no field is redacted.
+
+A filter's selections (section 8) come between the two: the records are selected and the fields
+outside the selection removed before redaction, and a selection never looks at a secret field.
 
 Showing secrets for a menu returns its secret fields as the device wrote them. The crate cannot
 show what the device itself withholds: a device account without the `sensitive` policy may get
@@ -357,6 +372,7 @@ at a time; it does not grow by letting unknown ones through.
 
 - A policy can be read back: its access level, whether it is the open policy, which menus and
   subtrees it allows, and in which menus it shows secrets.
+- Its selections can be read back and described with it, per menu.
 - It can describe itself in plain text for a log or an operator, including the floor menus a
   subtree does not cover.
 - The catalogue, the floor and the sensitive-field list are public and readable from the crate.
