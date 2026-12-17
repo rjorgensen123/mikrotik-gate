@@ -387,8 +387,10 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   it fails, the session does not open. If it succeeds and the major version or the platform cannot
   be told from what the device wrote, the session opens with it unknown, and a menu whose entry
   depends on it is not sent (section 6.2).
-- **A read that is cancelled leaves no channel open.** Its channel is closed before the next
-  command's is opened, so a late answer is never read as the next command's.
+- **A read that is cancelled leaves no channel the next command can meet.** Its channel is closed
+  before the next command's is opened, so a late answer is never read as the next command's; a
+  channel whose opening the device had not yet confirmed cannot be closed, and stays, unread,
+  until the connection ends (`docs/API.md`, «Known limits»).
 - **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
   for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
   not clamped. When the session's lifetime runs out, it says so with an error distinct from a

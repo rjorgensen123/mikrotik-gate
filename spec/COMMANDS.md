@@ -223,7 +223,8 @@ there the consumer chooses the risk (FILTER §7).
 ([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply.
 
 - **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
-  name like any other (FILTER §8), and named by none of the named filters but the open policy.
+  name like any other (FILTER §8), and named by none of the named filters; the open policy, which
+  is not a filter, allows it.
 - **The consumer receives records as they come.** Each record is read by the strict parser as
   soon as it is whole — when the next record has begun, or the command has ended, so the newest
   record of a quiet log waits for the next one — selected and redacted under the policy as a

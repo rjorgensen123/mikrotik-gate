@@ -41,7 +41,7 @@ A request ends in one of these ways:
 | Refused for its level | The operation needs the writing level and the policy is read-only (an action or a write under the open policy at read-only) | Nothing |
 | Sent | The policy allows it | One command, built by the crate |
 
-The refusal says which of the two it is, and why. A menu outside the catalogue, or an operation
+The refusal says which of them it is, and why. A menu outside the catalogue, or an operation
 the catalogue does not give the menu, cannot be requested at all: the request type cannot express
 it (section 10).
 
