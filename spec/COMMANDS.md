@@ -50,14 +50,16 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
 
   | Bound | Range | Default |
   |---|---|---|
-  | A count | 1 to 100 | 4 |
+  | A count | 1 to 100 | 5 |
   | A duration | 1 to 60 seconds | 10 seconds |
 | A duration of `bandwidth-test` | 1 to 30 seconds | 10 seconds |
   | A stream's duration (section 6) | 1 to 3600 seconds | 60 seconds |
   | A stream's number of records | 1 to 10000 | 1000 |
 
-  The session's time limit for a request (SPEC §5.7) still ends any operation that runs past it,
-  as a timeout. The manual says `ping`, `traceroute`, `torch`, `mac-scan`, `ip-scan` and
+  Each bound, like the session's time limits, is a safe default the consumer can override within
+  its range (SPEC §2.4). The session's time limit for a request (SPEC §5.7) still ends any
+  operation that runs past it, as a timeout: an operation that takes about a second per count,
+  `ping` among them, needs a request time limit to match when the consumer raises the count. The manual says `ping`, `traceroute`, `torch`, `mac-scan`, `ip-scan` and
   `bandwidth-test` run until stopped unless bounded
   ([ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/),
   [traceroute](https://manual.mikrotik.com/docs/cli-reference/tool/traceroute/),
@@ -205,8 +207,9 @@ there the consumer chooses the risk (FILTER §7).
 - **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
   name like any other (FILTER §8), and named by none of the named filters but the open policy.
 - **The consumer receives records as they come.** Each record is read by the strict parser as
-  soon as it is whole, selected and redacted under the policy as a reply's record would be, and
-  handed over; nothing unparsed is ever handed over. A record the parser cannot read ends the
+  soon as it is whole — when the next record has begun, or the command has ended, so the newest
+  record of a quiet log waits for the next one — selected and redacted under the policy as a
+  reply's record would be, and handed over; nothing unparsed is ever handed over. A record the parser cannot read ends the
   stream with an error.
 - **Every stream is bounded by the crate.** It ends at the first of: a duration the consumer
   chooses within the crate's range, a number of records, the bound on output (SPEC §6.8), the
@@ -248,8 +251,9 @@ the open policy, `all_free`, at the writing level (FILTER §1, §7), which is no
 - **How a filter allows these operations.** A diagnostic or an action is an operation of a catalogue entry,
   and a filter allows it by naming the operation on that menu, as it allows statistics
   (FILTER §8). A named filter allows the operations of its groups on every menu that has them.
-  A named filter is reached in one call and narrowed from there; how they are named in code is the
-  developer's choice.
+  A named filter is reached in one call; from there the consumer narrows what it returns with
+  selections (FILTER §8) or adds entries to it. A consumer that wants fewer menus or operations
+  names them one by one. How they are named in code is the developer's choice.
 
 ## 8. Order of introduction
 

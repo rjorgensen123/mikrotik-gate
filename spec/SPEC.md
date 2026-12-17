@@ -113,6 +113,24 @@ through input that got too far. The protection sits below the thing that might b
 - **Small enough to reason about.** No connection pooling, no retry, no scheduler, no inventory.
   A session deals with one device.
 
+### 2.4 The thought behind the choices: safe defaults the consumer can override
+
+Better safe than sorry. Wherever the crate chooses for the consumer, it chooses the safe value,
+and the consumer can choose another:
+
+- **The default is the safe one.** A filter, not the open policy; secrets redacted; a small count
+  and a short duration for an operation that sends or waits; a time limit on every request and on
+  the session.
+- **Every value has an upper bound the crate keeps.** A value outside its range is refused when it
+  is made, never clamped, so the consumer sees at once what it asked for and did not get.
+- **The consumer overrides, on purpose, in its own code.** Within the bounds it names another
+  count, duration or time limit; beyond the filters it names the open policy, `all_free`, which
+  lifts them and leaves the risk to the consumer (FILTER §7). The crate never widens anything on
+  its own, and never quietly narrows what the consumer chose.
+
+Each choice in this specification, in [FILTER.md](FILTER.md), [COMMANDS.md](COMMANDS.md) and
+[WRITE.md](WRITE.md) follows this thought.
+
 ## 3. Scope
 
 ### 3.1 In scope
