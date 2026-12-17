@@ -588,7 +588,7 @@ bytes.
 
 ### 6.8 Limits
 
-- A reply larger than a bound is refused, not truncated. The bound is the developer's choice; the
+- A reply larger than a bound is refused, not truncated, as a protocol error. The bound is the developer's choice; the
   requirement is that the crate never holds unbounded device output.
 - A request that runs past its time limit fails. Reading a large menu can be slow [MI §14]. What
   the timeout error may carry from the device is set by section 9.2.

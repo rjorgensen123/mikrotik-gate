@@ -26,7 +26,7 @@ catalogue gives it, with a checked target where the operation has one (SPEC §6.
 writing level covers actions and writes as well; it is implemented with the first action
 (COMMANDS §8), and until then building a policy with it fails as not implemented. The open policy
 takes an access level too: at read-only it runs everything the catalogue offers at that level, at
-the writing level everything. Building a policy with
+the writing level everything; an action or a write under it at read-only is refused for its level. Building a policy with
 any other level, read-write included, fails at once with an explicit error saying that the access
 level is not implemented. It fails before any connection is made. It is never a silent downgrade
 to read-only, and never a generic refusal. The floor and default-deny apply on top of the level.
@@ -100,6 +100,7 @@ for every filter; the open policy runs what the catalogue offers of them:
 | Entry | Reason |
 |---|---|
 | Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is [MI §6, §8] |
+| Shutting down, releasing a DHCP client lease | Takes the device away, or cuts the management path, with nothing to bring it back (COMMANDS §5) |
 | Saving or restoring a backup | Writes a full copy of the device to a file, or replaces the device's state with one; restoring reboots [MI §6] |
 | `/execute`, scripting commands, running a script | Executes code on the device [MI §6, §10] |
 | Running the packet sniffer | Captures the payload of traffic passing the device, which can carry any secret [MI §8] |

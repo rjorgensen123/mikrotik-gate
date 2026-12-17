@@ -157,6 +157,7 @@ consumer can take a sensible whole in one line and narrow it from there:
 | writing | Operations, and writing as WRITE.md allows it under a filter |
 | everything | The open policy, `all_free`, at the writing level (FILTER §1, §7) |
 
+- **No named filter includes rebooting**; a filter allows it only by naming it (section 5).
 - **Each named filter is a filter**: the floor holds under it, secrets are redacted unless shown,
   and every guard of a filter applies. Only the open policy lifts them.
 - **Each grows with the catalogue, visibly.** A named filter covers what the catalogue classifies in

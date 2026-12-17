@@ -196,7 +196,9 @@ shows secrets does not turn every such approval into drift. A change inside a re
 not seen by this path, and the documentation must say so.
 
 **A change set** is applied in order, one change at a time, each through the whole flow. It stops
-at the first change that does not end as applied and verified. What happens to the changes already
+at the first change that does not end as applied and verified. If that is the first change, the
+set's outcome is that change's outcome; once a change has gone in, it is "applied in part", naming
+the change that stopped it and its own outcome, unknown included. What happens to the changes already
 applied is the consumer's decision, made with the outcome in hand; the crate does not undo by
 itself, since an inverse applied over someone else's later change would do more harm than the
 change it undoes.
@@ -383,8 +385,9 @@ waits on equipment that has one (RFC 6241).
 
 What the restore must satisfy:
 
-- **Placed before the change, removed after verification**, and the outcome says whether it is
-  still in place.
+- **Placed after the re-read finds no drift and before the change is sent, removed after
+  verification** and after the management path is checked over a new connection; the outcome
+  says whether it is still in place. If that check fails, the restore is left to run.
 - **Its content is the inverse of exactly the changes it covers**, built by the crate, never a full
   restore of the configuration — import applies in part and leaves secrets out, and a backup restore
   reboots [MI §6, §10].
