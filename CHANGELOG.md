@@ -167,6 +167,14 @@ Every notable change to this crate is recorded here. The format follows
   anything is sent with `PolicyError::WrongCall`. `Transport` gains `open_stream`,
   `read_stream` and `close_stream`, with defaults for a transport that cannot stream, and
   `RusshTransport` implements them on one exec channel.
+- `TimeoutError::ACTION`: an action that runs past its request time limit may or may not have
+  been done, so its timeout says so and its `recovery()` is `Reconnect`, to find out on a new
+  session; a read's timeout is unchanged.
+- The crate's documentation states the thought behind its choices: safe defaults, upper bounds
+  the crate keeps, and overrides the consumer makes on purpose in its own code.
+- A ping count is 5 by default, where it was 4; a count raised beyond what
+  `Timeouts::per_request` covers needs that limit raised too, since a ping takes about a second
+  per count.
 
 ### Changed
 

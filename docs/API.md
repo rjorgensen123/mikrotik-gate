@@ -582,7 +582,7 @@ pub struct Count { /* private; made only by Count::new and Count::default */ }
 impl Count {
     pub fn new(value: u32) -> Result<Count, ConfigError>; // 1 to 100, never clamped
 }
-impl Default for Count; // 4
+impl Default for Count; // 5
 
 pub struct StreamDuration { /* private; made only by StreamDuration::new and default */ }
 impl StreamDuration {
@@ -713,7 +713,8 @@ impl Facts {
   then `Transport::open_stream` starts the command (§6) and `stream` returns a `Stream`, which
   borrows the session mutably, so no other request can be made while it is open. Its duration
   is counted from the call. `Stream::next` hands over each record once it is whole — the next
-  record has begun, or the device ended the command —, read by the strict parser in the list form,
+  record has begun, or the device ended the command, so the newest record of a quiet log waits
+  for the next one —, read by the strict parser in the list form,
   selected (§2) and redacted as a reply's records are; nothing unparsed is handed over. In
   order, for each output the transport reads: an output bound to another command than the
   stream's → `Policy(OutputOfAnotherCommand)`; output past `MAX_OUTPUT_BYTES` over the whole
@@ -829,7 +830,9 @@ none beginning or ending with `-`, joined by single dots, at most 253 characters
 a dot at the end, with a letter in the last label, so `1.2.3` and `999.1.1.1` are no names.
 Anything else is refused with a `ConfigError` (§7) that does not quote the
 value. Every form it accepts lies inside a `Target`'s set. `Count::new` takes 1 to 100 and refuses
-any other number with a `ConfigError`, never clamping it; `Count::default()` is 4.
+any other number with a `ConfigError`, never clamping it; `Count::default()` is 5. A ping takes
+about a second per count, so a count raised beyond what `Timeouts::per_request` covers needs that
+limit raised too.
 
 **Resetting counters**, `Operation::ResetCounters`, is an action (COMMANDS §5) on
 `Menu::Interface`: it resets an interface's counters, `/interface reset-counters "<name>"`, the
@@ -928,7 +931,8 @@ own implementation is `russh_transport::RusshTransport`.
 
 A transport that ends an output `OutputEnd::TimedOut` sets `op` to `TimeoutError::REQUEST` when
 its time limit for the command ran out — on a read, `recovery()` is then `Retry` and the session
-stays usable; on the version read at open, `Reconnect` — or to `TimeoutError::SESSION_TTL` when
+stays usable; on the version read at open, `Reconnect`; on an action, the session makes it
+`TimeoutError::ACTION`, whose outcome is unknown: `Reconnect` — or to `TimeoutError::SESSION_TTL` when
 the session's lifetime ran out: `Reconnect`. `limit` is the limit that ran out.
 
 `Output::new` is how a transport returns what the device wrote, bound to the command it was
@@ -1219,6 +1223,7 @@ pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub 
 impl TimeoutError {
     pub const CONNECT: &'static str = "ssh-connect";     // connecting, and the enrollment probe
     pub const REQUEST: &'static str = "request";         // one command and its output
+    pub const ACTION: &'static str = "action";           // a request for an action; its outcome unknown
     pub const SESSION_TTL: &'static str = "session-ttl"; // the session's lifetime
 }
 #[non_exhaustive] pub struct Dropped { pub at: usize, pub len: usize }
@@ -1245,7 +1250,7 @@ impl GateError {
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
-| `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
+| `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`), `action` (`ACTION`: a request for an action, which may or may not have been done) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 | `WriteNotImplemented` | A write through `Session::write` under a policy at the writing level: writing is not implemented yet | Nothing |
 
 ### What to do: `recovery()`
@@ -1263,7 +1268,7 @@ crate documentation, and a test holds it to the code:
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, and `write` for actions that change state |
 | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
-| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
+| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of `action` (the action may or may not have been done: find out on the new session); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
 | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 

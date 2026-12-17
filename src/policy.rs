@@ -261,7 +261,12 @@ impl Policy {
     /// No named filter allows a stream, [`Operation::Follow`]: a filter allows it by naming
     /// it, and the open policy allows it.
     ///
-    /// The consumer narrows or extends it with the builder's methods. It is a filter: the
+    /// The consumer narrows what it returns with selections
+    /// ([`select_fields`](PolicyBuilder::select_fields),
+    /// [`select_records`](PolicyBuilder::select_records)) or extends it with entries
+    /// ([`allow`](PolicyBuilder::allow), [`allow_operation`](PolicyBuilder::allow_operation)
+    /// and the others of the builder). A consumer that wants fewer menus or operations names
+    /// them one by one with [`Policy::builder`]. It is a filter: the
     /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
     /// filter. The policy it builds remembers the named filter
     /// ([`named_filter`](Self::named_filter)).
@@ -931,8 +936,8 @@ mod tests {
             .unwrap();
         let request = || Request::ping(Address::new("192.0.2.1").unwrap(), Count::default());
         for (major, command) in [
-            (7, "/tool ping \"192.0.2.1\" count=4"),
-            (6, "/ping \"192.0.2.1\" count=4"),
+            (7, "/tool ping \"192.0.2.1\" count=5"),
+            (6, "/ping \"192.0.2.1\" count=5"),
         ] {
             match policy.authorize_on(request(), Some(major), None) {
                 Ok(Judged::Send(authorized)) => {

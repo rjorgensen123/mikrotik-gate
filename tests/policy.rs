@@ -675,12 +675,12 @@ fn an_address_is_an_ip_address_or_a_dns_name() {
     }
 }
 
-/// A count is 1 to 100, refused outside, never clamped; the default is 4.
+/// A count is 1 to 100, refused outside, never clamped; the default is 5.
 #[test]
 fn a_count_is_one_to_a_hundred() {
     assert!(Count::new(0).is_err());
     assert!(Count::new(101).is_err());
-    assert_eq!(Count::default(), Count::new(4).unwrap());
+    assert_eq!(Count::default(), Count::new(5).unwrap());
 }
 
 /// The diagnostics named filter allows `ping` on `/ping`; the status named filter does not.

@@ -20,7 +20,7 @@ use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Operation,
     Policy, PolicyError, Recovery, Request, Session, SshPolicy, StreamDuration, StreamEnd,
-    StreamLimits, StreamRecords, TimeoutError, Timeouts, Transport, TransportError,
+    StreamLimits, StreamRecords, Target, TimeoutError, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
@@ -663,6 +663,53 @@ async fn a_read_the_device_never_answers_times_out_and_may_be_retried() {
         other => panic!("expected a request timeout, got {other:?}"),
     }
     assert!(!session.is_closed());
+    session.close().await.unwrap();
+}
+
+/// An action the device never answers ends at the per-request limit: a `Timeout` of
+/// `action`, whose outcome is unknown, after which a new session finds out whether it was
+/// done.
+#[tokio::test]
+async fn an_action_the_device_never_answers_times_out_with_an_unknown_outcome() {
+    let (port, _) = start().await;
+    let timeouts = Timeouts {
+        per_request: Duration::from_secs(1),
+        ..Timeouts::default()
+    };
+    let silent = ConnectOptions {
+        username: NEVER_ANSWERS.into(),
+        ..options(port, server_pin(), PASSWORD)
+    }
+    .with_timeouts(timeouts);
+    let policy = Policy::builder(Access::ReadWrite)
+        .allow(Menu::Interface)
+        .allow_operation(Menu::Interface, Operation::ResetCounters)
+        .build()
+        .unwrap();
+    let mut session = Session::connect(silent, policy)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the version read is answered");
+    let request = Request::reset_counters(Menu::Interface, Target::new("ether1").unwrap());
+    match session.request(request).await {
+        Err(
+            ref e @ GateError::Timeout(TimeoutError {
+                op: TimeoutError::ACTION,
+                menu: Some(Menu::Interface),
+                limit,
+                ..
+            }),
+        ) => {
+            assert_eq!(limit, Duration::from_secs(1));
+            assert_eq!(e.recovery(), Recovery::Reconnect);
+            assert!(
+                e.to_string()
+                    .ends_with("— open a new session and find out whether it was done"),
+                "{e}"
+            );
+        }
+        other => panic!("expected an action timeout, got {other:?}"),
+    }
     session.close().await.unwrap();
 }
 

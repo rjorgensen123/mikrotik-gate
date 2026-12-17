@@ -9,6 +9,13 @@ A Rust library for reading configuration and state from MikroTik RouterOS device
 v6 and v7, built so that a program can talk to network equipment **without being
 trusted to do it responsibly.**
 
+Its choices follow one thought: safe defaults the consumer can override. Where the crate
+chooses, it chooses the safe value — a filter rather than the open policy, secrets redacted,
+small counts and short durations, a time limit on every request and on the session. Every value
+has an upper bound the crate keeps: a value outside it is refused, never clamped. The consumer
+overrides a default on purpose, in its own code: another value within the bounds, or, beyond
+the filters, the open policy `all_free`.
+
 - **Type:** Rust library
 - **License:** MIT or Apache-2.0, at your choice
 - **Devices:** MikroTik RouterOS v6 and v7

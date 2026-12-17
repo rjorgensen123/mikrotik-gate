@@ -318,9 +318,10 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   record, with the policy's selections and redaction.
 - **Ping** names an `Address`, made with `Address::new("192.0.2.1")` — an IPv4 or IPv6 address,
   or a DNS name; anything else is refused with a `ConfigError` that does not quote it — and a
-  `Count`, 1 to 100, made with `Count::new(3)` or `Count::default()`, 4; a number outside the range
-  is refused, never clamped. The request is `Request::ping(address, count)`, which the policy must
-  allow (§4): `allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`. The crate
+  `Count`, 1 to 100, made with `Count::new(3)` or `Count::default()`, 5; a number outside the range
+  is refused, never clamped. A ping takes about a second per count, so a count raised beyond what
+  `Timeouts::per_request` covers needs that limit raised too. The request is
+  `Request::ping(address, count)`, which the policy must allow (§4): `allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`. The crate
   sends `/tool ping "192.0.2.1" count=3` to a v7 device, `/ping "192.0.2.1" count=3` to a v6
   one, and reads the output in the table form: each row is a record,
   its fields named by the header as the device wrote them (`SEQ`, `HOST`, `SIZE`, `TTL`, `TIME`,
@@ -369,7 +370,8 @@ async fn follow<T: Transport>(session: &mut Session<T>) -> Result<(), GateError>
 ```
 
 - **Records as they come.** `next()` hands over each record once it is whole — the next record
-  has begun, or the device ended the command —, read in the list form, with the policy's
+  has begun, or the device ended the command, so the newest record of a quiet log waits for the
+  next one —, read in the list form, with the policy's
   selections and redaction: `message` is a secret of `/log`, redacted unless the policy shows the
   menu's secrets. A record the parser cannot read, or a console
   error, ends the stream with that error.

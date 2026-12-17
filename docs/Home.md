@@ -3,6 +3,13 @@
 **In short:** a small building block that lets a program read configuration and state from
 MikroTik RouterOS devices — v6 and v7 — through a policy the program cannot get around.
 
+Its choices follow one thought: safe defaults the consumer can override. Where the crate
+chooses, it chooses the safe value — a filter rather than the open policy, secrets redacted,
+small counts and short durations, a time limit on every request and on the session. Every value
+has an upper bound the crate keeps: a value outside it is refused, never clamped. The consumer
+overrides a default on purpose, in its own code: another value within the bounds, or, beyond
+the filters, the open policy `all_free`.
+
 ## Why does it exist?
 
 Because a program that can reach the network can also damage it.

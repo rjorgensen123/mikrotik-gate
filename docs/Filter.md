@@ -94,8 +94,10 @@ state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Acces
 never allows an action that takes the device away. None of the four allows a stream,
 `Operation::Follow` on `/log`: a filter allows it by naming it, and the open policy allows it.
 All four are filled from the catalogue when
-`Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
-narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
+`Policy::named` is called: they grow with it, and the changelog lists new entries. The consumer
+narrows what a named filter returns with selections (`select_fields`, `select_records`) or extends
+it with entries (`allow`, `allow_operation`, …); a consumer that wants fewer menus or operations
+names them one by one with `Policy::builder`. It is a filter: the floor, redaction and every rule above
 hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
 after the access level.
 

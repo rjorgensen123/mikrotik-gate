@@ -343,7 +343,9 @@ impl Address {
 }
 
 /// How many times a diagnostic sends: 1 to 100. [`Count::new`] refuses a number outside the
-/// range, never clamps it; [`Count::default`] is 4.
+/// range, never clamps it; [`Count::default`] is 5. A ping takes about a second per count, so
+/// a count raised beyond what [`Timeouts::per_request`](crate::Timeouts::per_request) covers
+/// needs that limit raised too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Count {
     value: u32,
@@ -371,10 +373,10 @@ impl Count {
     }
 }
 
-/// A count of 4.
+/// A count of 5.
 impl Default for Count {
     fn default() -> Count {
-        Count { value: 4 }
+        Count { value: 5 }
     }
 }
 
@@ -636,7 +638,8 @@ impl Authorized {
     ///    this menu: one menu's output is never read, nor its secrets shown, under another
     ///    menu's policy;
     /// 1. [`OutputEnd::TimedOut`] is a [`GateError::Timeout`] with the complete records
-    ///    of what had arrived (list form only);
+    ///    of what had arrived (list form only); for an action, a timeout of `request` is one
+    ///    of [`TimeoutError::ACTION`], whose outcome is unknown;
     /// 2. [`OutputEnd::Overflow`], or more than [`MAX_OUTPUT_BYTES`], is a
     ///    [`GateError::Protocol`] with everything dropped;
     /// 3. output on both standard output and standard error is a `Protocol` error;
@@ -671,6 +674,7 @@ impl Authorized {
             self.show_secrets,
             &self.selection,
         )
+        .map_err(|e| of_operation(self.operation, e))
         .inspect_err(|e| {
             if let GateError::Protocol(p) = e {
                 tracing::debug!(
@@ -788,6 +792,7 @@ impl<T: Transport> Session<T> {
                 Judged::Absent(reply) => return Ok(reply),
             };
         let menu = authorized.menu();
+        let operation = authorized.operation;
         tracing::debug!(event = "request_sent", menu = %menu, "request sent");
         let output = self
             .transport
@@ -800,7 +805,8 @@ impl<T: Transport> Session<T> {
                     GateError::Timeout(timeout)
                 }
                 other => other,
-            })?;
+            })
+            .map_err(|e| of_operation(operation, e))?;
         authorized.read(output)
     }
 
@@ -900,6 +906,21 @@ impl Session<crate::russh_transport::RusshTransport> {
     }
 }
 
+/// `e` as the error of a request for `operation`: a timeout of `request` for an action is
+/// [`TimeoutError::ACTION`], since the action may or may not have been done (COMMANDS §5);
+/// any other error is returned as it is.
+fn of_operation(operation: Operation, e: GateError) -> GateError {
+    match e {
+        GateError::Timeout(mut timeout)
+            if timeout.op == TimeoutError::REQUEST && operation.class().is_action() =>
+        {
+            timeout.op = TimeoutError::ACTION;
+            GateError::Timeout(timeout)
+        }
+        other => other,
+    }
+}
+
 /// The refusal of `request` made through the call that does not read its operation, logged
 /// as `request_refused`.
 fn wrong_call(request: &Request) -> GateError {
@@ -987,10 +1008,12 @@ impl<'s, T: Transport> Stream<'s, T> {
         }
     }
 
-    /// The next record, once it is whole; `Ok(None)` when the stream has ended, and
-    /// [`end`](Self::end) says which bound ended it. In order: the output of another command
-    /// than the stream's is refused, as [`PolicyError::OutputOfAnotherCommand`]; output past
-    /// [`MAX_OUTPUT_BYTES`] over the whole stream ends it ([`StreamEnd::Output`]), dropped;
+    /// The next record, once it is whole — the next record has begun, or the command has
+    /// ended, so the newest record of a quiet log waits for the next one; `Ok(None)` when
+    /// the stream has ended, and [`end`](Self::end) says which bound ended it. In order: the
+    /// output of another command than the stream's is refused, as
+    /// [`PolicyError::OutputOfAnotherCommand`]; output past [`MAX_OUTPUT_BYTES`] over the
+    /// whole stream ends it ([`StreamEnd::Output`]), dropped;
     /// output on both standard output and standard error is a [`GateError::Protocol`]; one
     /// of the console's error lines, as the whole output before a record has begun, or on
     /// standard error, is a [`GateError::Device`], anything else on standard error a
