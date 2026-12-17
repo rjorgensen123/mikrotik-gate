@@ -477,9 +477,10 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Target, VERSION_COMMAND,
+    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Stream, StreamDuration,
+    StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
+    OutputEnd, SshPolicy, StreamOutput, StreamOutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
 };

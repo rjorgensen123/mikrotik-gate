@@ -16,6 +16,15 @@
 //! [`Reply`], or an error that carries nothing the parser did not accept but the masked
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
+//!
+//! A stream — an operation that does not end on its own, `follow` on `/log` — is read with
+//! [`Session::stream`] instead: the policy is asked as for a request, and the [`Stream`] it
+//! returns hands over each record once it is whole, read by the strict parser, selected and
+//! redacted as a reply's records are, until one of its bounds ends it ([`StreamEnd`]). The
+//! stream borrows the session, so nothing else is sent while it is open.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use crate::catalogue::{Form, Menu, Platform, Shape, Variant};
 use crate::error::{
@@ -26,7 +35,8 @@ use crate::parse::{self, RawRecord};
 use crate::policy::{Access, Judged, Policy, Selection};
 use crate::reply::{Absence, Record, Records, Reply};
 use crate::transport::{
-    Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, Transport,
+    Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, StreamOutput,
+    StreamOutputEnd, Transport,
 };
 
 /// The command the crate sends at open to read the device's version, on v6 and v7
@@ -97,8 +107,9 @@ impl Facts {
 /// monitoring once, which names its target ([`Target`]): `/interface/ethernet`, `/interface`
 /// and `/interface/bonding`, counting, for `/ip/route`, `/ipv6/route` and
 /// `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
-/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]), and the
-/// action `reset-counters`, for `/interface`, which names its target. Each has a [`Class`]
+/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]), the
+/// action `reset-counters`, for `/interface`, which names its target, and the stream
+/// `follow`, for `/log`, read with [`Session::stream`]. Each has a [`Class`]
 /// ([`Operation::class`]). A filter's selections then
 /// narrow what is returned, but for a count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but its target and, for `ping`, its
@@ -141,6 +152,11 @@ pub enum Operation {
     /// target; [`Request::reset_counters`] makes the request. It needs the writing level,
     /// [`Access::ReadWrite`].
     ResetCounters,
+    /// Follow the log as it is written, a stream: `print detail follow without-paging`,
+    /// read in the list form, each record as it comes. It does not end on its own; it is
+    /// read with [`Session::stream`], within the bounds of [`StreamLimits`], and
+    /// [`Session::request`] refuses it ([`PolicyError::WrongCall`]).
+    Follow,
 }
 
 /// What an operation does to the device (COMMANDS §2), which the policy judges.
@@ -150,7 +166,7 @@ pub enum Operation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Class {
-    /// It reads only: listing, statistics, monitoring once, counting.
+    /// It reads only: listing, statistics, monitoring once, counting, following the log.
     Reads,
     /// It makes the device send or receive traffic: `ping`.
     SendsTraffic,
@@ -182,11 +198,12 @@ impl Operation {
             Operation::Count => "counting",
             Operation::Ping => "ping",
             Operation::ResetCounters => "reset-counters",
+            Operation::Follow => "follow",
         }
     }
 
     /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
-    /// monitoring once and counting, [`Class::SendsTraffic`] for `ping`,
+    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for `ping`,
     /// [`Class::ChangesState`] for `reset-counters`.
     pub fn class(self) -> Class {
         match self {
@@ -195,7 +212,8 @@ impl Operation {
             | Operation::Monitor
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
-            | Operation::Count => Class::Reads,
+            | Operation::Count
+            | Operation::Follow => Class::Reads,
             Operation::Ping => Class::SendsTraffic,
             Operation::ResetCounters => Class::ChangesState,
         }
@@ -205,13 +223,19 @@ impl Operation {
     /// `reset-counters`, an address for `ping`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
-            Operation::List | Operation::Stats | Operation::Count => false,
+            Operation::List | Operation::Stats | Operation::Count | Operation::Follow => false,
             Operation::Monitor
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
             | Operation::Ping
             | Operation::ResetCounters => true,
         }
+    }
+
+    /// Whether the operation is a stream: it does not end on its own, and is read with
+    /// [`Session::stream`] — `follow` on `/log`.
+    pub(crate) fn is_stream(self) -> bool {
+        matches!(self, Operation::Follow)
     }
 }
 
@@ -352,6 +376,96 @@ impl Default for Count {
     fn default() -> Count {
         Count { value: 4 }
     }
+}
+
+/// How long a stream may run: 1 to 3600 seconds. [`StreamDuration::new`] refuses a duration
+/// outside the range, never clamps it; [`StreamDuration::default`] is 60 seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamDuration {
+    value: Duration,
+}
+
+impl StreamDuration {
+    /// The shortest duration.
+    const MIN: Duration = Duration::from_secs(1);
+    /// The longest duration.
+    const MAX: Duration = Duration::from_secs(3600);
+
+    /// A duration of `value`, when it is 1 to 3600 seconds; any other duration is refused,
+    /// not clamped.
+    pub fn new(value: Duration) -> Result<StreamDuration, ConfigError> {
+        if !(StreamDuration::MIN..=StreamDuration::MAX).contains(&value) {
+            return Err(ConfigError::new(
+                "the stream's duration is outside 1 to 3600 seconds; no duration was made, \
+                 and it is not clamped",
+            ));
+        }
+        Ok(StreamDuration { value })
+    }
+
+    /// The duration.
+    pub fn get(self) -> Duration {
+        self.value
+    }
+}
+
+/// A duration of 60 seconds.
+impl Default for StreamDuration {
+    fn default() -> StreamDuration {
+        StreamDuration {
+            value: Duration::from_secs(60),
+        }
+    }
+}
+
+/// How many records a stream may hand over: 1 to 10000. [`StreamRecords::new`] refuses a
+/// number outside the range, never clamps it; [`StreamRecords::default`] is 1000.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamRecords {
+    value: u32,
+}
+
+impl StreamRecords {
+    /// The fewest records.
+    const MIN: u32 = 1;
+    /// The most records.
+    const MAX: u32 = 10_000;
+
+    /// A number of records of `value`, when it is 1 to 10000; any other number is refused,
+    /// not clamped.
+    pub fn new(value: u32) -> Result<StreamRecords, ConfigError> {
+        if !(StreamRecords::MIN..=StreamRecords::MAX).contains(&value) {
+            return Err(ConfigError::new(
+                "the stream's number of records is outside 1 to 10000; no number was made, \
+                 and it is not clamped",
+            ));
+        }
+        Ok(StreamRecords { value })
+    }
+
+    /// The number.
+    pub fn get(self) -> u32 {
+        self.value
+    }
+}
+
+/// 1000 records.
+impl Default for StreamRecords {
+    fn default() -> StreamRecords {
+        StreamRecords { value: 1000 }
+    }
+}
+
+/// The bounds the consumer chooses for a stream, each within the crate's range: how long it
+/// may run, and how many records it may hand over. The default is 60 seconds and 1000
+/// records. The bound on output, [`MAX_OUTPUT_BYTES`] over the whole stream, and the
+/// session's lifetime bound it as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StreamLimits {
+    /// How long the stream may run, counted from when it is opened.
+    pub duration: StreamDuration,
+    /// How many records the stream may hand over.
+    pub records: StreamRecords,
 }
 
 /// The checked values a request carries for its operation, in the places the catalogue
@@ -657,7 +771,14 @@ impl<T: Transport> Session<T> {
     /// with [`PolicyError::PlatformUnknown`], and nothing is sent. The
     /// transport then runs the one command the authorization holds, and
     /// [`Authorized::read`] reads what came back.
+    ///
+    /// A stream, [`Operation::Follow`], is read with [`stream`](Self::stream): a request for
+    /// one fails with [`PolicyError::WrongCall`] before the policy is asked, and nothing is
+    /// sent.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
+        if request.operation().is_stream() {
+            return Err(wrong_call(&request));
+        }
         let authorized =
             match self
                 .policy
@@ -681,6 +802,52 @@ impl<T: Transport> Session<T> {
                 other => other,
             })?;
         authorized.read(output)
+    }
+
+    /// Open a stream, `request` for an operation that does not end on its own —
+    /// [`Operation::Follow`] on [`Menu::Log`] —, if the policy allows it, bounded by
+    /// `limits`. An operation that is not a stream fails with [`PolicyError::WrongCall`]
+    /// before the policy is asked. Then the policy and the catalogue judge it exactly as
+    /// [`request`](Self::request) does, and a refusal returns before the transport is
+    /// touched, so nothing is sent. The transport then starts the one command the
+    /// authorization holds ([`Transport::open_stream`]), and the [`Stream`] reads it.
+    ///
+    /// The stream borrows the session mutably: no other request can be made while it is
+    /// open. Its duration is counted from this call.
+    pub async fn stream(
+        &mut self,
+        request: Request,
+        limits: StreamLimits,
+    ) -> Result<Stream<'_, T>, GateError> {
+        if !request.operation().is_stream() {
+            return Err(wrong_call(&request));
+        }
+        let deadline = Instant::now() + limits.duration.get();
+        let judged =
+            self.policy
+                .authorize_on(request, self.facts.major(), self.facts.platform())?;
+        let authorized = match judged {
+            Judged::Send(authorized) => authorized,
+            // No catalogued stream is on a menu the catalogue lacks on some major version:
+            // were one, nothing is sent and the stream has ended at once.
+            Judged::Absent(_) => {
+                return Ok(Stream::new(self, None, limits, deadline));
+            }
+        };
+        let menu = authorized.menu();
+        tracing::debug!(event = "request_sent", menu = %menu, "request sent");
+        self.transport
+            .open_stream(authorized.command())
+            .await
+            .map_err(|e| match e {
+                // A refusal of the transport's own clock names the menu it refused.
+                GateError::Timeout(mut timeout) if timeout.menu.is_none() => {
+                    timeout.menu = Some(menu);
+                    GateError::Timeout(timeout)
+                }
+                other => other,
+            })?;
+        Ok(Stream::new(self, Some(authorized), limits, deadline))
     }
 
     /// Ask for a write to `menu`: the crate's only write call, the one way to ask for a
@@ -730,6 +897,275 @@ impl Session<crate::russh_transport::RusshTransport> {
     ) -> Result<Self, GateError> {
         let transport = crate::russh_transport::RusshTransport::connect(options).await?;
         Session::establish(transport, policy).await
+    }
+}
+
+/// The refusal of `request` made through the call that does not read its operation, logged
+/// as `request_refused`.
+fn wrong_call(request: &Request) -> GateError {
+    let e = PolicyError::WrongCall(request.menu(), request.operation());
+    tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
+    GateError::Policy(e)
+}
+
+/// Which bound ended a stream (COMMANDS §6). `#[non_exhaustive]`: bounds can arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StreamEnd {
+    /// Its duration, [`StreamLimits::duration`], passed.
+    Duration,
+    /// It handed over its number of records, [`StreamLimits::records`].
+    Records,
+    /// Its output passed [`MAX_OUTPUT_BYTES`], counted over the whole stream; the output
+    /// past it was dropped, not read.
+    Output,
+    /// The session's lifetime, [`Timeouts::total`](crate::Timeouts::total), passed.
+    SessionLifetime,
+    /// The device ended the command.
+    DeviceEnded,
+}
+
+/// A stream the policy allowed, open on the session it borrows: [`next`](Self::next) hands
+/// over each record once it is whole — the next record has begun, or the device ended the
+/// command —, read by the strict parser, selected and redacted under the policy as a reply's records
+/// are; nothing unparsed is handed over. It ends at the first of its bounds
+/// ([`StreamEnd`]), and then the crate closes its channel, so the device stops; a record the
+/// parser cannot read, or one of the console's error lines, ends it with that error.
+///
+/// [`close`](Self::close) closes it at any record. A stream dropped open leaves its channel
+/// to the transport, which closes it before the next command's channel is opened, or at the
+/// session's close.
+pub struct Stream<'s, T: Transport> {
+    session: &'s mut Session<T>,
+    /// The stream's authorization; `None` when nothing was sent.
+    authorized: Option<Authorized>,
+    limits: StreamLimits,
+    /// When the stream's duration passes.
+    deadline: Instant,
+    parser: parse::ListStream,
+    /// Records read, selected and redacted, not yet handed over.
+    ready: VecDeque<Record>,
+    /// How many records were handed over.
+    handed: u32,
+    /// The bytes read, standard output and standard error together.
+    received: usize,
+    /// The bytes read on standard output.
+    stdout_len: usize,
+    /// What the device wrote on standard error.
+    stderr: Vec<u8>,
+    /// Standard output while no record has begun: it may be one of the console's error
+    /// lines.
+    head: Vec<u8>,
+    /// The bound that ended the stream.
+    end: Option<StreamEnd>,
+    /// Whether the stream has ended, by a bound, an error, or with nothing sent.
+    done: bool,
+}
+
+impl<'s, T: Transport> Stream<'s, T> {
+    fn new(
+        session: &'s mut Session<T>,
+        authorized: Option<Authorized>,
+        limits: StreamLimits,
+        deadline: Instant,
+    ) -> Stream<'s, T> {
+        let done = authorized.is_none();
+        Stream {
+            session,
+            authorized,
+            limits,
+            deadline,
+            parser: parse::ListStream::default(),
+            ready: VecDeque::new(),
+            handed: 0,
+            received: 0,
+            stdout_len: 0,
+            stderr: Vec::new(),
+            head: Vec::new(),
+            end: None,
+            done,
+        }
+    }
+
+    /// The next record, once it is whole; `Ok(None)` when the stream has ended, and
+    /// [`end`](Self::end) says which bound ended it. In order: the output of another command
+    /// than the stream's is refused, as [`PolicyError::OutputOfAnotherCommand`]; output past
+    /// [`MAX_OUTPUT_BYTES`] over the whole stream ends it ([`StreamEnd::Output`]), dropped;
+    /// output on both standard output and standard error is a [`GateError::Protocol`]; one
+    /// of the console's error lines, as the whole output before a record has begun, or on
+    /// standard error, is a [`GateError::Device`], anything else on standard error a
+    /// `Protocol` error; an exit status other than 0 is a `Protocol` error that names it;
+    /// a record the parser cannot read is a `Protocol` error with the whole records read
+    /// before it in the same output, selected and redacted, and no shape. An error, or an
+    /// error of the transport, ends the stream, closes its channel, and leaves
+    /// [`end`](Self::end) `None`; after it, `next` gives `Ok(None)`.
+    pub async fn next(&mut self) -> Result<Option<Record>, GateError> {
+        loop {
+            if let Some(record) = self.ready.pop_front() {
+                self.handed += 1;
+                if self.handed >= self.limits.records.get() {
+                    self.ready.clear();
+                    self.stop(StreamEnd::Records).await;
+                }
+                return Ok(Some(record));
+            }
+            if self.done {
+                return Ok(None);
+            }
+            let read = self.session.transport.read_stream(self.deadline).await;
+            let result = match read {
+                Ok(output) => self.take(output),
+                Err(e) => Err(e),
+            };
+            match result {
+                Ok(Some(end)) => self.stop(end).await,
+                Ok(None) => {}
+                Err(e) => {
+                    self.ready.clear();
+                    self.done = true;
+                    self.session.transport.close_stream().await;
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    /// Which bound ended the stream; `None` while it is open, and after an error.
+    pub fn end(&self) -> Option<StreamEnd> {
+        self.end
+    }
+
+    /// Close the stream, which stops its command on the device: the transport closes its
+    /// channel ([`Transport::close_stream`]). It returns no device text.
+    pub async fn close(mut self) {
+        if !self.done {
+            self.done = true;
+            self.session.transport.close_stream().await;
+        }
+    }
+
+    /// End the stream by `end`, the first bound to end it, and close its channel.
+    async fn stop(&mut self, end: StreamEnd) {
+        if self.done {
+            return;
+        }
+        self.done = true;
+        self.end = Some(end);
+        self.session.transport.close_stream().await;
+    }
+
+    /// Read `output`, the stream's next: its records go to `ready`. The bound it ends the
+    /// stream by, if any.
+    fn take(&mut self, output: StreamOutput) -> Result<Option<StreamEnd>, GateError> {
+        let Some(authorized) = self.authorized.as_ref() else {
+            return Ok(Some(StreamEnd::DeviceEnded));
+        };
+        let menu = authorized.menu;
+        if output.command != authorized.command {
+            return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
+        }
+        let size = output.stdout.len() + output.stderr.len();
+        if self.received + size > MAX_OUTPUT_BYTES {
+            return Ok(Some(StreamEnd::Output));
+        }
+        self.received += size;
+        if !output.stderr.is_empty() {
+            self.stderr.extend_from_slice(&output.stderr);
+        }
+        if !output.stdout.is_empty() {
+            if !self.parser.begun() {
+                self.head.extend_from_slice(&output.stdout);
+            }
+            self.stdout_len += output.stdout.len();
+        }
+        if self.stdout_len > 0 && !self.stderr.is_empty() {
+            return Err(protocol(
+                Some(menu),
+                "the device wrote on both standard output and standard error",
+                whole(self.received),
+            ));
+        }
+        if !output.stdout.is_empty() {
+            let pushed = self.parser.push(&output.stdout);
+            self.hand(pushed)?;
+            if self.parser.begun() {
+                self.head = Vec::new();
+            }
+        }
+        match output.end {
+            StreamOutputEnd::Running => Ok(None),
+            StreamOutputEnd::Deadline => Ok(Some(StreamEnd::Duration)),
+            StreamOutputEnd::SessionLifetime => Ok(Some(StreamEnd::SessionLifetime)),
+            StreamOutputEnd::DeviceEnded { exit_status } => {
+                if !self.stderr.is_empty() {
+                    if let Some(message) = parse::device_message(&self.stderr) {
+                        return Err(device_error(Some(menu), message));
+                    }
+                    return Err(protocol(
+                        Some(menu),
+                        "the device wrote on standard error, and not in a form the crate \
+                         recognises",
+                        whole(self.received),
+                    ));
+                }
+                if let Some(status) = exit_status.filter(|&status| status != 0) {
+                    return Err(protocol(
+                        Some(menu),
+                        &format!(
+                            "the command ended with exit status {status}, and its output is \
+                             not a console error the crate recognises"
+                        ),
+                        whole(self.received),
+                    ));
+                }
+                let finished = self.parser.finish();
+                self.hand(finished)?;
+                Ok(Some(StreamEnd::DeviceEnded))
+            }
+        }
+    }
+
+    /// Select and redact `parsed`, the whole records the parser read, into `ready`; or the
+    /// error its failure is: one of the console's error lines, as the whole output before a
+    /// record has begun, is a device error, anything else a protocol error.
+    fn hand(
+        &mut self,
+        parsed: Result<Vec<parse::RawRecord>, parse::Failure>,
+    ) -> Result<(), GateError> {
+        let Some(authorized) = self.authorized.as_ref() else {
+            return Ok(());
+        };
+        let menu = authorized.menu;
+        let (variant, show_secrets, selection) = (
+            authorized.variant,
+            authorized.show_secrets,
+            &authorized.selection,
+        );
+        match parsed {
+            Ok(raw) => {
+                self.ready
+                    .extend(redact_all(variant, raw, show_secrets, selection));
+                Ok(())
+            }
+            Err(failure) => {
+                if !self.parser.begun()
+                    && failure.accepted.is_empty()
+                    && let Some(message) = parse::device_message(&self.head)
+                {
+                    return Err(device_error(Some(menu), message));
+                }
+                Err(GateError::Protocol(ProtocolError {
+                    menu: Some(menu),
+                    detail: failure.reason.to_string(),
+                    records: redact_all(variant, failure.accepted, show_secrets, selection),
+                    dropped: Some(Dropped {
+                        at: failure.at,
+                        len: self.stdout_len.saturating_sub(failure.at),
+                    }),
+                    shape: None,
+                }))
+            }
+        }
     }
 }
 

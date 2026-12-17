@@ -14,9 +14,9 @@ src/
   redact.rs           SENSITIVE_FIELDS, SECRET_HINTS, REDACTED: the field classification
   reply.rs            Reply, Records, Record, Field, Value, Flag: what a read returns
   parse.rs            (private) the strict parser for the console's output forms
-  session.rs          Session, Request, Operation, Target, Authorized, Facts: open, authorize, send, read
+  session.rs          Session, Request, Operation, Target, Authorized, Facts, Stream: open, authorize, send, read
   error.rs            GateError and its five cases
-  transport.rs        Transport, Command, Output, ConnectOptions, HostKey, Timeouts
+  transport.rs        Transport, Command, Output, StreamOutput, ConnectOptions, HostKey, Timeouts
   russh_transport.rs  (feature russh-transport) RusshTransport, observe_host_key
   wire.rs             (private) making text printable
 examples/inventory.rs the example program of the first release
@@ -60,14 +60,18 @@ spec/                 the specification, the policy model and the surveys (not p
   another command, so one menu's output is never read, nor its secrets shown, under another
   menu's authorization; the version read checks the same. `Authorized::read`
   depends only on the output (it also emits log events), which is what the tests call. The version read at open is here
-  too.
+  too. `Session::stream` authorizes a stream as `request` does, and its `Stream` reads each
+  output the transport hands it through the same steps, record by record, until a bound ends it;
+  it borrows the session, so nothing else is sent while it is open.
 - **`transport`** is the boundary below the session. A transport gets a `Command`, which only the
   crate can build, and returns an `Output`. It keeps the time limits. Its one implementation is
   the SSH transport; the abstraction is where the binary API over TLS would fit later.
 - **`russh_transport`** is the SSH transport and the enrollment probe. It opens one connection
   and one channel per command, so the output of one command can never run into the next one's.
   It keeps the channel of the command in progress: russh's channel does not close when dropped,
-  so a cancelled `run` leaves it there, and the next `run`, or `close`, closes it first.
+  so a cancelled `run` leaves it there, and the next `run`, or `close`, closes it first. An open
+  stream's channel is the channel in progress, closed the same way when the stream is left
+  open.
 
 ### The masked shape
 
@@ -104,6 +108,7 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | counting | `/<path with spaces> print count-only` | the count form |
 | `ping` | v7 `/tool ping "<address>" count=<n>`; v6 `/ping "<address>" count=<n>` | the table form |
 | `reset-counters` | `/interface reset-counters "<name>"` | the empty form |
+| `follow` | `/log print detail follow without-paging` | the list form, record by record |
 
 Why these:
 
@@ -197,6 +202,14 @@ How the empty form is read (`parse::parse_empty`), for an action that prints not
 succeeds, `reset-counters`: no output at all, with exit status 0, is a reply with no records. A
 console error line the crate recognises is a device error, as for every read; any other output,
 a line end alone included, fails the reply.
+
+How a stream reads the list form (`parse::ListStream`), for `follow`: the lines that have ended
+are read as by `parse::parse_list`, record numbers counted over the whole stream, and each
+record is handed out once it is whole — the next record has begun, or the device ended the
+command —, exactly when `parse::parse_list` holds it complete. When the device ends the command,
+the record being read is whole; a line that did not end, or a quoted value that did not close,
+fails.
+Before a record has begun the output may be a console error line, read as for a reply.
 
 Reading any form takes time in proportion to the output: each byte is looked at a bounded
 number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned

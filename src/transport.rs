@@ -14,12 +14,12 @@
 
 use std::fmt;
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use krypto::SecretString;
 
-use crate::error::{ConfigError, GateError};
+use crate::error::{ConfigError, GateError, TransportError};
 use crate::wire::printable;
 
 /// The most output the crate holds for one command: 8 MiB, standard output and standard
@@ -158,16 +158,131 @@ impl fmt::Debug for Output {
     }
 }
 
+/// What a stream's command wrote since the last read, and whether it goes on, for a
+/// transport to return from [`Transport::read_stream`]. A transport builds it with
+/// [`StreamOutput::new`], bound to the stream's command; only the crate reads it, through
+/// the strict parser and redaction, and only as the output of that command. As with
+/// [`Output`], nothing of it reaches the consumer any other way:
+///
+/// ```compile_fail,E0616
+/// use mikrotik_gate::{Access, Menu, Operation, Policy, Request, StreamOutput, StreamOutputEnd};
+/// let policy = Policy::builder(Access::ReadOnly)
+///     .allow(Menu::Log)
+///     .allow_operation(Menu::Log, Operation::Follow)
+///     .build()
+///     .unwrap();
+/// let authorized = policy.authorize(Request::new(Menu::Log, Operation::Follow)).unwrap();
+/// let output = StreamOutput::new(
+///     authorized.command(),
+///     b"secret".to_vec(),
+///     Vec::new(),
+///     StreamOutputEnd::Running,
+/// );
+/// let raw = output.stdout;
+/// ```
+pub struct StreamOutput {
+    /// The command the output answers: the stream's.
+    pub(crate) command: Command,
+    /// What the device wrote on standard output since the last read.
+    pub(crate) stdout: Vec<u8>,
+    /// What the device wrote on standard error since the last read.
+    pub(crate) stderr: Vec<u8>,
+    /// Whether the stream goes on, and if not, what ended it.
+    pub(crate) end: StreamOutputEnd,
+}
+
+impl StreamOutput {
+    /// A stream's output, for a transport to return: what the device wrote since the last
+    /// read in answer to `command`, the stream's command, and how the read ended.
+    pub fn new(
+        command: &Command,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        end: StreamOutputEnd,
+    ) -> StreamOutput {
+        StreamOutput {
+            command: command.clone(),
+            stdout,
+            stderr,
+            end,
+        }
+    }
+}
+
+/// The device's text is not printed: it has not been through the parser.
+impl fmt::Debug for StreamOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StreamOutput")
+            .field("command", &self.command.as_str())
+            .field("stdout_len", &self.stdout.len())
+            .field("stderr_len", &self.stderr.len())
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+/// How a read of a stream ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StreamOutputEnd {
+    /// Output arrived, and the command still runs: more may come.
+    Running,
+    /// The deadline the session gave passed.
+    Deadline,
+    /// The session's lifetime, [`Timeouts::total`], passed.
+    SessionLifetime,
+    /// The device ended the command. `exit_status` is the command's exit status, if the
+    /// device sent one.
+    DeviceEnded {
+        /// The exit status, if the device sent one.
+        exit_status: Option<u32>,
+    },
+}
+
+/// The error of a stream method a transport does not implement: it cannot run a stream,
+/// and nothing was sent.
+fn cannot_stream() -> GateError {
+    GateError::Transport(TransportError::InvalidOptions(
+        "this transport cannot run a stream: it does not implement the stream methods of \
+         Transport"
+            .to_string(),
+    ))
+}
+
 /// A byte transport beneath the session: it runs one command the crate built and
 /// returns what the device wrote.
 ///
-/// The time limits in [`Timeouts`] are the transport's to keep; the session has no clock.
+/// The time limits in [`Timeouts`] are the transport's to keep; a stream's duration is the
+/// session's, given to [`read_stream`](Self::read_stream) as a deadline.
 #[async_trait]
 pub trait Transport: Send + Sized {
     /// Run `command` and return what the device wrote, built with `Output::new(command, …)`:
     /// the session refuses an output bound to another command. Commands are run one at a
     /// time, in order, and an output never holds what belongs to another command.
     async fn run(&mut self, command: &Command) -> Result<Output, GateError>;
+
+    /// Open a stream: start `command`, an operation that does not end on its own, and
+    /// return once it runs. While it is open the transport runs nothing else; a stream left
+    /// open is closed before the next command starts, and at [`close`](Self::close). By
+    /// default it fails, as `Transport(InvalidOptions)`, for a transport that cannot run a
+    /// stream; nothing is sent.
+    async fn open_stream(&mut self, command: &Command) -> Result<(), GateError> {
+        let _ = command;
+        Err(cannot_stream())
+    }
+
+    /// Read what the open stream's command wrote next, built with
+    /// `StreamOutput::new(command, …)` for the stream's command: wait until output arrives,
+    /// the device ends the command, `deadline` passes or the session's lifetime does, and
+    /// say which ([`StreamOutputEnd`]). By default it fails, as `Transport(InvalidOptions)`.
+    async fn read_stream(&mut self, deadline: Instant) -> Result<StreamOutput, GateError> {
+        let _ = deadline;
+        Err(cannot_stream())
+    }
+
+    /// Close the open stream, which stops its command on the device. It returns no device
+    /// text. By default it does nothing: a transport that cannot run a stream has none open.
+    async fn close_stream(&mut self) {}
 
     /// End the connection. It returns no device text.
     async fn close(self) -> Result<(), GateError>;

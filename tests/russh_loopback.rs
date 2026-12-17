@@ -6,19 +6,21 @@
 //! lines, a `name:` and a `version:` line: what a RouterOS device answers needs a real device; the automated suite
 //! does not cover it. Its host key is made in memory from a fixed seed. These tests show what only a connection can: that
 //! the host key is checked, by type and fingerprint, before the password is sent; that
-//! enrollment reads the key with no credential; and that the crate logs in with its own
-//! terminal suffix.
+//! enrollment reads the key with no credential; that the crate logs in with its own
+//! terminal suffix; and that a stream ends at its bounds and closes its channel. For the
+//! stream, the server writes CONSTRUCTED `/log` records in the list form.
 
 #![cfg(feature = "russh-transport")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Policy,
-    PolicyError, Recovery, Request, Session, SshPolicy, TimeoutError, Timeouts, Transport,
-    TransportError,
+    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Operation,
+    Policy, PolicyError, Recovery, Request, Session, SshPolicy, StreamDuration, StreamEnd,
+    StreamLimits, StreamRecords, TimeoutError, Timeouts, Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
@@ -38,6 +40,9 @@ struct Server {
     held: Option<ChannelId>,
     /// Whether a channel has been held for `ONE_CHANNEL_AT_A_TIME`.
     has_held: bool,
+    /// The channel `WRITES_THE_LOG` writes the log on, and whether it has been closed.
+    streaming: Option<ChannelId>,
+    stopped: Arc<AtomicBool>,
 }
 
 /// The user for whom the server closes an exec channel without an exit status, rather
@@ -72,8 +77,22 @@ const ENDS_WITHOUT_EOF: &str = "ends-without-eof";
 /// `VERSION`, and holds every later exec open without an answer.
 const NEVER_ANSWERS: &str = "never-answers";
 
+/// The user for whom the server answers the first exec — the version read at open — with
+/// `VERSION`, an exec of `follow` with a `/log` record every 50 ms that never ends, and every
+/// other exec with `ANSWER` and the exit status 0. It records `stream closed` when the client
+/// closes the stream's channel.
+const WRITES_THE_LOG: &str = "writes-the-log";
+
 /// CONSTRUCTED: `/system identity print`.
 const ANSWER: &str = "  name: router-1\r\n";
+
+/// CONSTRUCTED: record `n` of `/log print detail follow without-paging`, in the list form,
+/// and a blank line after it.
+fn log_record(n: u32) -> String {
+    format!(
+        "{n:>2} time=10:00:{n:02} topics=system,info message=\"user example logged in\"\r\n\r\n"
+    )
+}
 
 /// CONSTRUCTED: `/system resource print`, the version line alone.
 const VERSION: &str = "  version: 7.16.2 (stable)\r\n";
@@ -121,18 +140,49 @@ impl russh::server::Handler for Server {
         if self.held == Some(channel) {
             self.held = None;
         }
+        if self.streaming == Some(channel) {
+            self.stopped.store(true, Ordering::SeqCst);
+            self.seen.lock().unwrap().push("stream closed".to_string());
+        }
         Ok(())
     }
 
     async fn exec_request(
         &mut self,
         channel: ChannelId,
-        _: &[u8],
+        command: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
         let first = !self.seen.lock().unwrap().iter().any(|e| e == "exec");
         self.seen.lock().unwrap().push("exec".to_string());
+        if self.user.starts_with(WRITES_THE_LOG) {
+            if first {
+                session.data(channel, VERSION.as_bytes().to_vec())?;
+                session.eof(channel)?;
+                return session.close(channel);
+            }
+            if command.ends_with(b"follow without-paging") {
+                self.streaming = Some(channel);
+                let handle = session.handle();
+                let stopped = Arc::clone(&self.stopped);
+                tokio::spawn(async move {
+                    for n in 0.. {
+                        if stopped.load(Ordering::SeqCst)
+                            || handle.data(channel, log_record(n)).await.is_err()
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                });
+                return Ok(());
+            }
+            session.data(channel, ANSWER.as_bytes().to_vec())?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            return session.close(channel);
+        }
         if self.user.starts_with(NEVER_ANSWERS) {
             if first {
                 session.data(channel, VERSION.as_bytes().to_vec())?;
@@ -220,6 +270,8 @@ async fn start_with_key(
         user: String::new(),
         held: None,
         has_held: false,
+        streaming: None,
+        stopped: Arc::new(AtomicBool::new(false)),
     };
     tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -673,6 +725,176 @@ async fn the_write_call_sends_nothing() {
     }
 }
 
+/// A session as `WRITES_THE_LOG`, under a filter that allows `/system/identity` and `follow`
+/// on `/log`, without its secrets; and what the server has seen.
+async fn log_session() -> (Session<RusshTransport>, Arc<Mutex<Vec<String>>>) {
+    let (port, seen) = start().await;
+    let writes = ConnectOptions {
+        username: WRITES_THE_LOG.into(),
+        ..options(port, server_pin(), PASSWORD)
+    };
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemIdentity)
+        .allow(Menu::Log)
+        .allow_operation(Menu::Log, Operation::Follow)
+        .build()
+        .unwrap();
+    let session = Session::connect(writes, policy)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the version read is answered");
+    (session, seen)
+}
+
+/// Wait, at most one second, until the server has seen `event`.
+async fn until_seen(seen: &Arc<Mutex<Vec<String>>>, event: &str) {
+    for _ in 0..100 {
+        if seen.lock().unwrap().iter().any(|e| e == event) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the server did not see {event}: {:?}", seen.lock().unwrap());
+}
+
+/// A stream that never ends hands over its records, each whole and with `message` redacted
+/// under a filter, and ends at its number of records; with no more records than it can
+/// write in its duration, it ends at its duration.
+#[tokio::test]
+async fn a_stream_ends_at_its_bounds() {
+    let (mut session, _) = log_session().await;
+    let limits = StreamLimits {
+        records: StreamRecords::new(3).unwrap(),
+        ..StreamLimits::default()
+    };
+    let mut stream = session
+        .stream(Request::new(Menu::Log, Operation::Follow), limits)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    for n in 0..3 {
+        let record = stream
+            .next()
+            .await
+            .map_err(|e| e.to_string())
+            .expect("a record")
+            .expect("the stream goes on");
+        assert_eq!(record.text("time"), Some(format!("10:00:{n:02}").as_str()));
+        let message = record.field("message").expect("a message field");
+        assert!(message.value().is_redacted(), "{record:?}");
+    }
+    assert!(stream.next().await.unwrap().is_none());
+    assert_eq!(stream.end(), Some(StreamEnd::Records));
+
+    let (mut session, _) = log_session().await;
+    let limits = StreamLimits {
+        duration: StreamDuration::new(Duration::from_secs(1)).unwrap(),
+        ..StreamLimits::default()
+    };
+    let mut stream = session
+        .stream(Request::new(Menu::Log, Operation::Follow), limits)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    let mut handed = 0;
+    while stream
+        .next()
+        .await
+        .map_err(|e| e.to_string())
+        .expect("a record or the end")
+        .is_some()
+    {
+        handed += 1;
+    }
+    assert!(handed > 0);
+    assert_eq!(stream.end(), Some(StreamEnd::Duration));
+}
+
+/// Closing a stream closes its channel; a stream dropped open leaves its channel to the
+/// transport, which closes it before the next request's channel is opened.
+#[tokio::test]
+async fn a_closed_or_dropped_stream_closes_its_channel() {
+    let follow = || Request::new(Menu::Log, Operation::Follow);
+    let (mut session, seen) = log_session().await;
+    let mut stream = session
+        .stream(follow(), StreamLimits::default())
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    assert!(stream.next().await.unwrap().is_some());
+    stream.close().await;
+    until_seen(&seen, "stream closed").await;
+
+    let (mut session, seen) = log_session().await;
+    let mut stream = session
+        .stream(follow(), StreamLimits::default())
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    assert!(stream.next().await.unwrap().is_some());
+    drop(stream);
+    let reply = session
+        .read(Menu::SystemIdentity)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the next request runs");
+    assert_eq!(
+        reply.single().and_then(|r| r.text("name")),
+        Some("router-1")
+    );
+    let events = seen.lock().unwrap().clone();
+    let closed = events.iter().position(|e| e == "stream closed");
+    let last_exec = events.iter().rposition(|e| e == "exec");
+    assert!(
+        closed.is_some() && closed < last_exec,
+        "the stream's channel was not closed before the next exec: {events:?}"
+    );
+}
+
+/// A stream through `request`, and a request through `stream`, are refused before anything
+/// is sent: the server sees only the version read at open.
+#[tokio::test]
+async fn the_wrong_call_sends_nothing() {
+    let (mut session, seen) = log_session().await;
+    let error = session
+        .request(Request::new(Menu::Log, Operation::Follow))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            GateError::Policy(PolicyError::WrongCall(Menu::Log, Operation::Follow))
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "policy: follow on /log is a stream, read with Session::stream; nothing was sent — \
+         call Session::stream"
+    );
+    let error = match session
+        .stream(Request::list(Menu::Log), StreamLimits::default())
+        .await
+    {
+        Err(error) => error,
+        Ok(_) => panic!("a stream of a listing opened"),
+    };
+    assert!(
+        matches!(
+            error,
+            GateError::Policy(PolicyError::WrongCall(Menu::Log, Operation::List))
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "policy: listing on /log is not a stream, read with Session::request; nothing was \
+         sent — call Session::request"
+    );
+    let execs = seen.lock().unwrap().iter().filter(|e| *e == "exec").count();
+    assert_eq!(execs, 1, "only the version read reached the server");
+}
+
 /// The futures of connecting and reading are `Send`: a session can live in a spawned
 /// task. This compiles, or the test does not build.
 #[allow(dead_code)]
@@ -687,6 +909,10 @@ fn the_futures_are_send(
     send(Session::establish(transport, policy));
     send(session.read(Menu::Interface));
     send(session.request(Request::list(Menu::Interface)));
+    send(session.stream(
+        Request::new(Menu::Log, Operation::Follow),
+        StreamLimits::default(),
+    ));
     send(session.close());
 }
 

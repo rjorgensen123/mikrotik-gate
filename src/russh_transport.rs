@@ -4,8 +4,9 @@
 //! It opens one SSH connection to the device, checks the device's host key against the
 //! pinned one before anything else, and logs in with the password — never a key. Each
 //! command then runs on a channel of its own, opened for it and closed after it — the
-//! channel of a cancelled `run` before the next command's is opened: the output of one
-//! command can never run into the next one's.
+//! channel of a cancelled `run`, or of a stream left open, before the next command's is
+//! opened: the output of one command can never run into the next one's. A stream runs on
+//! one channel too, the channel in progress while it is open.
 //!
 //! **The pin is a fingerprint, with or without its key type.** When the pin has a type,
 //! negotiation offers only that type's host-key algorithms; without one, every type is
@@ -38,7 +39,8 @@ use tokio::time::timeout;
 use crate::error::{GateError, NegotiationKind, TimeoutError, TransportError};
 use crate::transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport, check_host,
+    OutputEnd, SshPolicy, StreamOutput, StreamOutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
+    check_host,
 };
 use crate::wire::printable;
 
@@ -509,12 +511,14 @@ fn log_extra(host: &str, ssh_policy: &SshPolicy) {
 /// The SSH transport: one device, one connection, one channel per command.
 pub struct RusshTransport {
     handle: russh::client::Handle<ClientHandler>,
-    /// The channel of the command in progress. russh's channel does not close when it is
-    /// dropped, so a `run` that is cancelled leaves it here, to be closed before the next
-    /// command's channel is opened, or at `close`. A channel whose opening was cancelled
-    /// before the device confirmed it never comes here: the crate cannot close it, and it
-    /// stays until the connection ends.
+    /// The channel of the command in progress, or of the open stream. russh's channel does
+    /// not close when it is dropped, so a `run` that is cancelled, or a stream left open,
+    /// leaves it here, to be closed before the next command's channel is opened, or at
+    /// `close`. A channel whose opening was cancelled before the device confirmed it never
+    /// comes here: the crate cannot close it, and it stays until the connection ends.
     channel: Option<russh::Channel<russh::client::Msg>>,
+    /// The open stream, whose channel is `channel`.
+    stream: Option<Streaming>,
     /// The key the device presented, with its type.
     host_key: HostKey,
     extra: Vec<ExtraAlgorithm>,
@@ -657,6 +661,7 @@ impl RusshTransport {
         Ok(RusshTransport {
             handle,
             channel: None,
+            stream: None,
             host_key: presented,
             extra: extra_algorithms,
             timeouts,
@@ -689,6 +694,39 @@ impl Collected {
     }
 }
 
+/// Open a channel for `command`, put it in `slot` as soon as it is open, and run the command
+/// on it. The caller closes the channel, also when the start fails or is cancelled.
+async fn start<'s>(
+    handle: &russh::client::Handle<ClientHandler>,
+    command: &Command,
+    slot: &'s mut Option<russh::Channel<russh::client::Msg>>,
+) -> Result<&'s mut russh::Channel<russh::client::Msg>, GateError> {
+    let opened = handle.channel_open_session().await.map_err(|e| match e {
+        russh::Error::ChannelOpenFailure(ref reason) => {
+            GateError::Transport(TransportError::Refused {
+                resource_shortage: *reason == russh::ChannelOpenFailure::ResourceShortage,
+                detail: format!(
+                    "the device opened no channel for the command: {}",
+                    russh_text(&e)
+                ),
+            })
+        }
+        other => io_err(other),
+    })?;
+    let channel = slot.insert(opened);
+    channel.exec(true, command.as_str()).await.map_err(io_err)?;
+    Ok(channel)
+}
+
+/// The open stream: its command, and what of the command's end has arrived.
+struct Streaming {
+    command: Command,
+    eof: bool,
+    exit_status: Option<u32>,
+    /// Whether the device closed the channel after end-of-file or an exit status.
+    closed: bool,
+}
+
 /// Run `command` on a channel of its own, and collect what it writes until the command
 /// has completed — or the output passes the bound. The channel is put in `slot` as soon
 /// as it is open, and left there: the caller closes it, also when time runs out or the
@@ -706,20 +744,7 @@ async fn exchange(
     out: &mut Collected,
     slot: &mut Option<russh::Channel<russh::client::Msg>>,
 ) -> Result<(), GateError> {
-    let opened = handle.channel_open_session().await.map_err(|e| match e {
-        russh::Error::ChannelOpenFailure(ref reason) => {
-            GateError::Transport(TransportError::Refused {
-                resource_shortage: *reason == russh::ChannelOpenFailure::ResourceShortage,
-                detail: format!(
-                    "the device opened no channel for the command: {}",
-                    russh_text(&e)
-                ),
-            })
-        }
-        other => io_err(other),
-    })?;
-    let channel = slot.insert(opened);
-    channel.exec(true, command.as_str()).await.map_err(io_err)?;
+    let channel = start(handle, command, slot).await?;
     let mut eof = false;
     loop {
         let Some(message) = channel.wait().await else {
@@ -778,6 +803,50 @@ impl RusshTransport {
             let _ = timeout(Duration::from_secs(1), channel.close()).await;
         }
         self.channel = None;
+        self.stream = None;
+    }
+
+    /// The time a command may take from now to start, the operation that names it and the
+    /// limit: the time for a request, or what is left of the session's lifetime when that is
+    /// shorter. `None` when the lifetime has passed.
+    fn budget(&self) -> Option<(Duration, &'static str, Duration)> {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return None;
+        }
+        let left = self.deadline - now;
+        Some(if self.timeouts.per_request <= left {
+            (
+                self.timeouts.per_request,
+                TimeoutError::REQUEST,
+                self.timeouts.per_request,
+            )
+        } else {
+            (left, TimeoutError::SESSION_TTL, self.timeouts.total)
+        })
+    }
+
+    /// A failure on the connection: on a connection that has ended, the end of the session.
+    fn ended(&self, e: GateError) -> GateError {
+        let e = match e {
+            GateError::Transport(TransportError::Io { detail, .. }) if self.handle.is_closed() => {
+                GateError::Transport(TransportError::Closed {
+                    detail,
+                    session_ended: true,
+                })
+            }
+            other => other,
+        };
+        if matches!(
+            e,
+            GateError::Transport(TransportError::Closed {
+                session_ended: true,
+                ..
+            })
+        ) {
+            tracing::warn!(event = "ssh_session_failed", error = %e, "the SSH connection failed");
+        }
+        e
     }
 }
 
@@ -850,6 +919,136 @@ impl Transport for RusshTransport {
             out.exit_status,
             end,
         ))
+    }
+
+    /// Open a stream on a channel of its own, which stays the channel in progress until the
+    /// stream is closed. Opening it — the channel and the exec — runs under the time for a
+    /// request, never past the session's lifetime; running out is a `Timeout`, and the
+    /// channel is closed.
+    async fn open_stream(&mut self, command: &Command) -> Result<(), GateError> {
+        // A channel a cancelled run or an earlier stream left open is closed first.
+        self.close_channel().await;
+        let Some((budget, op, limit)) = self.budget() else {
+            return Err(GateError::timeout(
+                TimeoutError::SESSION_TTL,
+                self.timeouts.total,
+            ));
+        };
+        let result = timeout(budget, start(&self.handle, command, &mut self.channel)).await;
+        match result {
+            Ok(Ok(_)) => {
+                self.stream = Some(Streaming {
+                    command: command.clone(),
+                    eof: false,
+                    exit_status: None,
+                    closed: false,
+                });
+                Ok(())
+            }
+            Ok(Err(e)) => {
+                self.close_channel().await;
+                Err(self.ended(e))
+            }
+            Err(_) => {
+                self.close_channel().await;
+                Err(GateError::timeout(op, limit))
+            }
+        }
+    }
+
+    /// Read the open stream's channel until output arrives, the device ends the command,
+    /// `deadline` passes or the session's lifetime does. The command has ended as for
+    /// `run`: at end-of-file and an exit status, or a close after either. A close with
+    /// neither, an exit signal and a connection that ends are `TransportError::Closed`.
+    async fn read_stream(&mut self, deadline: Instant) -> Result<StreamOutput, GateError> {
+        let (Some(stream), Some(channel)) = (self.stream.as_mut(), self.channel.as_mut()) else {
+            return Err(GateError::Transport(TransportError::Closed {
+                detail: "no stream is open".to_string(),
+                session_ended: false,
+            }));
+        };
+        let empty = |stream: &Streaming, end| {
+            StreamOutput::new(&stream.command, Vec::new(), Vec::new(), end)
+        };
+        loop {
+            if stream.closed || (stream.eof && stream.exit_status.is_some()) {
+                let exit_status = stream.exit_status;
+                return Ok(empty(stream, StreamOutputEnd::DeviceEnded { exit_status }));
+            }
+            let now = Instant::now();
+            if now >= self.deadline {
+                return Ok(empty(stream, StreamOutputEnd::SessionLifetime));
+            }
+            if now >= deadline {
+                return Ok(empty(stream, StreamOutputEnd::Deadline));
+            }
+            let wait = deadline.min(self.deadline) - now;
+            // Running out is seen at the top of the loop.
+            let Ok(message) = timeout(wait, channel.wait()).await else {
+                continue;
+            };
+            let Some(message) = message else {
+                let e = GateError::Transport(TransportError::Closed {
+                    detail: "the connection ended while the stream was open".to_string(),
+                    session_ended: true,
+                });
+                tracing::warn!(event = "ssh_session_failed", error = %e, "the SSH connection failed");
+                return Err(e);
+            };
+            match message {
+                russh::ChannelMsg::Data { data } => {
+                    return Ok(StreamOutput::new(
+                        &stream.command,
+                        data.to_vec(),
+                        Vec::new(),
+                        StreamOutputEnd::Running,
+                    ));
+                }
+                russh::ChannelMsg::ExtendedData { data, .. } => {
+                    return Ok(StreamOutput::new(
+                        &stream.command,
+                        Vec::new(),
+                        data.to_vec(),
+                        StreamOutputEnd::Running,
+                    ));
+                }
+                russh::ChannelMsg::ExitStatus { exit_status } => {
+                    stream.exit_status = Some(exit_status);
+                }
+                russh::ChannelMsg::Eof => stream.eof = true,
+                russh::ChannelMsg::Failure => {
+                    return Err(GateError::Transport(TransportError::Refused {
+                        detail: "the device refused to run a command over SSH".to_string(),
+                        resource_shortage: false,
+                    }));
+                }
+                russh::ChannelMsg::Close if stream.eof || stream.exit_status.is_some() => {
+                    stream.closed = true;
+                }
+                russh::ChannelMsg::Close => {
+                    return Err(GateError::Transport(TransportError::Closed {
+                        detail: "the device closed the stream's channel before its end-of-file \
+                                 or exit status"
+                            .to_string(),
+                        session_ended: false,
+                    }));
+                }
+                russh::ChannelMsg::ExitSignal { .. } => {
+                    // The signal's name and message are the device's text, and are not kept.
+                    return Err(GateError::Transport(TransportError::Closed {
+                        detail: "the stream's command ended on a signal".to_string(),
+                        session_ended: false,
+                    }));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Close the open stream's channel, which stops its command on the device, waiting at
+    /// most one second for the close to be sent.
+    async fn close_stream(&mut self) {
+        self.close_channel().await;
     }
 
     async fn close(mut self) -> Result<(), GateError> {

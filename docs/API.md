@@ -54,12 +54,12 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Target,
-    VERSION_COMMAND,
+    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Stream, StreamDuration,
+    StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
-    OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
+    OutputEnd, SshPolicy, StreamOutput, StreamOutputEnd, TERMINAL_SUFFIX, Timeouts, Transport,
 };
 ```
 
@@ -102,9 +102,10 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Named`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `Class`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
-`Recovery`, `Dropped`, `Absence` and `Count` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and
+`Recovery`, `Dropped`, `Absence`, `Count`, `StreamDuration`, `StreamRecords`, `StreamLimits`,
+`StreamEnd` and `StreamOutputEnd` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and
 `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`;
-`Count` also `Default`). `Policy`, `Request`, `Target`, `Address`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
+`Count`, `StreamDuration`, `StreamRecords` and `StreamLimits` also `Default`). `Policy`, `Request`, `Target`, `Address`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
 `HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
 `TimeoutError`, `ConfigError`, `SensitiveField`, `Timeouts` and `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
@@ -113,9 +114,9 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 `DeviceError`, `ProtocolError`, `TimeoutError` and `ConfigError` implement `Display` and
 `std::error::Error`; `Recovery` implements `Display`, a short text for an operator. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
 only `Debug`, which prints the command and lengths, never the device's text: it has no `Clone`, `PartialEq` or
-`Eq`, so the raw text cannot be copied out or probed by comparison. `Session`, `RusshTransport` and
+`Eq`, so the raw text cannot be copied out or probed by comparison; `StreamOutput` likewise. `Session`, `Stream`, `RusshTransport` and
 `ConnectOptions` are not `Clone`. `Session<T>` is `Send`, as every `Transport` is, and so are the
-futures of `Session::connect`, `establish`, `read`, `request` and `close`.
+futures of `Session::connect`, `establish`, `read`, `request`, `stream` and `close`.
 
 ---
 
@@ -363,14 +364,15 @@ it is called, so it grows with the catalogue:
 and has listing; `Named::Status` allows the same menus, and every other menu that is not under
 the floor and has a status operation — `IpFirewallConnection`, counted only — and, as
 `allow_operation` does, every status operation the catalogue gives each of them: every operation
-beyond listing of `Class::Reads`. A record selection in a menu `Named::Status` allows
+beyond listing of `Class::Reads` but a stream. A record selection in a menu `Named::Status` allows
 counting, `IpRoute` or `Ipv6Route`, fails to build with `CountUnderRecordSelection`.
 `Named::Diagnostics` allows what `Named::Status` allows, and every other menu that is not under
 the floor and has a diagnostic operation — `Ping` — with every diagnostic operation the catalogue
 gives it, of `Class::SendsTraffic`: `Operation::Ping`. `Named::Actions` allows what
 `Named::Diagnostics` allows, and every operation of `Class::ChangesState` the catalogue gives a
 menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`; never an
-operation of `Class::TakesDeviceAway`. The consumer narrows or extends it
+operation of `Class::TakesDeviceAway`. No named filter allows a stream, `Operation::Follow`
+(COMMANDS §6): a filter allows it by naming it, and the open policy allows it. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
 it is `None` for a policy from `builder`, `deny_all` or `all_free`.
@@ -384,8 +386,9 @@ catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` 
 on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
 `Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`, and
 the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter allows it with
-`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, and the action
-`Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`. `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
+`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, the action
+`Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`, and the
+stream `Operation::Follow` on `Menu::Log`, read with `Session::stream` (§5). `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -556,7 +559,9 @@ record selection by a column keeps no summary, which holds none of the columns.
 pub const VERSION_COMMAND: &str = "/system resource print";
 
 #[non_exhaustive]
-pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, ResetCounters }
+pub enum Operation {
+    List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, ResetCounters, Follow,
+}
 impl Operation {
     pub fn class(self) -> Class;
 }
@@ -578,6 +583,29 @@ impl Count {
     pub fn new(value: u32) -> Result<Count, ConfigError>; // 1 to 100, never clamped
 }
 impl Default for Count; // 4
+
+pub struct StreamDuration { /* private; made only by StreamDuration::new and default */ }
+impl StreamDuration {
+    pub fn new(value: Duration) -> Result<StreamDuration, ConfigError>; // 1 to 3600 s, never clamped
+    pub fn get(self) -> Duration;
+}
+impl Default for StreamDuration; // 60 seconds
+
+pub struct StreamRecords { /* private; made only by StreamRecords::new and default */ }
+impl StreamRecords {
+    pub fn new(value: u32) -> Result<StreamRecords, ConfigError>; // 1 to 10000, never clamped
+    pub fn get(self) -> u32;
+}
+impl Default for StreamRecords; // 1000
+
+#[derive(Default)]
+pub struct StreamLimits {
+    pub duration: StreamDuration,
+    pub records: StreamRecords,
+}
+
+#[non_exhaustive]
+pub enum StreamEnd { Duration, Records, Output, SessionLifetime, DeviceEnded }
 
 pub struct Request { /* private */ }
 impl Request {
@@ -607,6 +635,8 @@ impl<T: Transport> Session<T> {
     pub fn policy(&self) -> &Policy;
     pub async fn read(&mut self, menu: Menu) -> Result<Reply, GateError>;
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError>;
+    pub async fn stream(&mut self, request: Request, limits: StreamLimits)
+        -> Result<Stream<'_, T>, GateError>; // borrows the session while it is open
     pub fn write(&self, menu: Menu) -> Result<(), GateError>; // the only write call
     pub fn is_closed(&self) -> bool;
     pub async fn close(self) -> Result<(), GateError>;
@@ -614,6 +644,13 @@ impl<T: Transport> Session<T> {
 #[cfg(feature = "russh-transport")]
 impl Session<russh_transport::RusshTransport> {
     pub async fn connect(options: ConnectOptions, policy: Policy) -> Result<Self, GateError>;
+}
+
+pub struct Stream<'s, T: Transport> { /* private; only Session::stream makes one */ }
+impl<'s, T: Transport> Stream<'s, T> {
+    pub async fn next(&mut self) -> Result<Option<Record>, GateError>; // None: it has ended
+    pub fn end(&self) -> Option<StreamEnd>;  // which bound ended it
+    pub async fn close(self);
 }
 
 pub struct Facts { /* private */ }
@@ -637,8 +674,9 @@ impl Facts {
   session does not exist. Such an error carries no records.
 - **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
   a bare fingerprint — so an application can learn the type and store the typed form.
-- **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
-  `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
+- **A request.** `request` (and `read`, which is `request(Request::list(menu))`) refuses a
+  stream, `Operation::Follow`, as `Policy(WrongCall)`, before the policy is asked; then it calls
+  `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
   operation, an operation that names a target without one — a target, or `ping`'s
   address and count — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
@@ -668,6 +706,36 @@ impl Facts {
      redacted, `ping` in the table form, whose rows are the records and whose summary line is
      `Records::summary` (§4), and `reset-counters` in the empty form: no output at all is
      `Reply::Records` with no records, and any output is `Protocol`.
+- **A stream.** `stream(request, limits)` reads an operation that does not end on its own
+  (COMMANDS §6), `Operation::Follow` on `Menu::Log`. An operation that is not a stream is
+  `Policy(WrongCall)`, before the policy is asked, and nothing is sent. Then the policy and the
+  catalogue judge it exactly as for `request`, each refusal before the transport is touched;
+  then `Transport::open_stream` starts the command (§6) and `stream` returns a `Stream`, which
+  borrows the session mutably, so no other request can be made while it is open. Its duration
+  is counted from the call. `Stream::next` hands over each record once it is whole — the next
+  record has begun, or the device ended the command —, read by the strict parser in the list form,
+  selected (§2) and redacted as a reply's records are; nothing unparsed is handed over. In
+  order, for each output the transport reads: an output bound to another command than the
+  stream's → `Policy(OutputOfAnotherCommand)`; output past `MAX_OUTPUT_BYTES` over the whole
+  stream ends it as `StreamEnd::Output`, that output dropped, not read; output on both
+  standard output and standard error → `Protocol`; one of the console's error lines (§6, "What
+  the parser reads"), as the whole output before a record has begun, or on standard error, →
+  `Device` with the line, anything else on standard error → `Protocol`; an exit status other
+  than 0 → `Protocol`, naming the status; a record the parser cannot read → `Protocol` with the
+  whole records read before it in the same output, selected and redacted, and no shape. Each
+  error ends the stream and closes its channel; `end()` stays `None`, and `next` then gives
+  `Ok(None)`. `Ok(None)` says it has ended, and `end()` which bound ended it, the first of:
+  `Duration`, its `StreamLimits::duration` passed; `Records`, it handed over
+  `StreamLimits::records` records — the bound counts the records handed over, after the
+  selection, and it ends at the last one; `Output`; `SessionLifetime`, `Timeouts::total`
+  passed; `DeviceEnded`, the device ended the command, after which the last record is handed
+  over. The consumer ends it at any record with `Stream::close`, which takes the stream. At each the crate closes the stream's channel
+  (`Transport::close_stream`), so the device stops. `close` closes it at any record and returns
+  no device text. A stream dropped open leaves its channel to the transport, which closes it
+  before the next command's channel is opened, or at the session's `close`.
+  `StreamDuration::new` takes 1 to 3600 seconds and `StreamRecords::new` 1 to 10000, each
+  refusing any other value with a `ConfigError`, never clamping it; `StreamLimits::default()`
+  is 60 seconds and 1000 records.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -774,8 +842,15 @@ It needs the writing level: a filter at `Access::ReadOnly` that allows it fails 
 (`NeedsWritingLevel`), and the open policy at `ReadOnly` refuses it (`RefusedForLevel`). The
 device account needs the `write` policy for it (COMMANDS §2).
 
+**Following the log**, `Operation::Follow`, is the first stream (COMMANDS §6) and an operation
+of `Menu::Log`: `/log print detail follow without-paging`, the log as it is written, read in the
+list form, each record as it comes, with `Session::stream`; `Session::request` refuses it as
+`Policy(WrongCall)`. `Request::new(Menu::Log, Operation::Follow)` makes the request. It reads
+only, at read-only; the policy must allow it by name (§2), and no named filter holds it. `message`
+is a secret field of `/log`, redacted unless the policy shows the menu's secrets.
+
 **`class`** says what an operation does to the device (COMMANDS §2): `Class::Reads` for
-listing, statistics, monitoring once and counting; `Class::SendsTraffic` for `ping`;
+listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic` for `ping`;
 `Class::ChangesState` for `reset-counters`. `Class::TakesDeviceAway` has no operation today.
 `ChangesState` and `TakesDeviceAway` are actions, and need the writing level; `Reads` and
 `SendsTraffic` need read-only.
@@ -799,6 +874,11 @@ pub const TERMINAL_SUFFIX: &str = "ct";
 #[async_trait]
 pub trait Transport: Send + Sized {
     async fn run(&mut self, command: &Command) -> Result<Output, GateError>;
+    async fn open_stream(&mut self, command: &Command) -> Result<(), GateError> { /* fails */ }
+    async fn read_stream(&mut self, deadline: Instant) -> Result<StreamOutput, GateError> {
+        /* fails */
+    }
+    async fn close_stream(&mut self) {}
     async fn close(self) -> Result<(), GateError>;
     fn host_key(&self) -> Option<HostKey> { None }
     fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> { Vec::new() }
@@ -822,12 +902,27 @@ pub enum OutputEnd {
     TimedOut { op: &'static str, limit: Duration },
     Overflow { dropped: usize },
 }
+
+pub struct StreamOutput { /* private: the command, standard output, standard error, end */ }
+impl StreamOutput {
+    pub fn new(command: &Command, stdout: Vec<u8>, stderr: Vec<u8>, end: StreamOutputEnd)
+        -> StreamOutput;
+}
+impl Debug for StreamOutput; // the command and lengths, never the device's text
+
+#[non_exhaustive]
+pub enum StreamOutputEnd {
+    Running,
+    Deadline,
+    SessionLifetime,
+    DeviceEnded { exit_status: Option<u32> },
+}
 ```
 
 A transport carries a command the crate built and returns what the device wrote; it never sees
 the request or the policy. `run` is called only with the command of an `Authorized` request, and
-once at open with the version read. The time limits are the transport's to keep; the session has
-no clock. A transport the consumer writes gets the same guarantees: it cannot obtain a command
+once at open with the version read. The time limits are the transport's to keep; the session's
+one clock is a stream's duration, which it gives `read_stream` as a deadline. A transport the consumer writes gets the same guarantees: it cannot obtain a command
 the policy did not allow, and what it returns goes through the parser and redaction. The crate's
 own implementation is `russh_transport::RusshTransport`.
 
@@ -853,6 +948,19 @@ let output = Output::new(authorized.command(), b"secret".to_vec(), Vec::new(), S
                          OutputEnd::Complete);
 let raw = output.stdout;
 ```
+
+**A stream** (§5) runs on the transport's stream methods. `open_stream` starts the command of
+an `Authorized` stream and returns once it runs; while it is open the transport runs nothing
+else, and a stream left open is closed before the next command starts and at `close`.
+`read_stream(deadline)` waits until output arrives, the device ends the command, `deadline`
+passes or the session's lifetime does, and returns a `StreamOutput`, bound to the stream's command
+as an `Output` is: what the device wrote since the last read, and `StreamOutputEnd::Running`,
+`Deadline`, `SessionLifetime` or `DeviceEnded` with the exit status, if the device sent one.
+`close_stream` closes the stream, which stops its command on the device, and returns no device
+text. The three have default bodies, so a transport written before streams compiles unchanged:
+`open_stream` and `read_stream` fail as `Transport(InvalidOptions)` — the transport cannot run a
+stream, and nothing is sent — and `close_stream` does nothing. A `StreamOutput` cannot be read
+outside the crate either: its fields are private and it has no accessor.
 
 Neither `Command` nor `Authorized` can be built outside the crate:
 
@@ -1067,6 +1175,7 @@ pub enum PolicyError {
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
     MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
     PlatformUnknown(Menu),        // on v7 the menu's entry differs by platform, which is not known
+    WrongCall(Menu, Operation),   // a stream through Session::request, or a request through stream
 }
 
 #[non_exhaustive]
@@ -1132,7 +1241,7 @@ impl GateError {
 
 | Case | When | What the device saw |
 |---|---|---|
-| `Policy` | A policy could not be built, the policy refused a request, or a read was handed the output of another command (`OutputOfAnotherCommand`) | Nothing; for the output of another command, that command |
+| `Policy` | A policy could not be built, the policy refused a request, a read was handed the output of another command (`OutputOfAnotherCommand`), or a request was made through the call that does not read its operation (`WrongCall`: a stream through `Session::request`, an operation that is not one through `Session::stream`) | Nothing; for the output of another command, that command |
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
@@ -1293,7 +1402,17 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   because the connection is gone is `Closed`. Another failure on a live connection is `Io` with
   `connecting: false`. Output past `MAX_OUTPUT_BYTES` is dropped and the channel closed
   (`Overflow`).
-- **`close`** closes a channel a cancelled `run` left, waiting at most one second for it, sends
+- **A stream**: `open_stream` closes a channel left open, as `run` does, then opens a session
+  channel of its own and runs `exec` on it, under `per_request`, never past `total` — running
+  out is a `Timeout` and closes the channel; past `total` nothing is sent (`Timeout`,
+  `session-ttl`). The channel stays the channel in progress until the stream is closed: one
+  channel at a time. `read_stream` returns each piece of standard output or standard error as
+  it arrives, `Deadline` once the deadline passes, `SessionLifetime` once `total` does, and
+  `DeviceEnded` when the command has completed as for `run`; a close with neither end-of-file
+  nor an exit status, an exit signal, a refused exec and a connection that ends are errors as
+  for `run`. `close_stream` closes the channel, waiting at most one second. A stream left open
+  is closed before the next command's channel is opened, or at `close`.
+- **`close`** closes a channel a cancelled `run` or a stream left, waiting at most one second for it, sends
   an SSH disconnect, waiting at most five seconds for it, and returns `Ok`, also when the
   connection has already ended.
 - **Algorithms.** russh's defaults (`russh::Preferred::DEFAULT` with the crate's features): the

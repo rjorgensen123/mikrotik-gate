@@ -11,7 +11,7 @@ use common::*;
 
 use mikrotik_gate::{
     Access, Address, Branch, Count, Decision, GateError, Menu, Named, Operation, Output, OutputEnd,
-    Policy, PolicyError, Request, Target,
+    Policy, PolicyError, Request, StreamDuration, StreamLimits, StreamRecords, Target,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -946,4 +946,55 @@ fn a_named_filter_is_narrowed_with_the_builder() {
         policy.selected_fields(Menu::SystemIdentity),
         Some(vec!["name"])
     );
+}
+
+/// `follow` on `/log` is allowed by name and sent as the list form's words with `follow`.
+#[test]
+fn follow_on_log_is_sent_with_its_own_command() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Log)
+        .allow_operation(Menu::Log, Operation::Follow)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::new(Menu::Log, Operation::Follow))
+        .unwrap();
+    assert_eq!(
+        authorized.command().as_str(),
+        "/log print detail follow without-paging"
+    );
+}
+
+/// A stream's duration is 1 to 3600 seconds and its number of records 1 to 10000, each
+/// refused outside, never clamped; the defaults are 60 seconds and 1000 records.
+#[test]
+fn a_streams_limits_are_refused_outside_their_ranges() {
+    use std::time::Duration;
+    for seconds in [0, 3601] {
+        assert!(StreamDuration::new(Duration::from_secs(seconds)).is_err());
+    }
+    assert!(StreamDuration::new(Duration::from_millis(999)).is_err());
+    for seconds in [1, 3600] {
+        assert!(StreamDuration::new(Duration::from_secs(seconds)).is_ok());
+    }
+    for records in [0, 10_001] {
+        assert!(StreamRecords::new(records).is_err());
+    }
+    for records in [1, 10_000] {
+        assert!(StreamRecords::new(records).is_ok());
+    }
+    let limits = StreamLimits::default();
+    assert_eq!(limits.duration.get(), Duration::from_secs(60));
+    assert_eq!(limits.records.get(), 1000);
+}
+
+/// No named filter holds a stream: the status filter does not allow `follow` on `/log`; the
+/// open policy does.
+#[test]
+fn the_status_filter_holds_no_stream_and_the_open_policy_does() {
+    let status = Policy::named(Named::Status).build().unwrap();
+    assert!(status.allows(Menu::Log));
+    assert!(!status.operations(Menu::Log).contains(&Operation::Follow));
+    let open = Policy::all_free(Access::ReadOnly).unwrap();
+    assert!(open.operations(Menu::Log).contains(&Operation::Follow));
 }

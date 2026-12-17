@@ -213,7 +213,7 @@ there the consumer chooses the risk (FILTER §7).
   session's time limit, or the consumer closing it. The crate closes the channel when it ends, so
   the device stops; the end says which bound ended it.
 - **One stream at a time, on its own channel.** While a stream is open, the session sends
-  nothing else: a request made meanwhile is refused with an error that says a stream is open, and
+  nothing else: the open stream holds the session, so no request can be made meanwhile, and
   nothing is sent; the stream's channel is closed before the next command's is opened, as a
   cancelled read's is.
 - **How the records are handed over** — an iterator, a channel, a callback — is the developer's

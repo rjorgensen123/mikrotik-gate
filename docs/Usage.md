@@ -155,8 +155,8 @@ Allowing a menu allows listing it, where the menu has listing. Any other operati
 statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
 `/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
 for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
-`/ip/firewall/connection`, the diagnostic `Operation::Ping` for `Menu::Ping`, or the action
-`Operation::ResetCounters` for `/interface` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+`/ip/firewall/connection`, the diagnostic `Operation::Ping` for `Menu::Ping`, the action
+`Operation::ResetCounters` for `/interface`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
 `PolicyError::NeedsWritingLevel`, as an action needs the writing level; a filter that selects records in a menu and allows counting
@@ -337,6 +337,52 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   succeeds: no output, with exit status 0, is a reply with no records. A console error the crate
   recognises is a `Device` error; any other output is a `Protocol` error.
 
+### Streams
+
+A stream is an operation that does not end on its own; the first is following the log,
+`Operation::Follow` on `Menu::Log`, which the crate sends as
+`/log print detail follow without-paging`. It is read with `session.stream(request, limits)`,
+not `request`: each call refuses the other's operations with `PolicyError::WrongCall`, before
+anything is sent. The policy must allow it by name — `allow(Menu::Log)` and
+`allow_operation(Menu::Log, Operation::Follow)` — or be the open policy; no named filter holds
+it.
+
+```rust,no_run
+use mikrotik_gate::{
+    GateError, Menu, Operation, Request, Session, StreamLimits, StreamRecords, Transport,
+};
+
+async fn follow<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
+    let limits = StreamLimits {
+        records: StreamRecords::new(100).expect("1 to 10000"),
+        ..StreamLimits::default()
+    };
+    let mut stream = session
+        .stream(Request::new(Menu::Log, Operation::Follow), limits)
+        .await?;
+    while let Some(record) = stream.next().await? {
+        println!("{} {}", record.text("time").unwrap_or("-"), record.text("topics").unwrap_or("-"));
+    }
+    println!("ended by {:?}", stream.end());
+    Ok(())
+}
+```
+
+- **Records as they come.** `next()` hands over each record once it is whole — the next record
+  has begun, or the device ended the command —, read in the list form, with the policy's
+  selections and redaction: `message` is a secret of `/log`, redacted unless the policy shows the
+  menu's secrets. A record the parser cannot read, or a console
+  error, ends the stream with that error.
+- **Every stream is bounded.** It ends at the first of its duration (`StreamDuration`, 1 to 3600
+  seconds, 60 by default), its number of records (`StreamRecords`, 1 to 10000, 1000 by default),
+  the bound on output over the whole stream, and the session's lifetime — or when the device ends
+  it. A value outside its range is refused with a `ConfigError`, never clamped. `next()` then
+  gives `None`, and `end()` says which bound ended it; the crate closes the stream's channel, so
+  the device stops.
+- **One stream at a time.** The stream borrows the session, so nothing else is sent while it is
+  open. `close()` stops it at any record; a stream dropped open is closed before the session's
+  next command, or at its `close`.
+
 The program, not the crate, decides what the data means. The inventory example marks Ethernet
 ports by matching `/interface` names against `/interface/ethernet`, and takes the model from
 `/system/routerboard` — or, where that is absent or says `routerboard: no`, from
@@ -348,7 +394,7 @@ Match on `GateError` without parsing text:
 
 | Variant | What it means | What the device saw |
 |---|---|---|
-| `Policy` | refused by the floor or the policy, a policy that could not be built, or the output of another command handed to a read | nothing; for the output of another command, that command |
+| `Policy` | refused by the floor or the policy, a policy that could not be built, the output of another command handed to a read, or a stream asked through `request` or a request through `stream` | nothing; for the output of another command, that command |
 | `Transport` | options, network, SSH, host key, negotiation, login | a connection; the command only when the failure came while it ran (`Refused`, `Closed`, `Io` on an established connection) |
 | `Device` | the console's own error line, made printable | the command |
 | `Protocol` | output the strict parser could not read | the command |

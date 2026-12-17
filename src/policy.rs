@@ -25,10 +25,10 @@
 //!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface` and
 //!   `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
 //!   `/ip/firewall/connection`, the diagnostic `ping` for [`Menu::Ping`], the action
-//!   `reset-counters` for `/interface` — is allowed by name, for one menu the filter also
-//!   allows ([`PolicyBuilder::allow_operation`]), and an action only at the writing level; a
-//!   branch allows listing, nothing more. The open policy allows every operation the
-//!   catalogue gives; at read-only it refuses an action for its level.
+//!   `reset-counters` for `/interface`, the stream `follow` for `/log` — is allowed by name,
+//!   for one menu the filter also allows ([`PolicyBuilder::allow_operation`]), and an action
+//!   only at the writing level; a branch allows listing, nothing more. The open policy allows
+//!   every operation the catalogue gives; at read-only it refuses an action for its level.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
@@ -40,9 +40,9 @@
 //!   [`Named::Configuration`], listing every allowable menu, [`Named::Status`], that and
 //!   every status operation the catalogue gives an allowable menu, [`Named::Diagnostics`],
 //!   that and every diagnostic operation, each read-only, and [`Named::Actions`], that and
-//!   every action that changes state, at the writing level. It is filled from the
-//!   catalogue when it is called, is narrowed or extended like any builder, and is a filter:
-//!   the floor, redaction and every rule of a filter hold under it.
+//!   every action that changes state, at the writing level; none holds a stream. It is
+//!   filled from the catalogue when it is called, is narrowed or extended like any builder,
+//!   and is a filter: the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
 //!   out in plain text, the named filter it started from, the floor menus its branches do
 //!   not cover, its operations and its selections included.
@@ -150,7 +150,8 @@ pub enum Named {
     /// Listing every catalogued menu that is not under the floor and has listing.
     Configuration,
     /// Configuration, and every status operation the catalogue gives a menu that is not
-    /// under the floor, a menu without listing included.
+    /// under the floor, a menu without listing included. Never a stream
+    /// ([`Operation::Follow`]).
     Status,
     /// Status, and every diagnostic operation the catalogue gives a menu that is not under
     /// the floor: `ping` on [`Menu::Ping`].
@@ -246,8 +247,8 @@ impl Policy {
     ///   floor and has a status operation — `/ip/firewall/connection`, which is counted
     ///   only —, and on each, as [`PolicyBuilder::allow_operation`] does, every status
     ///   operation the catalogue gives it: every operation beyond listing of
-    ///   [`Class::Reads`]. With it, a record selection in a menu it allows counting fails to
-    ///   build ([`PolicyError::CountUnderRecordSelection`]).
+    ///   [`Class::Reads`] but a stream. With it, a record selection in a menu it allows
+    ///   counting fails to build ([`PolicyError::CountUnderRecordSelection`]).
     /// - [`Named::Diagnostics`] allows what [`Named::Status`] allows, and every other menu
     ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`] —, with every
     ///   diagnostic operation the catalogue gives it, of [`Class::SendsTraffic`]:
@@ -256,6 +257,9 @@ impl Policy {
     ///   [`Class::ChangesState`] the catalogue gives a menu that is not under the floor:
     ///   [`Operation::ResetCounters`] on [`Menu::Interface`]. It never allows an operation of
     ///   [`Class::TakesDeviceAway`].
+    ///
+    /// No named filter allows a stream, [`Operation::Follow`]: a filter allows it by naming
+    /// it, and the open policy allows it.
     ///
     /// The consumer narrows or extends it with the builder's methods. It is a filter: the
     /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
@@ -286,7 +290,9 @@ impl Policy {
             let beyond: Vec<Operation> = menu
                 .operations()
                 .into_iter()
-                .filter(|op| *op != Operation::List && classes.contains(&op.class()))
+                .filter(|op| {
+                    *op != Operation::List && !op.is_stream() && classes.contains(&op.class())
+                })
                 .collect();
             if !menu.gives(Operation::List) && beyond.is_empty() {
                 continue;
@@ -676,8 +682,10 @@ impl PolicyBuilder {
     /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
     /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], [`Operation::Count`] on
     /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], the
-    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`], or the action
-    /// [`Operation::ResetCounters`] on [`Menu::Interface`]. `menu` must be one the policy allows, named or in a branch, and
+    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`], the action
+    /// [`Operation::ResetCounters`] on [`Menu::Interface`], or the stream
+    /// [`Operation::Follow`] on [`Menu::Log`]. `menu` must be one the policy allows, named or
+    /// in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
     /// [`PolicyError::OperationNotAllowed`]. An action needs the writing level: at
     /// [`Access::ReadOnly`], `build` fails with [`PolicyError::NeedsWritingLevel`]. Counting a menu the policy selects records in

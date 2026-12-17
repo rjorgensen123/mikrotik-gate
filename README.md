@@ -96,6 +96,10 @@ It does:
   value checked when it is made and written in double quotes, which the policy allows by name,
   and only at the writing level; the device's success, no output at all, is a reply with no
   records;
+- follow the log as it is written, the stream `follow` on `/log`, which the policy allows by
+  name and no named filter holds: each record is handed over once it is whole, selected and
+  redacted, until the stream's duration, its number of records, the bound on output or the
+  session's lifetime ends it, or the program closes it;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - start a policy from a named filter, `configuration`, `status` or `diagnostics`, read-only, or

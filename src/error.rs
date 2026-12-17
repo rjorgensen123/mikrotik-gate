@@ -110,6 +110,11 @@ pub enum PolicyError {
     /// read ([`Facts::architecture`](crate::Facts::architecture) is `None`). Nothing was
     /// sent: one platform's command is never sent to a device of another.
     PlatformUnknown(Menu),
+    /// A request made through the call that does not read its operation: a stream
+    /// ([`Operation::Follow`]) through [`Session::request`](crate::Session::request), or an
+    /// operation that is not a stream through [`Session::stream`](crate::Session::stream).
+    /// Nothing was sent.
+    WrongCall(Menu, Operation),
 }
 
 impl fmt::Display for PolicyError {
@@ -230,6 +235,18 @@ impl fmt::Display for PolicyError {
                  device's platform is not known: the read at open gave no architecture-name the \
                  crate could read; nothing was sent — report the device's version and \
                  architecture-name"
+            ),
+            PolicyError::WrongCall(menu, operation) if operation.is_stream() => write!(
+                f,
+                "{} on {menu} is a stream, read with Session::stream; nothing was sent — call \
+                 Session::stream",
+                operation.name()
+            ),
+            PolicyError::WrongCall(menu, operation) => write!(
+                f,
+                "{} on {menu} is not a stream, read with Session::request; nothing was sent — \
+                 call Session::request",
+                operation.name()
             ),
         }
     }

@@ -339,6 +339,9 @@ struct List {
     /// The legend's letters as a set, bit `b` for the ASCII letter `b`.
     letters: u128,
     records: Vec<RawRecord>,
+    /// How many whole records a stream has taken out of `records`: they count for the
+    /// record numbers, and a legend comes only before the first record.
+    taken: usize,
     /// The record being read, and the offset of its first line.
     current: Option<(usize, RawRecord)>,
     /// The field names of the record being read, for the duplicate check.
@@ -515,6 +518,7 @@ impl List {
         }
         if self.current.is_none()
             && self.records.is_empty()
+            && self.taken == 0
             && !self.legend_read
             && let Some(legend) = trimmed.strip_prefix(b"Flags:")
         {
@@ -529,6 +533,7 @@ impl List {
         if self.legend_read
             && self.current.is_none()
             && self.records.is_empty()
+            && self.taken == 0
             && record_start(text).is_none()
             && let Some(more) = parse_legend(trimmed).filter(|l| !l.is_empty())
         {
@@ -536,7 +541,7 @@ impl List {
             return Ok(());
         }
         if let Some((number, rest)) = self.record_start(text) {
-            let expected = self.records.len() + usize::from(self.current.is_some());
+            let expected = self.taken + self.records.len() + usize::from(self.current.is_some());
             if usize::try_from(number).ok() != Some(expected) {
                 return Err(self.fail("a record number out of order", at));
             }
@@ -860,6 +865,76 @@ impl List {
             records: self.records,
             summary: None,
         })
+    }
+}
+
+/// The list form read as it comes, for a stream (`print detail follow without-paging`): the
+/// lines that have ended are read as the list form is, and each record is handed out once it
+/// is whole — the next record has begun, or the device ended the command — exactly when the
+/// list form holds it complete. Offsets count from the stream's first byte.
+#[derive(Default)]
+pub(crate) struct ListStream {
+    list: List,
+    /// What has arrived of a line that has not ended.
+    partial: Vec<u8>,
+    /// The offset of `partial`'s first byte.
+    offset: usize,
+}
+
+impl ListStream {
+    /// Read `data`, the next of the stream's output: the records that are whole once the
+    /// lines that ended are read, in order. A failure carries the whole records read before
+    /// it in this call.
+    pub(crate) fn push(&mut self, data: &[u8]) -> Result<Vec<RawRecord>, Failure> {
+        self.partial.extend_from_slice(data);
+        let Some(last) = self.partial.iter().rposition(|b| *b == b'\n') else {
+            return Ok(Vec::new());
+        };
+        let ended: Vec<u8> = self.partial.drain(..=last).collect();
+        let base = self.offset;
+        self.offset += ended.len();
+        for line in Lines::new(&ended) {
+            match line {
+                Ok((at, text)) => self.list.line(base + at, text)?,
+                Err((reason, at, stop)) => {
+                    return Err(self.list.fail_at(reason, base + at, base + stop));
+                }
+            }
+        }
+        Ok(self.take())
+    }
+
+    /// The end of the stream's output, when the device ended the command: the record being
+    /// read is whole. A line that did not end, or a quoted value that did not close, fails.
+    pub(crate) fn finish(&mut self) -> Result<Vec<RawRecord>, Failure> {
+        if !self.partial.is_empty() {
+            let at = self.offset;
+            return Err(self.list.fail_at(
+                "the output does not end with a line end: it is cut off",
+                at,
+                at,
+            ));
+        }
+        if self.list.pending.is_some() {
+            return Err(self.list.fail_pending());
+        }
+        if let Some((_, done)) = self.list.current.take() {
+            self.list.records.push(done);
+        }
+        Ok(self.take())
+    }
+
+    /// Whether a record has begun: before it, the output may be one of the console's error
+    /// lines.
+    pub(crate) fn begun(&self) -> bool {
+        self.list.taken > 0 || !self.list.records.is_empty() || self.list.current.is_some()
+    }
+
+    /// The whole records read so far, taken out.
+    fn take(&mut self) -> Vec<RawRecord> {
+        let records = std::mem::take(&mut self.list.records);
+        self.list.taken += records.len();
+        records
     }
 }
 
@@ -1782,9 +1857,26 @@ fn mask_words(
 #[cfg(test)]
 mod tests {
     use super::{
-        Accepted, ShapeAllow, device_message, legend_letters, mask_line, parse_list, parse_single,
-        shape,
+        Accepted, ListStream, ShapeAllow, device_message, legend_letters, mask_line, parse_list,
+        parse_single, shape,
     };
+
+    /// CONSTRUCTED: a record whose comment goes on after a blank line, then its fields. The
+    /// stream hands it over only once the device has ended the command, as the read gives
+    /// it: the whole comment and the fields.
+    #[test]
+    fn the_stream_hands_over_a_record_as_the_read_gives_it() {
+        let text: &[u8] = b" 0 ;;; first part of a comment\r\n\r\n       second part\r\n      time=1 topics=system\r\n\r\n";
+        let read = parse_list(text).expect("the read gives the record").records;
+        let mut stream = ListStream::default();
+        assert!(stream.push(text).expect("the lines read").is_empty());
+        assert_eq!(stream.finish().expect("the record is whole"), read);
+        assert_eq!(
+            read[0].comment.as_deref(),
+            Some(&b"first part of a comment second part"[..])
+        );
+        assert_eq!(read[0].fields.len(), 2);
+    }
 
     /// The lines of `text` the parser accepts, with what it read on each: `text` read up to
     /// and including each line, then stopped by a line it refuses.

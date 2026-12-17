@@ -152,6 +152,21 @@ Every notable change to this crate is recorded here. The format follows
   `operations` and `describe`. `Named::Actions`, at the writing level, holds everything
   `Named::Diagnostics` does and every action that changes state. The device account needs the
   `write` policy for it.
+- Streams, starting with the log as it is written: `Operation::Follow` on `/log`, sent as
+  `/log print detail follow without-paging` and read with `Session::stream(request, limits)`.
+  The `Stream` holds the session, so nothing else is sent while it is open; `Stream::next` hands
+  over each record once the next has begun or the device has ended the command, read by the
+  strict parser, selected and redacted under the policy as a reply's records are. It ends at
+  the first of its bounds, `StreamLimits`: a duration (`StreamDuration`, 1 to 3600 seconds, 60
+  by default), a number of records (`StreamRecords`, 1 to 10000, 1000 by default), the bound on
+  output over the whole stream, or the session's lifetime; `Stream::end` says which
+  (`StreamEnd`), and the crate closes the channel so the device stops. `Stream::close` ends it
+  at any record. A record the parser cannot read, or a console error, ends it with that error.
+  A stream is allowed by name, at read-only, under no named filter; the open policy allows it.
+  `Session::request` with a stream, or `Session::stream` with anything else, fails before
+  anything is sent with `PolicyError::WrongCall`. `Transport` gains `open_stream`,
+  `read_stream` and `close_stream`, with defaults for a transport that cannot stream, and
+  `RusshTransport` implements them on one exec channel.
 
 ### Changed
 

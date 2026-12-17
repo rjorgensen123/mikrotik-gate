@@ -23,8 +23,8 @@
 //!   `/interface` and `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
 //!   `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
 //!   [`Menu::Ping`], a command without a menu of its own — `/tool/ping` on v7, `/ping` on v6
-//!   —, and the action `reset-counters` for `/interface`, which names its target
-//!   ([`Operation`]);
+//!   —, the action `reset-counters` for `/interface`, which names its target, and the
+//!   stream `follow` for `/log` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -252,7 +252,7 @@ impl Variant {
     /// operation and the output form, and, for an operation that names a target, the checked
     /// values of `argument` where the operation puts them: a monitoring operation's target,
     /// `reset-counters`' target and `ping`'s address, each in double quotes, and `ping`'s
-    /// count. `None` for an
+    /// count; `follow` adds `follow` to the list form's words. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
     pub(crate) fn command_for(
@@ -284,16 +284,18 @@ impl Variant {
                 _ => return None,
             },
             (Operation::ResetCounters, _) => format!("/{words} reset-counters {}", quoted()?),
+            (Operation::Follow, _) => format!("/{words} print detail follow without-paging"),
         })
     }
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
     /// for statistics, the properties form for monitoring once, the count form for counting,
-    /// the table form with `ping`'s header for `ping`, the empty form for `reset-counters`.
+    /// the table form with `ping`'s header for `ping`, the empty form for `reset-counters`,
+    /// the list form for `follow`, each record as it comes.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
-            Operation::Stats => Form::Records(Shape::List),
+            Operation::Stats | Operation::Follow => Form::Records(Shape::List),
             Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => {
                 Form::Records(Shape::Single)
             }
@@ -1425,6 +1427,7 @@ const CATALOGUE: &[Entry] = &[
     ),
     // `topics` is a comma-separated list of the log line's topics.
     Entry {
+        operations: &[Operation::Follow],
         list_fields: &["topics"],
         ..allowable(Menu::Log, "/log", Shape::List, &[], LOG_FIELDS)
     },

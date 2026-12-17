@@ -91,7 +91,9 @@ which is counted only. A record selection in a menu `Named::Status` counts, `/ip
 diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`. These three are
 read-only. `Named::Actions` allows what `Named::Diagnostics` allows, and every action that changes
 state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Access::ReadWrite`; it
-never allows an action that takes the device away. All four are filled from the catalogue when
+never allows an action that takes the device away. None of the four allows a stream,
+`Operation::Follow` on `/log`: a filter allows it by naming it, and the open policy allows it.
+All four are filled from the catalogue when
 `Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
 narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
 hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
@@ -124,7 +126,10 @@ listing. A filter allows it by name, `allow(Menu::Ping)` and
 `allow_operation(Menu::Ping, Operation::Ping)`. The action `Operation::ResetCounters` for
 `/interface` (`reset-counters "<name>"`) names its target, and a filter allows it by name only at
 `Access::ReadWrite`; at `Access::ReadOnly` the filter fails to build,
-`PolicyError::NeedsWritingLevel`.
+`PolicyError::NeedsWritingLevel`. The stream `Operation::Follow` for `/log`
+(`print detail follow without-paging`) reads only; a filter allows it by name,
+`allow(Menu::Log)` and `allow_operation(Menu::Log, Operation::Follow)`, and no named filter holds
+it. It is read with `Session::stream`, not `Session::request`.
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.
@@ -137,8 +142,9 @@ listing. A filter allows it by name, `allow(Menu::Ping)` and
   allow, `PolicyError::NotAllowed`, before anything is sent.
 - **A request for an operation that names a target, without one**, is refused,
   `PolicyError::TargetMissing`, before anything is sent.
-- The selections and redaction apply to a statistics, monitoring or `ping` reply as to a listing:
-  to each row of a `ping` reply, and to its summary, a record of its own. A count
+- The selections and redaction apply to a statistics, monitoring or `ping` reply, and to each
+  record a stream hands over, as to a listing: to each row of a `ping` reply, and to its summary,
+  a record of its own. A count
   is of every record the device holds: no selection applies to it, it is never redacted, and a
   filter that selects records in a menu cannot also count it.
 
