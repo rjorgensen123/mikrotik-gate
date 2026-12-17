@@ -34,6 +34,7 @@
 6 /ip/dhcp-server/lease
 6 /interface/wireless/registration-table
 6 /ip/firewall/connection
+6 /ping
 6 /user
 6 /user/group
 6 /user/ssh-keys
@@ -77,6 +78,7 @@
 7 /interface/wireless/registration-table
 7 /interface/wifi/registration-table
 7 /ip/firewall/connection
+7 /tool/ping
 7 /user
 7 /user/group
 7 /user/ssh-keys

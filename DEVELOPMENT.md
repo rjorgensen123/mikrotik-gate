@@ -94,7 +94,7 @@ parser's failure:
 ## The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
-as a stable machine format, and `:serialize` exists only from 7.13. The crate reads three:
+as a stable machine format, and `:serialize` exists only from 7.13. The crate reads four:
 
 | Shape | Command | Form |
 |---|---|---|
@@ -102,6 +102,7 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | `Single` | `/<path with spaces> print` | the properties form |
 | version read | `/system resource print` | the properties form |
 | counting | `/<path with spaces> print count-only` | the count form |
+| `ping` | v7 `/tool ping "<address>" count=<n>`; v6 `/ping "<address>" count=<n>` | the table form |
 
 Why these:
 
@@ -171,6 +172,25 @@ Empty output, a sign, a space or any other character, a further line, or a numbe
 `u64` holds fails the reply. It is read as one record with one field, `count`, the digits as the
 device wrote them; the record is neither selected nor redacted, since the device counts every
 record it holds.
+
+How the table form is read (`parse::parse_table`), for `ping`:
+
+- The first line is the header: the column names, separated by spaces. It must hold exactly the
+  names the catalogue expects for the operation, in their order; any other header fails the
+  reply. For `ping` they are `SEQ HOST SIZE TTL TIME STATUS`, the header every example in
+  MikroTik's manual shows
+  ([Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/)).
+- Each further line is a row, one record. The device aligns some columns to the right, so a
+  value can begin before its column's name: a run of text — the characters between spaces —
+  belongs to the column whose name it overlaps in the header line, and the last column takes the
+  rest of the row, spaces included, trailing spaces removed. The fields keep the device's names
+  (`SEQ`, `HOST`, …); a column with no run in the row gives no field.
+- The last line is the summary when every run on it is a field name, `=` and a value
+  (`sent=3 received=3 packet-loss=0% …`). It is a record of its own, `Records::summary`, selected
+  and redacted as the rows are.
+- A second header line, a blank line, a run that overlaps no column's name or more than one, two
+  runs in one column, and a field twice in the summary fail the reply. Lines end as in the list
+  form, and control characters fail it.
 
 Reading any form takes time in proportion to the output: each byte is looked at a bounded
 number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned
@@ -333,7 +353,9 @@ version and platform, as a session would, and checks it: the path is in the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
 `without-paging` for a list, `print` with `count-only` for counting, `monitor-slaves` with `bond`
-and `once`, …). It fails with every
+and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7, is the
+command of its own path: its name is the path's last word, and its value in quotes is the
+argument the tree names, so `ping` is checked with `address` and `count`. It fails with every
 such difference it finds. The fields the catalogue knows are the union over versions and
 platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
 test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;
@@ -352,7 +374,7 @@ begins with `#` is a comment, and says where the tree came from:
 | `architecture <text>` | the device's `architecture-name`, which gives the platform |
 | `path <path>` | the path is in the tree |
 | `absent <path>` | the path is not in the tree |
-| `command <path> <name> <arg> …` | a command of the path, with the names of its arguments |
+| `command <path> <name> <arg> …` | a command of the path, with the names of its arguments; for a path that is a command itself (`/tool/ping`), that command, named by the path's last word |
 | `field <path> <name>` | a field name: a completion of `print proplist` or `get value-name` |
 
 Each file holds one `version` and one `architecture` line, and each path a `path` or an `absent`

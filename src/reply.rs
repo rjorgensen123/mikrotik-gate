@@ -236,14 +236,21 @@ pub struct Records {
     menu: Menu,
     records: Vec<Record>,
     legend: Vec<Flag>,
+    summary: Option<Record>,
 }
 
 impl Records {
-    pub(crate) fn new(menu: Menu, records: Vec<Record>, legend: Vec<Flag>) -> Records {
+    pub(crate) fn new(
+        menu: Menu,
+        records: Vec<Record>,
+        legend: Vec<Flag>,
+        summary: Option<Record>,
+    ) -> Records {
         Records {
             menu,
             records,
             legend,
+            summary,
         }
     }
 
@@ -252,9 +259,20 @@ impl Records {
         self.menu
     }
 
-    /// The records, in the device's order. A menu with one record gives one.
+    /// The records, in the device's order. A menu with one record gives one. For an
+    /// operation read in the table form, `ping`, one record per row, the summary not among
+    /// them.
     pub fn records(&self) -> &[Record] {
         &self.records
+    }
+
+    /// The summary of an operation read in the table form, `ping`: the record its last line
+    /// of `name=value` pairs gives — `sent`, `received`, `packet-loss` and, when a reply came,
+    /// `min-rtt`, `avg-rtt` and `max-rtt` —, selected and redacted as the rows are. `None`
+    /// when the device printed none, when a record selection does not keep it, and for every
+    /// other form.
+    pub fn summary(&self) -> Option<&Record> {
+        self.summary.as_ref()
     }
 
     /// The device's legend for the flag letters, as its `Flags:` line gave it; empty when
@@ -264,18 +282,19 @@ impl Records {
     }
 
     /// The names of the fields the catalogue does not know, each once, in the order
-    /// first met: what the catalogue needs to classify.
+    /// first met, the summary's last: what the catalogue needs to classify.
     pub fn unknown_fields(&self) -> Vec<&str> {
         let mut seen = std::collections::HashSet::new();
         self.records
             .iter()
+            .chain(&self.summary)
             .flat_map(|r| &r.fields)
             .filter(|field| !field.known && seen.insert(field.name.as_str()))
             .map(|field| field.name.as_str())
             .collect()
     }
 
-    /// The records, taken out.
+    /// The records, taken out; the summary is not among them.
     pub fn into_records(self) -> Vec<Record> {
         self.records
     }

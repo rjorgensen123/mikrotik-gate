@@ -21,7 +21,8 @@
 //!   has a read and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`], an [`Operation`] and, for a monitor, a checked
-//!   [`Target`], and the crate builds the command.
+//!   [`Target`], for `ping` a checked [`Address`] and [`Count`], and the crate builds the
+//!   command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
@@ -51,9 +52,9 @@
 //! # 2. The steps
 //!
 //! 1. Give the application a RouterOS account whose group has the `ssh` and `read`
-//!    policies — the crate assumes they suffice to read every catalogued menu — and no
-//!    SSH key assigned to the account (RouterOS then refuses its password). The user name
-//!    may not hold `+`.
+//!    policies — the crate assumes they suffice to read every catalogued menu —, and `test`
+//!    as well to run `ping` (COMMANDS §2), and no SSH key assigned to the account (RouterOS
+//!    then refuses its password). The user name may not hold `+`.
 //! 2. Enroll each device once: read its host key with no credential, have an operator
 //!    confirm it, store it with the device (section 3).
 //! 3. Store per device: host, user, the pin (`HostKey` as text), the SSH policy
@@ -381,7 +382,7 @@
 //! |---|---|---|
 //! | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 //! | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
-//! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
+//! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, and `test` for ping |
 //! | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 //! | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 //! | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
@@ -474,7 +475,9 @@ pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
-pub use session::{Authorized, Facts, Operation, Request, Session, Target, VERSION_COMMAND};
+pub use session::{
+    Address, Authorized, Count, Facts, Operation, Request, Session, Target, VERSION_COMMAND,
+};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,

@@ -85,8 +85,9 @@ pub enum PolicyError {
     /// read-only policy: a write needs the writing level,
     /// [`Access::ReadWrite`](crate::Access::ReadWrite). Nothing was sent.
     RefusedForLevel(Menu),
-    /// A request for an operation that names a target, made without one
-    /// ([`Request::new`](crate::Request::new)): the command cannot be built. Nothing was sent.
+    /// A request for an operation that names a target — an interface, a bond, an address —,
+    /// made without one ([`Request::new`](crate::Request::new)): the command cannot be built.
+    /// Nothing was sent.
     TargetMissing(Menu, Operation),
     /// The read of a menu was handed the output of another command: it reads only the
     /// output of its own command, so one menu's output is never read, nor its secrets
@@ -188,7 +189,7 @@ impl fmt::Display for PolicyError {
                 f,
                 "the request for {} in {menu} holds no target, and the operation names one; \
                  nothing was sent — make the request with its target: `Request::monitor`, \
-                 `monitor_traffic` or `monitor_slaves`",
+                 `monitor_traffic`, `monitor_slaves` or `ping`",
                 operation.name()
             ),
             PolicyError::OutputOfAnotherCommand(menu) => write!(
@@ -609,7 +610,7 @@ impl fmt::Display for DeviceError {
         }
         f.write_str(match self.kind {
             DeviceErrorKind::NotEnoughPermissions => {
-                " — the account's group needs at least the ssh and read policies"
+                " — the account's group needs at least the ssh and read policies, and test for ping"
             }
             DeviceErrorKind::BadCommand => {
                 " — the device does not know the command's path: report it with the device's version"
@@ -804,7 +805,8 @@ pub enum Recovery {
     /// Fix the stored settings, the device's SSH service or host-key setting, the policy
     /// in code, or the process's locked-memory limit.
     FixConfig,
-    /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`.
+    /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`, and
+    /// `test` for ping.
     FixAccount,
     /// Not the pinned key: re-enroll only after an operator has confirmed the key.
     ReEnroll,
@@ -829,7 +831,8 @@ impl fmt::Display for Recovery {
                  the locked-memory limit"
             }
             Recovery::FixAccount => {
-                "fix the device account: user, password, no SSH key, a group with ssh and read"
+                "fix the device account: user, password, no SSH key, a group with ssh and read, and \
+                 test for ping"
             }
             Recovery::ReEnroll => {
                 "re-enroll the host key only after an operator has confirmed it on the device"
@@ -844,8 +847,9 @@ impl fmt::Display for Recovery {
 }
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
-/// name that does not parse, time limits out of range, or a target value outside its set.
-/// Its message never echoes a fingerprint, a pin, a password or a target value; it may name
+/// name that does not parse, time limits out of range, a target value outside its set, an
+/// address outside its forms, or a count outside its range. Its message never echoes a
+/// fingerprint, a pin, a password, a target value or an address; it may name
 /// a key type, an algorithm name or a duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -860,8 +864,8 @@ impl ConfigError {
         }
     }
 
-    /// What is wrong, in words. It never echoes a fingerprint, a pin, a password or a target
-    /// value; it may name a key type, an algorithm name or a duration that was given.
+    /// What is wrong, in words. It never echoes a fingerprint, a pin, a password, a target
+    /// value or an address; it may name a key type, an algorithm name or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -977,7 +981,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs` and `docs/API.md` both hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, and `test` for ping |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(

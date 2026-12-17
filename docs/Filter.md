@@ -81,11 +81,12 @@ let policy = Policy::named(Named::Status)   // a group at a time, read-only
 ```
 
 A named filter takes a group at a time. `Named::Configuration` allows listing every catalogued
-menu that is not under the floor; `Named::Status` allows the same, and every other operation the
+menu that is not under the floor; `Named::Status` allows the same, and every status operation the
 catalogue gives a menu that is not under the floor, so it also allows `/ip/firewall/connection`,
 which is counted only. A record selection in a menu `Named::Status` counts, `/ip/route` or
-`/ipv6/route`, fails to build. Both are read-only, and filled from the catalogue when
-`Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
+`/ipv6/route`, fails to build. `Named::Diagnostics` allows what `Named::Status` allows, and every
+diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`. All three are read-only,
+and filled from the catalogue when `Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
 narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
 hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
 after the access level.
@@ -110,7 +111,11 @@ names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<nam
 `Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
 `Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`), and
 counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`
-(`print count-only`).
+(`print count-only`). `Menu::Ping` is a command without a menu of its own, `/tool/ping` on v7 and
+`/ping` on v6: its one operation is the diagnostic `Operation::Ping`
+(`/tool ping "<address>" count=<n>` on v7), which names an address and a count, and it has no
+listing. A filter allows it by name, `allow(Menu::Ping)` and
+`allow_operation(Menu::Ping, Operation::Ping)`.
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.
@@ -121,7 +126,8 @@ counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/c
   allow, `PolicyError::NotAllowed`, before anything is sent.
 - **A request for an operation that names a target, without one**, is refused,
   `PolicyError::TargetMissing`, before anything is sent.
-- The selections and redaction apply to a statistics or monitoring reply as to a listing. A count
+- The selections and redaction apply to a statistics, monitoring or `ping` reply as to a listing:
+  to each row of a `ping` reply, and to its summary, a record of its own. A count
   is of every record the device holds: no selection applies to it, it is never redacted, and a
   filter that selects records in a menu cannot also count it.
 

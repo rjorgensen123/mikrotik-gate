@@ -2,7 +2,7 @@
 //! The strict parser for RouterOS console output. Crate-internal, and kept in this one
 //! module so the forms it reads can be adjusted without touching anything else.
 //!
-//! It reads three forms (`DEVELOPMENT.md` says why these):
+//! It reads four forms (`DEVELOPMENT.md` says why these):
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
@@ -33,6 +33,13 @@
 //! - **The count form**, `print count-only`: exactly one line holding a non-negative whole
 //!   number in ASCII digits, no greater than `u64` holds, nothing before or after it on the
 //!   line. It is read as one record with one field, `count`.
+//! - **The table form**, for `ping`: a header line holding exactly the column names the
+//!   catalogue expects for the operation, then one row per line, then an optional last line
+//!   of `name=value` pairs, the summary. A run of text in a row — the characters between
+//!   spaces — belongs to the column whose name it overlaps in the header line; the last
+//!   column takes the rest of the row. Each row is one record, its fields named by the
+//!   header; the summary is a record of its own. Another header, a second header line, a
+//!   blank line, a run that overlaps no name or two, or two runs in one column fail.
 //!
 //! And it recognises a small set of the console's own error lines
 //! ([`device_message`]).
@@ -71,6 +78,8 @@ pub(crate) struct RawRecord {
 pub(crate) struct Parsed {
     pub(crate) legend: Vec<Flag>,
     pub(crate) records: Vec<RawRecord>,
+    /// The table form's summary line, when it has one.
+    pub(crate) summary: Option<RawRecord>,
 }
 
 /// What a [`Span`] of an accepted line holds.
@@ -847,6 +856,7 @@ impl List {
         Ok(Parsed {
             legend: self.legend,
             records: self.records,
+            summary: None,
         })
     }
 }
@@ -1078,6 +1088,7 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
     Ok(Parsed {
         legend: Vec::new(),
         records: vec![record],
+        summary: None,
     })
 }
 
@@ -1132,6 +1143,199 @@ pub(crate) fn parse_count(out: &[u8]) -> Result<Parsed, Failure> {
             fields: vec![("count".to_string(), text.to_vec())],
             ..RawRecord::default()
         }],
+        summary: None,
+    })
+}
+
+/// One column of a table's header line: its name, and where the name stands on the line,
+/// from its first byte to the byte after its last.
+struct Column<'a> {
+    name: &'a [u8],
+    start: usize,
+    end: usize,
+}
+
+/// The runs of text of `line` — the characters between spaces — each with where it stands,
+/// from its first byte to the byte after its last.
+fn runs(line: &[u8]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(start) = (at..line.len()).find(|k| line[*k] != b' ') {
+        let end = (start..line.len())
+            .find(|k| line[*k] == b' ')
+            .unwrap_or(line.len());
+        found.push((start, end));
+        at = end;
+    }
+    found
+}
+
+/// Whether `line` is a table's summary: one or more runs, each a field name, `=` and a
+/// value.
+fn is_summary(line: &[u8]) -> bool {
+    let found = runs(line);
+    !found.is_empty()
+        && found
+            .iter()
+            .all(|(start, end)| field_name(&line[*start..*end], b'=').is_some())
+}
+
+/// One row of a table as a record: each run of text belongs to the column whose name it
+/// overlaps, and the last column takes the rest of the row, trailing spaces removed. A
+/// column with no run gives no field. `Err` holds why the row cannot be read and the offset
+/// in the line where that is.
+fn table_row(line: &[u8], columns: &[Column<'_>]) -> Result<RawRecord, (&'static str, usize)> {
+    let found = runs(line);
+    if found.is_empty() {
+        return Err(("a blank line in a table", 0));
+    }
+    let last = columns.len().saturating_sub(1);
+    let mut fields: Vec<(String, Vec<u8>)> = Vec::new();
+    for (start, end) in found {
+        let overlapped: Vec<usize> = columns
+            .iter()
+            .enumerate()
+            .filter(|(_, column)| column.start < end && start < column.end)
+            .map(|(n, _)| n)
+            .collect();
+        let n = match overlapped.as_slice() {
+            [n] => *n,
+            [] => return Err(("a run of text in a row overlaps no column's name", start)),
+            _ => {
+                return Err((
+                    "a run of text in a row overlaps more than one column's name",
+                    start,
+                ));
+            }
+        };
+        let name = String::from_utf8_lossy(columns[n].name).into_owned();
+        if fields.iter().any(|(held, _)| *held == name) {
+            return Err(("two runs of text in one column of a row", start));
+        }
+        if n == last {
+            fields.push((name, trim_end(&line[start..]).to_vec()));
+            break;
+        }
+        fields.push((name, line[start..end].to_vec()));
+    }
+    Ok(RawRecord {
+        fields,
+        ..RawRecord::default()
+    })
+}
+
+/// A table's summary line, which [`is_summary`] holds, as a record: each run a field.
+/// `Err` holds why it cannot be read and the offset in the line where that is.
+fn table_summary(line: &[u8]) -> Result<RawRecord, (&'static str, usize)> {
+    let mut fields: Vec<(String, Vec<u8>)> = Vec::new();
+    for (start, end) in runs(line) {
+        let run = &line[start..end];
+        let Some(n) = field_name(run, b'=') else {
+            return Err(("a run of the summary is not a name and a value", start));
+        };
+        // A field name holds only ASCII, so it is UTF-8.
+        let name = String::from_utf8_lossy(&run[..n]).into_owned();
+        if fields.iter().any(|(held, _)| *held == name) {
+            return Err(("a field twice in the summary of a table", start));
+        }
+        fields.push((name, run[n + 1..].to_vec()));
+    }
+    Ok(RawRecord {
+        fields,
+        ..RawRecord::default()
+    })
+}
+
+/// Read the table form (`DEVELOPMENT.md`, «The output forms»): a header line holding
+/// exactly the column names of `header`, in that order, then one row per line, then an
+/// optional last line of `name=value` pairs, the summary. A run of text in a row — the
+/// characters between spaces — belongs to the column whose name it overlaps in the header
+/// line, since the device aligns some columns to the right; the last column takes the rest
+/// of the row, spaces included, trailing spaces removed. Each row is one record, its fields
+/// named by the header as the device wrote it; a column with no run gives no field. The
+/// summary is a record of its own. Empty output, another header, a second header line, a
+/// blank line, a run that overlaps no column's name or more than one, two runs in one
+/// column, and a field twice in the summary fail; the rows read before the failure are
+/// handed back.
+pub(crate) fn parse_table(out: &[u8], header: &[&str]) -> Result<Parsed, Failure> {
+    let fail = |reason, accepted, line, stop| Failure {
+        reason,
+        accepted,
+        at: line,
+        line,
+        starts: Vec::new(),
+        stop,
+    };
+    let mut read: Vec<(usize, &[u8])> = Vec::new();
+    let mut broken = None;
+    for line in Lines::new(out) {
+        match line {
+            Ok(line) => read.push(line),
+            Err(error) => {
+                broken = Some(error);
+                break;
+            }
+        }
+    }
+    let Some(((first_at, first), rest)) = read.split_first() else {
+        let (reason, line, stop) =
+            broken.unwrap_or(("no header line in the output: it is empty", 0, 0));
+        return Err(fail(reason, Vec::new(), line, stop));
+    };
+    let columns: Vec<Column<'_>> = runs(first)
+        .into_iter()
+        .map(|(start, end)| Column {
+            name: &first[start..end],
+            start,
+            end,
+        })
+        .collect();
+    let names_are_header = |line: &[u8]| {
+        let found = runs(line);
+        found.len() == header.len()
+            && found
+                .iter()
+                .zip(header)
+                .all(|((start, end), name)| &line[*start..*end] == name.as_bytes())
+    };
+    if !names_are_header(first) {
+        return Err(fail(
+            "a table header the catalogue does not expect for the operation",
+            Vec::new(),
+            *first_at,
+            *first_at,
+        ));
+    }
+    // The summary is the last line, and only when the output ends there.
+    let summary_line = match (broken, rest.last()) {
+        (None, Some(last)) if is_summary(last.1) => Some(*last),
+        _ => None,
+    };
+    let rows = &rest[..rest.len() - usize::from(summary_line.is_some())];
+    let mut records = Vec::new();
+    for (at, line) in rows {
+        if names_are_header(line) {
+            return Err(fail("a second header line in a table", records, *at, *at));
+        }
+        match table_row(line, &columns) {
+            Ok(record) => records.push(record),
+            Err((reason, offset)) => return Err(fail(reason, records, *at, at + offset)),
+        }
+    }
+    if let Some((reason, line, stop)) = broken {
+        return Err(fail(reason, records, line, stop));
+    }
+    let summary = match summary_line {
+        None => None,
+        Some((at, line)) => match table_summary(line) {
+            Ok(summary) => Some(summary),
+            Err((reason, offset)) => return Err(fail(reason, records, at, at + offset)),
+        },
+    };
+    Ok(Parsed {
+        legend: Vec::new(),
+        records,
+        summary,
     })
 }
 

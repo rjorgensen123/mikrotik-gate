@@ -17,10 +17,13 @@
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which read operations it has: listing, which every menu has but `/system/backup`, which
-//!   the device cannot print, and `/ip/firewall/connection`, which is counted only, statistics
-//!   for `/interface` and `/interface/ethernet`, monitoring once, which names its target
-//!   ([`Target`]), for `/interface/ethernet`, `/interface` and `/interface/bonding`, and
-//!   counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection` ([`Operation`]);
+//!   the device cannot print, `/ip/firewall/connection`, which is counted only, and
+//!   [`Menu::Ping`], statistics for `/interface` and `/interface/ethernet`, monitoring once,
+//!   which names its target ([`Target`](crate::Target)), for `/interface/ethernet`,
+//!   `/interface` and `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
+//!   `/ip/firewall/connection`, and the diagnostic `ping`, the one operation of
+//!   [`Menu::Ping`], a command without a menu of its own — `/tool/ping` on v7, `/ping` on v6
+//!   ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -40,7 +43,7 @@
 
 use std::fmt;
 
-use crate::session::{Operation, Target};
+use crate::session::{Argument, Operation};
 
 /// A menu in the crate's catalogue. `#[non_exhaustive]`: the catalogue grows release by
 /// release, and every new menu is classified when it is added. A menu the catalogue lacks
@@ -143,6 +146,10 @@ pub enum Menu {
     /// ([`Operation::Count`]), never listed: it has no listing, and no fields the catalogue
     /// knows.
     IpFirewallConnection,
+    /// `ping` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::Ping`], and it has no listing. Its entry differs by major version:
+    /// `/tool/ping` on v7, `/ping` on v6. The methods of [`Menu`] describe the v7 entry.
+    Ping,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -241,16 +248,21 @@ impl Variant {
     }
 
     /// The command line for `operation`: the path with spaces, the fixed words of the
-    /// operation and the output form, and, for an operation that names a target, `target`
-    /// in double quotes where the operation puts it. `None` for an operation that names a
-    /// target when `target` is `None`; an operation that names none takes no target.
+    /// operation and the output form, and, for an operation that names a target, the checked
+    /// values of `argument` where the operation puts them: a monitoring operation's target,
+    /// and `ping`'s address, each in double quotes, and `ping`'s count. `None` for an
+    /// operation that names a target when `argument` does not hold the values it takes; an
+    /// operation that names none takes no argument.
     pub(crate) fn command_for(
         &self,
         operation: Operation,
-        target: Option<&Target>,
+        argument: Option<&Argument>,
     ) -> Option<String> {
         let words = self.path.trim_start_matches('/').replace('/', " ");
-        let quoted = || target.map(|t| format!("\"{}\"", t.as_str()));
+        let quoted = || match argument {
+            Some(Argument::Target(target)) => Some(format!("\"{}\"", target.as_str())),
+            _ => None,
+        };
         Some(match (operation, self.shape) {
             (Operation::List, Shape::List) => format!("/{words} print detail without-paging"),
             (Operation::List, Shape::Single) => format!("/{words} print"),
@@ -263,11 +275,18 @@ impl Variant {
                 format!("/{words} monitor-slaves bond={} once", quoted()?)
             }
             (Operation::Count, _) => format!("/{words} print count-only"),
+            (Operation::Ping, _) => match argument {
+                Some(Argument::Address(address, count)) => {
+                    format!("/{words} \"{}\" count={}", address.as_str(), count.get())
+                }
+                _ => return None,
+            },
         })
     }
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
-    /// for statistics, the properties form for monitoring once, the count form for counting.
+    /// for statistics, the properties form for monitoring once, the count form for counting,
+    /// the table form with `ping`'s header for `ping`.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -276,6 +295,7 @@ impl Variant {
                 Form::Records(Shape::Single)
             }
             Operation::Count => Form::Count,
+            Operation::Ping => Form::Table(PING_HEADER),
         }
     }
 }
@@ -288,7 +308,33 @@ pub(crate) enum Form {
     Records(Shape),
     /// The count form: one line holding a non-negative whole number.
     Count,
+    /// The table form: a header line of exactly these column names, in this order, then one
+    /// row per line, then an optional last line of `name=value` pairs, the summary.
+    Table(&'static [&'static str]),
 }
+
+/// The header `ping` prints, the column names in their order, as MikroTik's manual shows it
+/// in every example of [Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/):
+/// `SEQ HOST SIZE TTL TIME STATUS`.
+const PING_HEADER: &[&str] = &["SEQ", "HOST", "SIZE", "TTL", "TIME", "STATUS"];
+
+/// The fields of `ping` the crate knows, all ordinary: the columns of its header, then the
+/// names its summary line gives, as the manual's [ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/)
+/// reference lists them.
+const PING_FIELDS: &[&str] = &[
+    "SEQ",
+    "HOST",
+    "SIZE",
+    "TTL",
+    "TIME",
+    "STATUS",
+    "sent",
+    "received",
+    "packet-loss",
+    "min-rtt",
+    "avg-rtt",
+    "max-rtt",
+];
 
 /// The variants of an entry: one for v6 and v7 alike, one per major version, `None` where
 /// the menu does not exist on that version, or one for v6 and one per platform on v7.
@@ -1489,6 +1535,17 @@ const CATALOGUE: &[Entry] = &[
             &[],
         )
     },
+    // `ping` is a command without a menu of its own: its one operation is `ping`. It is
+    // `/tool/ping` on v7 and `/ping` on v6.
+    Entry {
+        lists: false,
+        operations: &[Operation::Ping],
+        ..allowable_per_major(
+            Menu::Ping,
+            Some(variant("/ping", Shape::List, &[], PING_FIELDS)),
+            Some(variant("/tool/ping", Shape::List, &[], PING_FIELDS)),
+        )
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -1570,6 +1627,7 @@ impl Menu {
         Menu::InterfaceWirelessRegistrationTable,
         Menu::InterfaceWifiRegistrationTable,
         Menu::IpFirewallConnection,
+        Menu::Ping,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -1725,9 +1783,9 @@ impl Menu {
     /// The command the crate sends to list the menu, exactly as it is sent; `Some` for
     /// every menu, the floor menus included, which the open policy reads
     /// ([`Policy::all_free`](crate::Policy::all_free)), but `None` for `/system/backup`,
-    /// which the device cannot print, and which has no read under any policy, and for
-    /// `/ip/firewall/connection`, which is counted only. Under a filter a floor menu is
-    /// refused before its command is used.
+    /// which the device cannot print, and which has no read under any policy, for
+    /// `/ip/firewall/connection`, which is counted only, and for `ping`, a command whose one
+    /// operation is `ping`. Under a filter a floor menu is refused before its command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
@@ -1852,8 +1910,8 @@ mod tests {
             match menu.command() {
                 Some(command) => assert!(!command.contains('\n') && !command.contains('\r')),
                 None => assert!(
-                    [Menu::SystemBackup, Menu::IpFirewallConnection].contains(menu),
-                    "only /system/backup and /ip/firewall/connection have no command"
+                    [Menu::SystemBackup, Menu::IpFirewallConnection, Menu::Ping].contains(menu),
+                    "only /system/backup, /ip/firewall/connection and ping have no listing command"
                 ),
             }
         }
@@ -1871,7 +1929,7 @@ mod inspect_trees {
     use std::path::Path;
 
     use super::{CATALOGUE, Platform, Variants};
-    use crate::session::Target;
+    use crate::session::{Address, Argument, Count, Operation, Target};
 
     /// The list of every catalogue path per major version, which the tool reads.
     const PATHS_FILE: &str = "paths.txt";
@@ -2003,16 +2061,42 @@ mod inspect_trees {
         }
     }
 
+    /// The name the tree gives the value in quotes of `operation`, when it is the operation of a
+    /// command without a menu of its own: the path's last word is then the command, and the
+    /// value in quotes is an argument of it. `None` for an operation of a menu, whose target in
+    /// quotes is left out.
+    fn command_entry_argument(operation: Operation) -> Option<&'static str> {
+        match operation {
+            Operation::Ping => Some("address"),
+            _ => None,
+        }
+    }
+
     /// The command and the argument names of `line`, a command line the catalogue builds
     /// for `path`: the word after the path's words, then each further word, the target in
-    /// quotes left out and an argument's value after `=` left off.
-    fn command_words(path: &str, line: &str) -> (String, BTreeSet<String>) {
-        let skip = path.trim_start_matches('/').split('/').count();
-        let mut words = line.trim_start_matches('/').split(' ').skip(skip);
-        let command = words.next().expect("a command word").to_string();
+    /// quotes left out and an argument's value after `=` left off. For the operation of a
+    /// command entry, `entry_argument` names the value in quotes, and the command is the
+    /// path's last word.
+    fn command_words(
+        path: &str,
+        line: &str,
+        entry_argument: Option<&str>,
+    ) -> (String, BTreeSet<String>) {
+        let path_words: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let mut words = line
+            .trim_start_matches('/')
+            .split(' ')
+            .skip(path_words.len());
+        let command = match entry_argument {
+            Some(_) => (*path_words.last().expect("a path word")).to_string(),
+            None => words.next().expect("a command word").to_string(),
+        };
         let args = words
-            .filter(|w| !w.starts_with('"'))
-            .map(|w| w.split('=').next().unwrap_or(w).to_string())
+            .filter_map(|w| match (w.starts_with('"'), entry_argument) {
+                (true, Some(name)) => Some(name.to_string()),
+                (true, None) => None,
+                (false, _) => Some(w.split('=').next().unwrap_or(w).to_string()),
+            })
             .collect();
         (command, args)
     }
@@ -2026,7 +2110,11 @@ mod inspect_trees {
     fn differences(tree: &Tree) -> (Vec<String>, Vec<(&'static str, Vec<&'static str>)>) {
         let major = tree.major();
         let platform = Platform::of(&tree.architecture);
-        let target = Target::new("example").expect("a valid target");
+        let target = Argument::Target(Target::new("example").expect("a valid target"));
+        let address = Argument::Address(
+            Address::new("192.0.2.1").expect("a valid address"),
+            Count::default(),
+        );
         let mut found = Vec::new();
         let mut fields_missing = Vec::new();
         for entry in CATALOGUE {
@@ -2048,10 +2136,15 @@ mod inspect_trees {
                 continue;
             };
             for operation in entry.menu.operations() {
+                let argument = if operation == Operation::Ping {
+                    &address
+                } else {
+                    &target
+                };
                 let line = variant
-                    .command_for(operation, Some(&target))
-                    .expect("a command with a target");
-                let (command, args) = command_words(path, &line);
+                    .command_for(operation, Some(argument))
+                    .expect("a command with its argument");
+                let (command, args) = command_words(path, &line, command_entry_argument(operation));
                 match node.commands.get(&command) {
                     None => found.push(format!("{path}: no command {command} ({line})")),
                     Some(held) => {
@@ -2140,6 +2233,30 @@ mod inspect_trees {
         assert_eq!(found, ["/ip/route: print has no argument count-only"]);
         let (found, _) = differences(&Tree::parse(name, &text));
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// `ping` is checked as the command of its own path, `/tool/ping`, with `address` and
+    /// `count`: a saved tree whose `ping` lacks `count` fails the check.
+    #[test]
+    fn the_check_holds_ping_to_its_count() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        let ping = "command /tool/ping ping ";
+        let without: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with(ping) {
+                    line.replace(" count", "")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_ne!(without, text.trim_end());
+        let (found, _) = differences(&Tree::parse(name, &without));
+        assert_eq!(found, ["/tool/ping: ping has no argument count"]);
     }
 
     /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue

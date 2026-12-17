@@ -95,11 +95,12 @@ impl Facts {
 /// `/system/backup`, which has none, and `/ip/firewall/connection`, which is counted only,
 /// statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —,
 /// monitoring once, which names its target ([`Target`]): `/interface/ethernet`, `/interface`
-/// and `/interface/bonding`, and counting, for `/ip/route`, `/ipv6/route` and
-/// `/ip/firewall/connection`. A filter's selections then narrow what is returned, but for a
-/// count, which they never narrow. These are the
-/// operations it holds today; none takes an argument but its target, and a write goes through
-/// [`Session::write`], not an operation:
+/// and `/interface/bonding`, counting, for `/ip/route`, `/ipv6/route` and
+/// `/ip/firewall/connection`, and the diagnostic `ping`, the one operation of
+/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]). A filter's selections then
+/// narrow what is returned, but for a count, which they never narrow. These are the
+/// operations it holds today; none takes an argument but its target and, for `ping`, its
+/// count, and a write goes through [`Session::write`], not an operation:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -126,6 +127,13 @@ pub enum Operation {
     /// `count`, holding the digits as the device wrote them; it is never redacted, and no
     /// selection applies to it.
     Count,
+    /// Ping an address, a diagnostic: `/tool ping "<address>" count=<n>` on v7,
+    /// `/ping "<address>" count=<n>` on v6, read in the table form.
+    /// Each row is one record, its fields named by the header the catalogue expects — `SEQ`,
+    /// `HOST`, `SIZE`, `TTL`, `TIME`, `STATUS` —, and the last line of `name=value` pairs is
+    /// the summary ([`Records::summary`]). It names its address and its count;
+    /// [`Request::ping`] makes the request.
+    Ping,
 }
 
 impl Operation {
@@ -138,14 +146,32 @@ impl Operation {
             Operation::MonitorTraffic => "monitor-traffic",
             Operation::MonitorSlaves => "monitor-slaves",
             Operation::Count => "counting",
+            Operation::Ping => "ping",
         }
     }
 
-    /// Whether the operation names a target.
+    /// Whether the operation names a target: an interface or a bond for monitoring, an
+    /// address for `ping`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
             Operation::List | Operation::Stats | Operation::Count => false,
-            Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => true,
+            Operation::Monitor
+            | Operation::MonitorTraffic
+            | Operation::MonitorSlaves
+            | Operation::Ping => true,
+        }
+    }
+
+    /// Whether the operation is a diagnostic (COMMANDS §4): it makes the device send.
+    pub(crate) fn is_diagnostic(self) -> bool {
+        match self {
+            Operation::Ping => true,
+            Operation::List
+            | Operation::Stats
+            | Operation::Monitor
+            | Operation::MonitorTraffic
+            | Operation::MonitorSlaves
+            | Operation::Count => false,
         }
     }
 }
@@ -192,18 +218,127 @@ fn is_target_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b" -_.,:/@+=".contains(&byte)
 }
 
+/// An address a diagnostic acts on: an IPv4 or an IPv6 address, or a DNS name.
+/// [`Address::new`] is the only way to make one, and refuses anything else. Every form it
+/// accepts lies inside a [`Target`]'s set, and the crate writes it in double quotes, always,
+/// as it writes a target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    value: String,
+}
+
+impl Address {
+    /// The longest DNS name an address holds, in characters.
+    const MAX_NAME: usize = 253;
+    /// The longest label of a DNS name, in characters.
+    const MAX_LABEL: usize = 63;
+
+    /// An address from `value`: an IPv4 or an IPv6 address, as the standard library reads
+    /// one, or a DNS name — labels of `A–Z a–z 0–9 -`, each 1 to 63 characters long, none
+    /// beginning or ending with `-`, joined by single dots, at most 253 characters in all,
+    /// with no dot at the end, and a letter in the last label, so `1.2.3` and `999.1.1.1` are
+    /// no names. Anything else is refused, without quoting it.
+    pub fn new(value: &str) -> Result<Address, ConfigError> {
+        let is_ip = value.parse::<std::net::Ipv4Addr>().is_ok()
+            || value.parse::<std::net::Ipv6Addr>().is_ok();
+        if !is_ip && !Address::is_dns_name(value) {
+            return Err(ConfigError::new(
+                "the address is neither an IPv4 or IPv6 address nor a DNS name of labels of \
+                 A–Z a–z 0–9 -, each 1 to 63 characters, not beginning or ending with -, \
+                 joined by single dots, at most 253 characters, without a dot at the end, \
+                 with a letter in the last label; no address was made",
+            ));
+        }
+        Ok(Address {
+            value: value.to_string(),
+        })
+    }
+
+    /// Whether `value` is a DNS name in the form [`new`](Self::new) accepts.
+    fn is_dns_name(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= Address::MAX_NAME
+            && value.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= Address::MAX_LABEL
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            && value
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.bytes().any(|b| b.is_ascii_alphabetic()))
+    }
+
+    /// The address, as it is written between the double quotes.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.value
+    }
+}
+
+/// How many times a diagnostic sends: 1 to 100. [`Count::new`] refuses a number outside the
+/// range, never clamps it; [`Count::default`] is 4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count {
+    value: u32,
+}
+
+impl Count {
+    /// The smallest count.
+    const MIN: u32 = 1;
+    /// The largest count.
+    const MAX: u32 = 100;
+
+    /// A count of `value`, when it is 1 to 100; any other number is refused, not clamped.
+    pub fn new(value: u32) -> Result<Count, ConfigError> {
+        if !(Count::MIN..=Count::MAX).contains(&value) {
+            return Err(ConfigError::new(
+                "the count is outside 1 to 100; no count was made, and it is not clamped",
+            ));
+        }
+        Ok(Count { value })
+    }
+
+    /// The number, as it is written after `count=`.
+    pub(crate) fn get(self) -> u32 {
+        self.value
+    }
+}
+
+/// A count of 4.
+impl Default for Count {
+    fn default() -> Count {
+        Count { value: 4 }
+    }
+}
+
+/// The checked values a request carries for its operation, in the places the catalogue
+/// defines: a target for monitoring, an address and a count for `ping`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Argument {
+    /// The interface or the bond a monitoring operation reads.
+    Target(Target),
+    /// The address a diagnostic acts on, and how many times it sends.
+    Address(Address, Count),
+}
+
 /// A request: a menu, a read operation, both typed values from the catalogue, and, for an
-/// operation that names a target, the [`Target`]. Nothing else the consumer supplies goes into
-/// the command line. Only [`monitor`](Self::monitor), [`monitor_traffic`](Self::monitor_traffic)
-/// and [`monitor_slaves`](Self::monitor_slaves) give a request a target, each with its own
-/// operation, so an operation that names none cannot be given one. A request for an operation
-/// that names a target made with [`new`](Self::new) holds none, and the policy refuses it,
+/// operation that names a target, its checked values: the [`Target`] of a monitoring
+/// operation, the [`Address`] and the [`Count`] of `ping`. Nothing else the consumer supplies
+/// goes into the command line. Only [`monitor`](Self::monitor),
+/// [`monitor_traffic`](Self::monitor_traffic), [`monitor_slaves`](Self::monitor_slaves) and
+/// [`ping`](Self::ping) give a request its values, each with its own operation, so an
+/// operation that names none cannot be given one. A request for an operation that names a
+/// target made with [`new`](Self::new) holds none, and the policy refuses it,
 /// [`PolicyError::TargetMissing`]: nothing is sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     menu: Menu,
     operation: Operation,
-    target: Option<Target>,
+    argument: Option<Argument>,
 }
 
 impl Request {
@@ -212,7 +347,7 @@ impl Request {
         Request {
             menu,
             operation,
-            target: None,
+            argument: None,
         }
     }
 
@@ -239,12 +374,21 @@ impl Request {
         Request::with_target(menu, Operation::MonitorSlaves, target)
     }
 
+    /// A request to ping `address` `count` times, [`Operation::Ping`] on [`Menu::Ping`].
+    pub fn ping(address: Address, count: Count) -> Request {
+        Request {
+            menu: Menu::Ping,
+            operation: Operation::Ping,
+            argument: Some(Argument::Address(address, count)),
+        }
+    }
+
     /// A request for `operation`, one that names a target, on `menu`, with `target`.
     fn with_target(menu: Menu, operation: Operation, target: Target) -> Request {
         Request {
             menu,
             operation,
-            target: Some(target),
+            argument: Some(Argument::Target(target)),
         }
     }
 
@@ -258,9 +402,9 @@ impl Request {
         self.operation
     }
 
-    /// The target, for an operation that names one.
-    pub(crate) fn target(&self) -> Option<&Target> {
-        self.target.as_ref()
+    /// The checked values, for an operation that names a target.
+    pub(crate) fn argument(&self) -> Option<&Argument> {
+        self.argument.as_ref()
     }
 }
 
@@ -344,8 +488,10 @@ impl Authorized {
     ///    records and never [`Reply::Absent`];
     /// 7. the form of the menu and the operation is parsed into [`Reply::Records`] — the
     ///    list form for statistics, the properties form for monitoring once, the count form
-    ///    for counting, whose one record is neither selected nor redacted —, or a
-    ///    `Protocol` error with the records that were complete before the failure.
+    ///    for counting, whose one record is neither selected nor redacted, the table form
+    ///    for `ping`, whose rows are the records and whose summary is
+    ///    [`Records::summary`] —, or a `Protocol` error with the records that were complete
+    ///    before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
     /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds
@@ -782,6 +928,7 @@ fn interpret(
         Form::Records(Shape::List) => parse::parse_list(text),
         Form::Records(Shape::Single) => parse::parse_single(text),
         Form::Count => parse::parse_count(text),
+        Form::Table(header) => parse::parse_table(text, header),
     };
     match parsed {
         Ok(parsed) => {
@@ -790,7 +937,18 @@ fn interpret(
             } else {
                 redact_all(variant, parsed.records, show_secrets, selection)
             };
-            Ok(Reply::Records(Records::new(menu, records, parsed.legend)))
+            // The summary is a record of its own, selected and redacted as the rows are.
+            let summary = parsed.summary.and_then(|summary| {
+                redact_all(variant, vec![summary], show_secrets, selection)
+                    .into_iter()
+                    .next()
+            });
+            Ok(Reply::Records(Records::new(
+                menu,
+                records,
+                parsed.legend,
+                summary,
+            )))
         }
         Err(failure) => {
             // Structure shows only on the lines the parser accepted, with only the
@@ -846,10 +1004,11 @@ fn with_shape(
 
 #[cfg(test)]
 mod tests {
-    use super::{Request, VERSION_COMMAND, read_version};
+    use super::{Address, Count, Operation, Request, VERSION_COMMAND, read_version};
     use crate::catalogue::Menu;
     use crate::error::{GateError, PolicyError};
     use crate::policy::{Access, Judged, Policy};
+    use crate::reply::{Record, Reply};
     use crate::transport::{Command, Output, OutputEnd};
 
     fn version_command() -> Command {
@@ -958,5 +1117,230 @@ mod tests {
         let key = reply.rows()[0].field("tcp-md5-key").unwrap();
         assert!(key.value().is_redacted() && key.is_known());
         assert!(!format!("{reply:?}").contains("example-key"));
+    }
+
+    /// `ping` of `192.0.2.1` on a v7 device, three times, reading `text` as the session
+    /// reads it.
+    fn ping(text: &str) -> Result<Reply, GateError> {
+        let policy = Policy::builder(Access::ReadOnly)
+            .allow(Menu::Ping)
+            .allow_operation(Menu::Ping, Operation::Ping)
+            .build()
+            .unwrap();
+        let request = Request::ping(Address::new("192.0.2.1").unwrap(), Count::new(3).unwrap());
+        let authorized = match policy.authorize_on(request, Some(7), None) {
+            Ok(Judged::Send(authorized)) => authorized,
+            other => panic!("expected a command, got {other:?}"),
+        };
+        let output = Output::new(
+            authorized.command(),
+            text.as_bytes().to_vec(),
+            Vec::new(),
+            Some(0),
+            OutputEnd::Complete,
+        );
+        authorized.read(output)
+    }
+
+    /// A record's fields as `name=value`, joined by `, `.
+    fn as_text(record: &Record) -> String {
+        record
+            .fields()
+            .iter()
+            .map(|field| format!("{}={}", field.name(), field.value()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The example output of every `ping` in MikroTik's manual,
+    /// <https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/>,
+    /// with documentation addresses in place of the manual's own, each padded so that every
+    /// run of text overlaps the same column name as in the manual; everything else as the
+    /// manual prints it. Each comes with the rows and the summary it reads as.
+    const PING_EXAMPLES: &[(&str, &[&str], &str)] = &[
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 192.0.2.1                                  56  60 1ms45us\n",
+                "    1 192.0.2.1                                  56  60 1ms89us\n",
+                "    2 192.0.2.1                                  56  60 1ms163us\n",
+                "    sent=3 received=3 packet-loss=0% min-rtt=1ms45us avg-rtt=1ms99us max-rtt=1ms163us\n",
+            ),
+            &[
+                "SEQ=0, HOST=192.0.2.1, SIZE=56, TTL=60, TIME=1ms45us",
+                "SEQ=1, HOST=192.0.2.1, SIZE=56, TTL=60, TIME=1ms89us",
+                "SEQ=2, HOST=192.0.2.1, SIZE=56, TTL=60, TIME=1ms163us",
+            ],
+            "sent=3, received=3, packet-loss=0%, min-rtt=1ms45us, avg-rtt=1ms99us, max-rtt=1ms163us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 203.0.113.205                              56  55 1ms582us\n",
+                "    1 203.0.113.205                              56  55 1ms450us\n",
+                "    2 203.0.113.205                              56  55 1ms513us\n",
+                "    sent=3 received=3 packet-loss=0% min-rtt=1ms450us avg-rtt=1ms515us max-rtt=1ms582us\n",
+            ),
+            &[
+                "SEQ=0, HOST=203.0.113.205, SIZE=56, TTL=55, TIME=1ms582us",
+                "SEQ=1, HOST=203.0.113.205, SIZE=56, TTL=55, TIME=1ms450us",
+                "SEQ=2, HOST=203.0.113.205, SIZE=56, TTL=55, TIME=1ms513us",
+            ],
+            "sent=3, received=3, packet-loss=0%, min-rtt=1ms450us, avg-rtt=1ms515us, max-rtt=1ms582us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 203.0.113.1                                84  64 20ms894us  TTL exceeded\n",
+                "    1 203.0.113.1                                84  64 20ms404us  TTL exceeded\n",
+                "    sent=2 received=0 packet-loss=100%\n",
+            ),
+            &[
+                "SEQ=0, HOST=203.0.113.1, SIZE=84, TTL=64, TIME=20ms894us, STATUS=TTL exceeded",
+                "SEQ=1, HOST=203.0.113.1, SIZE=84, TTL=64, TIME=20ms404us, STATUS=TTL exceeded",
+            ],
+            "sent=2, received=0, packet-loss=100%",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 203.0.113.6                               576  63 893us      fragmentation needed and DF set\n",
+                "    1                                                              packet too large and cannot be fragmented\n",
+                "    sent=2 received=0 packet-loss=100%\n",
+            ),
+            &[
+                "SEQ=0, HOST=203.0.113.6, SIZE=576, TTL=63, TIME=893us, STATUS=fragmentation needed and DF set",
+                "SEQ=1, STATUS=packet too large and cannot be fragmented",
+            ],
+            "sent=2, received=0, packet-loss=100%",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0                                                              packet too large and cannot be fragmented\n",
+                "    sent=1 received=0 packet-loss=100%\n",
+            ),
+            &["SEQ=0, STATUS=packet too large and cannot be fragmented"],
+            "sent=1, received=0, packet-loss=100%",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 198.51.100.10                            1400  62 1ms347us\n",
+                "    1 198.51.100.10                            1400  62 1ms41us\n",
+                "    sent=2 received=2 packet-loss=0% min-rtt=1ms41us avg-rtt=1ms194us max-rtt=1ms347us\n",
+            ),
+            &[
+                "SEQ=0, HOST=198.51.100.10, SIZE=1400, TTL=62, TIME=1ms347us",
+                "SEQ=1, HOST=198.51.100.10, SIZE=1400, TTL=62, TIME=1ms41us",
+            ],
+            "sent=2, received=2, packet-loss=0%, min-rtt=1ms41us, avg-rtt=1ms194us, max-rtt=1ms347us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 192.0.2.20                                                   timeout\n",
+                "    1 192.0.2.20                                                   timeout\n",
+                "    sent=2 received=0 packet-loss=100%\n",
+            ),
+            &[
+                "SEQ=0, HOST=192.0.2.20, STATUS=timeout",
+                "SEQ=1, HOST=192.0.2.20, STATUS=timeout",
+            ],
+            "sent=2, received=0, packet-loss=100%",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 00:00:5E:00:53:5B                                 386us\n",
+                "    1 00:00:5E:00:53:5B                                 346us\n",
+                "    sent=2 received=2 packet-loss=0% min-rtt=346us avg-rtt=366us max-rtt=386us\n",
+            ),
+            &[
+                "SEQ=0, HOST=00:00:5E:00:53:5B, TIME=386us",
+                "SEQ=1, HOST=00:00:5E:00:53:5B, TIME=346us",
+            ],
+            "sent=2, received=2, packet-loss=0%, min-rtt=346us, avg-rtt=366us, max-rtt=386us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 2001:db8::2                                       622us\n",
+                "    1 2001:db8::2                                       581us\n",
+                "    sent=2 received=2 packet-loss=0% min-rtt=581us avg-rtt=601us max-rtt=622us\n",
+            ),
+            &[
+                "SEQ=0, HOST=2001:db8::2, TIME=622us",
+                "SEQ=1, HOST=2001:db8::2, TIME=581us",
+            ],
+            "sent=2, received=2, packet-loss=0%, min-rtt=581us, avg-rtt=601us, max-rtt=622us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 2001:db8::3                                56  64 395us      echo reply\n",
+                "    0 2001:db8::2                                56  64 1ms87us    echo reply\n",
+                "    sent=1 received=2 packet-loss=-100% min-rtt=395us avg-rtt=741us max-rtt=1ms87us\n",
+            ),
+            &[
+                "SEQ=0, HOST=2001:db8::3, SIZE=56, TTL=64, TIME=395us, STATUS=echo reply",
+                "SEQ=0, HOST=2001:db8::2, SIZE=56, TTL=64, TIME=1ms87us, STATUS=echo reply",
+            ],
+            "sent=1, received=2, packet-loss=-100%, min-rtt=395us, avg-rtt=741us, max-rtt=1ms87us",
+        ),
+        (
+            concat!(
+                "  SEQ HOST                                     SIZE TTL TIME       STATUS\n",
+                "    0 00:00:5E:00:53:5B                          70     775us\n",
+                "    1 00:00:5E:00:53:5B                          70     579us\n",
+                "    sent=2 received=2 packet-loss=0% min-rtt=579us avg-rtt=677us max-rtt=775us\n",
+            ),
+            &[
+                "SEQ=0, HOST=00:00:5E:00:53:5B, SIZE=70, TIME=775us",
+                "SEQ=1, HOST=00:00:5E:00:53:5B, SIZE=70, TIME=579us",
+            ],
+            "sent=2, received=2, packet-loss=0%, min-rtt=579us, avg-rtt=677us, max-rtt=775us",
+        ),
+    ];
+
+    /// FROM THE MANUAL: each `ping` example reads in the table form, one record per row,
+    /// each field named by the header and placed by the column name it overlaps, and the
+    /// summary as a record of its own.
+    #[test]
+    fn the_manual_ping_examples_read_as_rows_and_a_summary() {
+        for (text, rows, summary) in PING_EXAMPLES {
+            let reply = ping(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            let records = reply.records().expect("records, not absent");
+            let read: Vec<String> = records.records().iter().map(as_text).collect();
+            assert_eq!(read, *rows, "{text}");
+            assert_eq!(records.summary().map(as_text).as_deref(), Some(*summary));
+            assert!(records.unknown_fields().is_empty(), "{text}");
+        }
+    }
+
+    /// CONSTRUCTED from the manual's first `ping` example: a second header line, and a run of
+    /// text that overlaps two column names, are `Protocol` errors.
+    #[test]
+    fn a_ping_table_in_another_form_fails() {
+        let header = "  SEQ HOST                                     SIZE TTL TIME       STATUS\n";
+        let row = "    0 192.0.2.1                                  56  60 1ms45us\n";
+        let summary = "    sent=1 received=1 packet-loss=0%\n";
+        for (text, detail) in [
+            (
+                format!("{header}{row}{header}{summary}"),
+                "a second header line in a table",
+            ),
+            (
+                format!(
+                    "{header}    0x192.0.2.1                                56  60 1ms45us\n{summary}"
+                ),
+                "a run of text in a row overlaps more than one column's name",
+            ),
+        ] {
+            match ping(&text) {
+                Err(GateError::Protocol(e)) => assert_eq!(e.detail, detail, "{text:?}"),
+                other => panic!("{text:?}: expected a Protocol error, got {other:?}"),
+            }
+        }
     }
 }

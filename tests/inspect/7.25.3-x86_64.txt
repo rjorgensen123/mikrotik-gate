@@ -1,6 +1,7 @@
 # A /console/inspect tree of RouterOS 7.25.3, reduced to the catalogue's v7 paths (tests/inspect/paths.txt):
 # for each path its commands with their arguments, and the field names of `print proplist` and
-# `get value-name`. Nothing else of the tree is kept.
+# `get value-name`. A path that is a command itself, `/tool/ping`, holds that command, named by
+# the path's last word, with its arguments. Nothing else of the tree is kept.
 #
 # Source: restraml (https://github.com/tikoci/restraml), docs/7.25.3/deep-inspect.json, the
 # base build: the routeros package alone, read from a CHR on x86_64. restraml is released under
@@ -1219,6 +1220,8 @@ field /ip/firewall/connection srcnat
 field /ip/firewall/connection tcp-state
 field /ip/firewall/connection timeout
 field /ip/firewall/connection uses-helper
+path /tool/ping
+command /tool/ping ping address arp-ping as-value count do-not-fragment dscp interface interval nd-ping proplist size src-address ttl vrf without-paging
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers

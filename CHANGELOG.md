@@ -126,6 +126,20 @@ Every notable change to this crate is recorded here. The format follows
   counting it fails to build with `PolicyError::CountUnderRecordSelection`: the count would tell
   how many records the selection leaves out. `Named::Status` covers every menu with a status
   operation, `/ip/firewall/connection` included.
+- `ping`, the first diagnostic: `Menu::Ping` with its one operation, `Operation::Ping`, made with
+  `Request::ping(address, count)`, sent as `/tool ping "<address>" count=<n>` on v7 and
+  `/ping "<address>" count=<n>` on v6, and read in the table form. `Address::new` makes the
+  address, an IPv4 or IPv6 address or a DNS name whose last label holds a letter, and refuses
+  anything else with a `ConfigError` that does not quote the value; `Count::new` makes the count,
+  1 to 100, 4 by default, refused outside and never clamped. A ping request made otherwise is
+  refused as `PolicyError::TargetMissing`. A filter allows it by name, at read-only, as counting
+  is allowed; `Named::Diagnostics` holds everything `Named::Status` does and every diagnostic.
+  The device account needs the `test` policy for it.
+- The table form: a header line holding exactly the column names the catalogue expects, one
+  record per row, each run of text placed in the column whose name it overlaps and the last
+  column taking the rest of the row, and an optional summary line of `name=value` pairs, read as
+  a record of its own and given by `Records::summary`. Another header, a second header line, a
+  blank line, or a run that overlaps no name or two is a protocol error.
 
 ### Changed
 

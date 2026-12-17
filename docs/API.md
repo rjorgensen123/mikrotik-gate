@@ -53,7 +53,9 @@ pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
-pub use session::{Authorized, Facts, Operation, Request, Session, Target, VERSION_COMMAND};
+pub use session::{
+    Address, Authorized, Count, Facts, Operation, Request, Session, Target, VERSION_COMMAND,
+};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
@@ -87,8 +89,8 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
   `Authorized`, which only `Policy::authorize` returns; `Session::request` asks it before it
   touches the transport. A refused request returns `GateError::Policy` and has no command to send.
 - **No free text reaches the device.** `Command` has no public constructor; `Request` holds two
-  typed values and, for an operation that names a target, a `Target`, whose characters are
-  checked when it is made.
+  typed values and, for an operation that names a target, a `Target`, or an `Address` and a
+  `Count`, each checked when it is made.
 - **The floor is absolute for every filter.** No filter — a policy built with `Policy::builder`,
   or `Policy::deny_all` — allows a floor menu; `PolicyBuilder::build` refuses one by name. The one
   way out is the open policy, `Policy::all_free`, chosen by name: it allows every catalogued menu,
@@ -99,9 +101,9 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Named`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
-`Recovery`, `Dropped` and `Absence` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
-`Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`).
-`Policy`, `Request`, `Target`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
+`Recovery`, `Dropped`, `Absence` and `Count` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and
+`Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`;
+`Count` also `Default`). `Policy`, `Request`, `Target`, `Address`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
 `HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
 `TimeoutError`, `ConfigError`, `SensitiveField`, `Timeouts` and `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
@@ -131,6 +133,7 @@ pub enum Menu {
     SystemResourceCpu, IpDhcpServerLease,
     InterfaceWirelessRegistrationTable, InterfaceWifiRegistrationTable,
     IpFirewallConnection,
+    Ping, // a command without a menu of its own
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -149,7 +152,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // None for SystemBackup and IpFirewallConnection
+    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection and Ping
 }
 impl Display for Menu; // the path
 ```
@@ -212,6 +215,7 @@ impl Display for Branch;
 | `InterfaceWirelessRegistrationTable` | `/interface/wireless/registration-table` | allowable | `List` | `wireless` | no |
 | `InterfaceWifiRegistrationTable` | v7 `/interface/wifi/registration-table`; none on v6 | allowable | `List` | `wifi` | no |
 | `IpFirewallConnection` | `/ip/firewall/connection` | allowable | `List` | — | no |
+| `Ping` | v7 `/tool/ping`; v6 `/ping` | allowable | `List` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -232,7 +236,9 @@ so are the status and configuration menus from `SystemPackage` to `IpFirewallCon
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table; both can be counted instead (§5).
 `IpFirewallConnection` is counted only, never listed: it has no listing, and no fields the
-catalogue knows. `IpNeighbor`'s values come from other devices.
+catalogue knows. `IpNeighbor`'s values come from other devices. `Ping` is a command without a menu
+of its own, a diagnostic, `/tool/ping` on v7 and `/ping` on v6: its one operation is
+`Operation::Ping` (§5), it has no listing, and its known fields are the columns and the summary of its output.
 
 **`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -242,11 +248,13 @@ menu is refused before its command is used; the open policy reads it. `SystemBac
 the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
 `IpFirewallConnection` has none either: it is counted only, and a request to list it is refused
-as `PolicyError::NotAllowed`, under every policy, before anything is sent.
+as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor has `Ping`, whose
+one operation is `ping`: a request to list it is refused the same way.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
 `Menu` value. `RoutingBgpSession` is one: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6.
+`Ping` is another: `/tool/ping` on v7, `/ping` on v6, with the same known fields.
 A session sends the command of the entry for the major version it read at open (§5); `path`,
 `shape`, `may_be_absent`, `secret_fields`, `is_secret_bearing`, `ordinary_fields`, `command` and
 `Display` describe the v7 entry. The v6 entry's secret field is on `SENSITIVE_FIELDS` under its
@@ -274,8 +282,8 @@ every field there is unknown.
 #[non_exhaustive] pub enum Access { ReadOnly, ReadWrite }
 impl Display for Access; // "read-only", "read-write"
 
-#[non_exhaustive] pub enum Named { Configuration, Status }
-impl Display for Named; // "configuration", "status"
+#[non_exhaustive] pub enum Named { Configuration, Status, Diagnostics }
+impl Display for Named; // "configuration", "status", "diagnostics"
 
 pub struct Policy { /* private */ }
 impl Policy {
@@ -345,10 +353,13 @@ and `secrets_shown` are every menu. It allows every operation the catalogue give
 `Access::ReadOnly`, filled from the catalogue when it is called, so it grows with the catalogue:
 `Named::Configuration` allows, as `allow` does, every catalogued menu that is not under the floor
 and has listing; `Named::Status` allows the same menus, and every other menu that is not under
-the floor and has an operation beyond listing — `IpFirewallConnection`, counted only — and, as
-`allow_operation` does, every operation beyond listing the catalogue gives each of them. A
-record selection in a menu `Named::Status` allows counting, `IpRoute` or `Ipv6Route`, fails to
-build with `CountUnderRecordSelection`. The consumer narrows or extends it
+the floor and has a status operation — `IpFirewallConnection`, counted only — and, as
+`allow_operation` does, every status operation the catalogue gives each of them: every operation
+beyond listing that is not a diagnostic. A record selection in a menu `Named::Status` allows
+counting, `IpRoute` or `Ipv6Route`, fails to build with `CountUnderRecordSelection`.
+`Named::Diagnostics` allows what `Named::Status` allows, and every other menu that is not under
+the floor and has a diagnostic operation — `Ping` — with every diagnostic operation the catalogue
+gives it: `Operation::Ping`. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
 it is `None` for a policy from `builder`, `deny_all` or `all_free`.
@@ -360,8 +371,9 @@ the menu has listing; a branch allows listing its menus, nothing more, so `Branc
 catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` and
 `Menu::InterfaceEthernet`, `Operation::MonitorTraffic` on `Menu::Interface`, `Operation::Monitor`
 on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
-`Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`.
-`operations` reads them back for a menu, in catalogue order: listing when the policy allows the
+`Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`, and
+the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter allows it with
+`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`. `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -380,7 +392,8 @@ item: `info` keeps `system,info`, not `information`. A selection that keeps no r
 records. Called again for the same menu, `select_fields` adds to the fields, and a record is kept
 when it meets every `select_records`. The order is fixed: parse, keep the selected records,
 remove the fields outside the selection, redact — in replies and in the records an error
-carries alike. The bound on output applies to the whole output the device sends. No selection
+carries alike. They apply to each row of a `ping` reply, and to its summary, a record of its own
+(§4). The bound on output applies to the whole output the device sends. No selection
 applies to a count, which is of every record the device holds; a record selection in a menu the
 policy allows counting fails to build (`CountUnderRecordSelection`). The open
 policy and `deny_all` have no selections: `selected_fields` is `None` and `selected_records`
@@ -391,7 +404,7 @@ filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allo
 it does not allow on the menu, `Err(PolicyError::TargetMissing(menu, operation))` for an
 operation that names a target when the request holds none — each logged as `request_refused` —
 and otherwise an `Authorized` (§5) holding the command for the menu, the operation and its
-target, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
+target, or `ping`'s address and count, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
 command for a menu; the session asks the policy the same way, with the device's major version.
 It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
 once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
@@ -399,7 +412,8 @@ once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also l
 a menu whose entry differs by platform by the platform it read at open.
 
 `describe` writes one item per line: `access: read-only` (or `access: read-write`), then, for a
-policy started from a named filter, `named filter: configuration` (or `named filter: status`),
+policy started from a named filter, `named filter: configuration` (or `named filter: status`,
+`named filter: diagnostics`),
 then `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
@@ -465,8 +479,9 @@ impl Records {
     pub fn menu(&self) -> Menu;
     pub fn records(&self) -> &[Record];        // the device's order
     pub fn flag_legend(&self) -> &[Flag];      // from the device's `Flags:` line
-    pub fn unknown_fields(&self) -> Vec<&str>; // each once, in order first met
-    pub fn into_records(self) -> Vec<Record>;
+    pub fn summary(&self) -> Option<&Record>;  // a table's summary line; None for every other form
+    pub fn unknown_fields(&self) -> Vec<&str>; // each once, in order first met, the summary's last
+    pub fn into_records(self) -> Vec<Record>;  // the summary not among them
 }
 
 pub struct Record { /* private */ }
@@ -513,6 +528,12 @@ the device's `bad command name` error and it names exactly one of the menu's `ma
 words. `Absence::Version(major)`: the catalogue holds no entry for the menu on the device's major
 version, `major` (§1); nothing was sent.
 
+A reply in the table form (`ping`, §5) holds one record per row, in the device's order, its
+fields named by the header as the device wrote it; a column with no value in a row gives no
+field. The last line of `name=value` pairs, when the device printed one, is `summary`, a record of
+its own, not among `records`. The policy's selections and redaction apply to it as to the rows: a
+record selection by a column keeps no summary, which holds none of the columns.
+
 ---
 
 ## 5. The session — `session`
@@ -520,12 +541,23 @@ version, `major` (§1); nothing was sent.
 ```rust
 pub const VERSION_COMMAND: &str = "/system resource print";
 
-#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count }
+#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping }
 
 pub struct Target { /* private; made only by Target::new */ }
 impl Target {
     pub fn new(value: &str) -> Result<Target, ConfigError>; // A–Z a–z 0–9, space, - _ . , : / @ + =
 }
+
+pub struct Address { /* private; made only by Address::new */ }
+impl Address {
+    pub fn new(value: &str) -> Result<Address, ConfigError>; // an IPv4 or IPv6 address, or a DNS name
+}
+
+pub struct Count { /* private; made only by Count::new and Count::default */ }
+impl Count {
+    pub fn new(value: u32) -> Result<Count, ConfigError>; // 1 to 100, never clamped
+}
+impl Default for Count; // 4
 
 pub struct Request { /* private */ }
 impl Request {
@@ -534,6 +566,7 @@ impl Request {
     pub fn monitor(menu: Menu, target: Target) -> Request;         // Operation::Monitor
     pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
+    pub fn ping(address: Address, count: Count) -> Request;        // Operation::Ping on Menu::Ping
     pub fn menu(&self) -> Menu;
     pub fn operation(&self) -> Operation;
 }
@@ -585,8 +618,8 @@ impl Facts {
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
   `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
-  allow `Policy(NotAllowed)`, an operation that names a target without one
-  `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
+  allow `Policy(NotAllowed)`, an operation that names a target without one — a target, or `ping`'s
+  address and count — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
   `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
   when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
@@ -609,8 +642,9 @@ impl Facts {
   7. the form of the menu and the operation, parsed → `Reply::Records`, selected (§2) and
      redacted; or `Protocol` with the records that were complete before the failure. Statistics
      are read in the list form, whatever the menu's shape, monitoring once in the
-     properties form, and counting in the count form, whose one record is neither selected nor
-     redacted.
+     properties form, counting in the count form, whose one record is neither selected nor
+     redacted, and `ping` in the table form, whose rows are the records and whose summary line is
+     `Records::summary` (§4).
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -646,7 +680,7 @@ the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
 gives; every menu has it but `SystemBackup`, which has no read operation, and
-`IpFirewallConnection`, which is counted only. `Operation::Stats` reads the menu's statistics, for the menus the
+`IpFirewallConnection`, which is counted only, and `Ping`, whose one operation is `ping`. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
 `print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
 `/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
@@ -683,7 +717,31 @@ Anything else is refused with a `ConfigError` (§7) that does not quote the valu
 out every character RouterOS reads specially inside a quoted string — `"`, `\`, `$` — so the
 value can neither end the string nor run an expression; nothing is escaped.
 
-`Operation` holds the read operations today, none with an argument but its target; a write goes
+**Ping**, `Operation::Ping`, is the one operation of `Menu::Ping`, a command without a menu of
+its own, and a diagnostic (COMMANDS §4): `/tool ping "<address>" count=<n>` on v7,
+`/ping "<address>" count=<n>` on v6, the address in double quotes. Its entry differs by major
+version, so `Policy::authorize`, which knows no device, refuses it as `MajorVersionUnknown`; a
+session sends the one for the major version it read at open. `Request::ping(address, count)` makes the request, with an `Address` and a `Count`; a
+request made with `Request::new(Menu::Ping, Operation::Ping)` holds neither, and is refused as
+`Policy(TargetMissing)`, nothing sent. The policy must allow the operation (§2). Its output is
+read in the table form (§6, "What the parser reads"): a header line of exactly `SEQ HOST SIZE TTL
+TIME STATUS`, the header every example of MikroTik's manual shows
+([Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/)), one
+record per row, its fields named by the header, and the last line of `name=value` pairs —
+`sent`, `received`, `packet-loss` and, when a reply came, `min-rtt`, `avg-rtt`, `max-rtt` — as
+`Records::summary` (§4). Another form is a `Protocol` error, never a reply. The device account
+needs the `test` policy for it (COMMANDS §2).
+
+`Address::new` is the only way to make an `Address`. It takes an IPv4 or an IPv6 address, as the
+standard library reads one, or a DNS name: labels of `A–Z a–z 0–9 -`, each 1 to 63 characters,
+none beginning or ending with `-`, joined by single dots, at most 253 characters in all, without
+a dot at the end, with a letter in the last label, so `1.2.3` and `999.1.1.1` are no names.
+Anything else is refused with a `ConfigError` (§7) that does not quote the
+value. Every form it accepts lies inside a `Target`'s set. `Count::new` takes 1 to 100 and refuses
+any other number with a `ConfigError`, never clamping it; `Count::default()` is 4.
+
+`Operation` holds the read operations today, none with an argument but its target and, for
+`ping`, its count; a write goes
 through `Session::write` (§5), not an operation:
 
 ```rust,compile_fail,E0599
@@ -891,6 +949,13 @@ The parser is crate-internal. It reads:
   optional `;;;` comment line;
 - **the count form** — exactly one line holding a non-negative whole number in ASCII digits, no
   greater than `u64` holds, nothing before or after it;
+- **the table form** — a header line of exactly the column names the catalogue expects for the
+  operation, then one row per line, then an optional last line of `name=value` pairs, the
+  summary. A run of text in a row — the characters between spaces — belongs to the column whose
+  name it overlaps in the header line, since the device aligns some columns to the right; the
+  last column takes the rest of the row, spaces included, trailing spaces removed. Another
+  header, a second header line, a blank line, a run that overlaps no column's name or more than
+  one, two runs in one column, or a field twice in the summary fails the reply;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.
@@ -919,7 +984,8 @@ Anything else fails: a line it cannot place, an unclosed quote, an unknown escap
 number out of order, a field twice in a record, a legend that names a letter twice or holds more
 than 64 entries, output that does not end with a line end, and every control character but the
 line end. What a failure drops begins where the first unaccepted record began — in the
-properties form and the count form, at the output's start — and runs to the output's end.
+properties form and the count form, at the output's start; in the table form, at the line the
+parser stopped at — and runs to the output's end.
 
 ---
 
@@ -1042,7 +1108,7 @@ crate documentation, and a test holds it to the code:
 |---|---|---|
 | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
-| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
+| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, and `test` for ping |
 | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
@@ -1082,7 +1148,7 @@ that the session has ended, or that the command did not complete, and that a new
 needed; `Io` while connecting that the device was not reached and to try again
 later, and otherwise that the connection's state is unknown and a new session is needed; `Device`
 by its kind (`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read`
-policies; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
+policies, and `test` for ping; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
 report it with the device's version, and with the shape when there is one — output past the
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
 `ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached
@@ -1122,11 +1188,11 @@ no value is ever in it.
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
-`HostKey::fingerprint_only`, `Target::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
+`HostKey::fingerprint_only`, `Target::new`, `Address::new`, `Count::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
 It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
 parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
-echoes a fingerprint, a pin, a password or a target value; it may name a key type, an algorithm name or a
+echoes a fingerprint, a pin, a password, a target value or an address; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s

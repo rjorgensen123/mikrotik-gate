@@ -88,10 +88,14 @@ It does:
   policy allows by name;
 - count the records of `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, which is
   counted only and never listed, an operation the policy allows by name for each menu;
+- ping an address, an IPv4 or IPv6 address or a DNS name checked when it is made and written in
+  double quotes, 1 to 100 times (4 unless the program says otherwise), the diagnostic `ping`
+  (`/tool/ping` on v7, `/ping` on v6), which the policy allows by name; each reply row is a
+  record, and the summary line a record of its own;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
-- start a policy from a named filter, `configuration` or `status`, a group at a time, and narrow
-  or extend it from there;
+- start a policy from a named filter, `configuration`, `status` or `diagnostics`, a group at a
+  time, and narrow or extend it from there;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
   `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`,
   `/ip/ipsec/installed-sa`, `/zerotier`;
@@ -151,7 +155,7 @@ crate assumes RouterOS v7 works with the default, `modern`. A device that needs 
 text.
 
 Use a RouterOS account with only the `ssh` and `read` policies, which the crate assumes suffice,
-and no SSH key of its own. The
+and `test` as well to run `ping`, and no SSH key of its own. The
 walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
 session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9
 and [`examples/embed.rs`](examples/embed.rs).

@@ -23,18 +23,20 @@
 //!   Any other operation the catalogue gives the menu — statistics for `/interface` and
 //!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface` and
 //!   `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
-//!   `/ip/firewall/connection` — is allowed by name, for one menu the filter also allows
-//!   ([`PolicyBuilder::allow_operation`]); a branch allows listing, nothing more. The open
+//!   `/ip/firewall/connection`, the diagnostic `ping` for [`Menu::Ping`] — is allowed by
+//!   name, for one menu the filter also allows ([`PolicyBuilder::allow_operation`]); a branch allows listing, nothing more. The open
 //!   policy allows every operation the catalogue gives.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
-//!   parsed: nothing goes on the command line. A count is of every record the device holds,
-//!   so no selection applies to it, and a filter that selects records in a menu cannot also
-//!   allow counting it. The open policy has none.
+//!   parsed, a table's rows and its summary among them: nothing goes on the command line.
+//!   A count is of every record the device holds, so no selection applies to it, and a
+//!   filter that selects records in a menu cannot also allow counting it. The open policy
+//!   has none.
 //! - **Named filters.** [`Policy::named`] starts a read-only filter from a group at a
-//!   time — [`Named::Configuration`], listing every allowable menu, and [`Named::Status`],
-//!   that and every other operation the catalogue gives an allowable menu. It is filled from the
+//!   time — [`Named::Configuration`], listing every allowable menu, [`Named::Status`], that
+//!   and every status operation the catalogue gives an allowable menu, and
+//!   [`Named::Diagnostics`], that and every diagnostic operation. It is filled from the
 //!   catalogue when it is called, is narrowed or extended like any builder, and is a filter:
 //!   the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
@@ -143,9 +145,12 @@ impl fmt::Display for Access {
 pub enum Named {
     /// Listing every catalogued menu that is not under the floor and has listing.
     Configuration,
-    /// Configuration, and every operation beyond listing the catalogue gives a menu that is
-    /// not under the floor, a menu without listing included.
+    /// Configuration, and every status operation the catalogue gives a menu that is not
+    /// under the floor, a menu without listing included.
     Status,
+    /// Status, and every diagnostic operation the catalogue gives a menu that is not under
+    /// the floor: `ping` on [`Menu::Ping`].
+    Diagnostics,
 }
 
 impl fmt::Display for Named {
@@ -153,6 +158,7 @@ impl fmt::Display for Named {
         f.write_str(match self {
             Named::Configuration => "configuration",
             Named::Status => "status",
+            Named::Diagnostics => "diagnostics",
         })
     }
 }
@@ -226,10 +232,14 @@ impl Policy {
     /// - [`Named::Configuration`] allows, as [`PolicyBuilder::allow`] does, every catalogued
     ///   menu that is not under the floor and has listing.
     /// - [`Named::Status`] allows the same menus, and every other menu that is not under the
-    ///   floor and has an operation beyond listing — `/ip/firewall/connection`, which is
-    ///   counted only —, and on each, as [`PolicyBuilder::allow_operation`] does, every
-    ///   operation beyond listing the catalogue gives it. With it, a record selection in a
-    ///   menu it allows counting fails to build ([`PolicyError::CountUnderRecordSelection`]).
+    ///   floor and has a status operation — `/ip/firewall/connection`, which is counted
+    ///   only —, and on each, as [`PolicyBuilder::allow_operation`] does, every status
+    ///   operation the catalogue gives it: every operation beyond listing that is not a
+    ///   diagnostic. With it, a record selection in a menu it allows counting fails to build
+    ///   ([`PolicyError::CountUnderRecordSelection`]).
+    /// - [`Named::Diagnostics`] allows what [`Named::Status`] allows, and every other menu
+    ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`] —, with every
+    ///   diagnostic operation the catalogue gives it: [`Operation::Ping`].
     ///
     /// The consumer narrows or extends it with the builder's methods. It is a filter: the
     /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
@@ -245,9 +255,10 @@ impl Policy {
     /// assert!(!policy.allows(Menu::User));
     /// ```
     pub fn named(named: Named) -> PolicyBuilder {
-        let status = match named {
-            Named::Configuration => false,
-            Named::Status => true,
+        let (status, diagnostics) = match named {
+            Named::Configuration => (false, false),
+            Named::Status => (true, false),
+            Named::Diagnostics => (true, true),
         };
         let mut builder = Policy::builder(Access::ReadOnly);
         builder.named = Some(named);
@@ -256,15 +267,20 @@ impl Policy {
                 .operations()
                 .into_iter()
                 .filter(|op| *op != Operation::List)
+                .filter(|op| {
+                    if op.is_diagnostic() {
+                        diagnostics
+                    } else {
+                        status
+                    }
+                })
                 .collect();
-            if !menu.gives(Operation::List) && !(status && !beyond.is_empty()) {
+            if !menu.gives(Operation::List) && beyond.is_empty() {
                 continue;
             }
             builder = builder.allow(menu);
-            if status {
-                for operation in beyond {
-                    builder = builder.allow_operation(menu, operation);
-                }
+            for operation in beyond {
+                builder = builder.allow_operation(menu, operation);
             }
         }
         builder
@@ -486,7 +502,7 @@ impl Policy {
         if !self.operations(menu).contains(&operation) {
             return Err(refused(PolicyError::NotAllowed(menu)));
         }
-        if operation.takes_target() && request.target().is_none() {
+        if operation.takes_target() && request.argument().is_none() {
             return Err(refused(PolicyError::TargetMissing(menu, operation)));
         }
         let variant = match variants.on(major, platform) {
@@ -501,7 +517,7 @@ impl Policy {
                 return Err(refused(PolicyError::PlatformUnknown(menu)));
             }
         };
-        let Some(command) = variant.command_for(operation, request.target()) else {
+        let Some(command) = variant.command_for(operation, request.argument()) else {
             return Err(refused(PolicyError::TargetMissing(menu, operation)));
         };
         let command = Command::new(command);
@@ -627,8 +643,9 @@ impl PolicyBuilder {
     /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
     /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], monitoring once:
     /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
-    /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], or [`Operation::Count`] on
-    /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`]. `menu` must be one the policy allows, named or in a branch, and
+    /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], [`Operation::Count`] on
+    /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], or the
+    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`]. `menu` must be one the policy allows, named or in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
     /// [`PolicyError::OperationNotAllowed`]. Counting a menu the policy selects records in
     /// fails with [`PolicyError::CountUnderRecordSelection`]. Allowing a menu, or a branch,
@@ -799,7 +816,7 @@ mod tests {
     use crate::catalogue::{Menu, Platform};
     use crate::error::PolicyError;
     use crate::reply::{Absence, Reply};
-    use crate::session::Request;
+    use crate::session::{Address, Count, Operation, Request};
 
     fn allowing(menus: &[Menu]) -> Policy {
         menus
@@ -851,6 +868,33 @@ mod tests {
                 other => panic!("{major:?}: expected a command, got {other:?}"),
             }
         }
+    }
+
+    /// `ping` is `/tool ping` on v7 and `/ping` on v6, the address in double quotes, then the
+    /// count; a request for it made without them is not sent.
+    #[test]
+    fn ping_writes_the_address_in_double_quotes_and_the_count() {
+        let policy = Policy::builder(Access::ReadOnly)
+            .allow(Menu::Ping)
+            .allow_operation(Menu::Ping, Operation::Ping)
+            .build()
+            .unwrap();
+        let request = || Request::ping(Address::new("192.0.2.1").unwrap(), Count::default());
+        for (major, command) in [
+            (7, "/tool ping \"192.0.2.1\" count=4"),
+            (6, "/ping \"192.0.2.1\" count=4"),
+        ] {
+            match policy.authorize_on(request(), Some(major), None) {
+                Ok(Judged::Send(authorized)) => {
+                    assert_eq!(authorized.command().as_str(), command);
+                }
+                other => panic!("v{major}: expected a command, got {other:?}"),
+            }
+        }
+        assert_eq!(
+            policy.authorize(Request::new(Menu::Ping, Operation::Ping)),
+            Err(PolicyError::TargetMissing(Menu::Ping, Operation::Ping))
+        );
     }
 
     /// When the major version is not known, a menu whose entry differs by version is not

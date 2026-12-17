@@ -10,8 +10,8 @@ mod common;
 use common::*;
 
 use mikrotik_gate::{
-    Access, Branch, Decision, GateError, Menu, Named, Operation, Output, OutputEnd, Policy,
-    PolicyError, Request, Target,
+    Access, Address, Branch, Count, Decision, GateError, Menu, Named, Operation, Output, OutputEnd,
+    Policy, PolicyError, Request, Target,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -641,6 +641,50 @@ fn monitoring_once_writes_the_target_in_double_quotes() {
             Operation::Monitor
         ))
     );
+}
+
+/// An address is an IPv4 or IPv6 address or a DNS name, whose last label holds a letter;
+/// anything else is refused, and the refusal does not quote the value.
+#[test]
+fn an_address_is_an_ip_address_or_a_dns_name() {
+    for value in ["192.0.2.1", "2001:db8::1", "router.example.com"] {
+        assert!(Address::new(value).is_ok(), "{value:?}");
+    }
+    let long_label = format!("{}.example.com", "a".repeat(64));
+    for value in [
+        "router\".example.com",
+        "router example.com",
+        "$router.example.com",
+        long_label.as_str(),
+        "",
+        "1.2.3",
+        "999.1.1.1",
+    ] {
+        let error = Address::new(value).unwrap_err();
+        let text = format!("{error} {error:?}");
+        assert!(
+            value.is_empty() || !text.contains(value),
+            "{value:?}: {text}"
+        );
+    }
+}
+
+/// A count is 1 to 100, refused outside, never clamped; the default is 4.
+#[test]
+fn a_count_is_one_to_a_hundred() {
+    assert!(Count::new(0).is_err());
+    assert!(Count::new(101).is_err());
+    assert_eq!(Count::default(), Count::new(4).unwrap());
+}
+
+/// The diagnostics named filter allows `ping` on `/ping`; the status named filter does not.
+#[test]
+fn the_diagnostics_filter_allows_ping() {
+    let policy = Policy::named(Named::Diagnostics).build().unwrap();
+    assert_eq!(policy.named_filter(), Some(Named::Diagnostics));
+    assert_eq!(policy.operations(Menu::Ping), [Operation::Ping]);
+    let status = Policy::named(Named::Status).build().unwrap();
+    assert!(!status.allows(Menu::Ping));
 }
 
 /// Monitoring is allowed as statistics are: by name, for one menu the filter allows and the

@@ -31,7 +31,8 @@ the parser and redaction, and a `Session` over a transport of your own.
 
 The crate logs in as a RouterOS user over SSH, with a password.
 
-- **Make the account narrow.** The policies `ssh` and `read` describe what the crate does. The
+- **Make the account narrow.** The policies `ssh` and `read` describe what the crate does, and
+  `test` as well for `ping`. The
   device's own group policy is a second wall under the crate's; the default `read` group also
   carries `sensitive` and `reboot`, and MikroTik recommends custom groups. The crate's policy and
   redaction hold whatever the account may do, but a narrow account is the operator's own wall.
@@ -90,7 +91,8 @@ configuration; and the status and configuration menus `/system/package`, `/syste
 `/ip/route`, `/ipv6/route`, `/ip/neighbor`, `/routing/ospf/neighbor`, `/system/resource/cpu`,
 `/ip/dhcp-server/lease`, the wireless registration table (`wireless`, which may be absent) and
 the Wi-Fi registration table (`wifi`, v7 only, which may be absent), `/ip/firewall/connection`,
-which is counted only and never listed, and the BGP sessions
+which is counted only and never listed, `Menu::Ping` (`/tool/ping` on v7, `/ping` on v6), a
+command whose one operation is the diagnostic `ping`, and the BGP sessions
 (`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
 sending the one for the device's major version), and `/system/health` (`Menu::SystemHealth`: on
 v7 a list of `name`, `value` and `type` on hardware and one record on x86, CHR among them, the
@@ -151,8 +153,8 @@ assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main
 Allowing a menu allows listing it, where the menu has listing. Any other read operation the catalogue gives the menu —
 statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
 `/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
-for `/interface/bonding`, or counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
-`/ip/firewall/connection` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
+`/ip/firewall/connection`, or the diagnostic `Operation::Ping` for `Menu::Ping` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; a filter that selects records in a menu and allows counting
 it fails with `PolicyError::CountUnderRecordSelection`, as the count would tell how many records
@@ -309,6 +311,18 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   allow (§4). The crate writes the target in double quotes —
   `/interface ethernet monitor "ether1" once` — and reads the output in the properties form, one
   record, with the policy's selections and redaction.
+- **Ping** names an `Address`, made with `Address::new("192.0.2.1")` — an IPv4 or IPv6 address,
+  or a DNS name; anything else is refused with a `ConfigError` that does not quote it — and a
+  `Count`, 1 to 100, made with `Count::new(3)` or `Count::default()`, 4; a number outside the range
+  is refused, never clamped. The request is `Request::ping(address, count)`, which the policy must
+  allow (§4): `allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`. The crate
+  sends `/tool ping "192.0.2.1" count=3` to a v7 device, `/ping "192.0.2.1" count=3` to a v6
+  one, and reads the output in the table form: each row is a record,
+  its fields named by the header as the device wrote them (`SEQ`, `HOST`, `SIZE`, `TTL`, `TIME`,
+  `STATUS`), and the last line of `name=value` pairs (`sent`, `received`, `packet-loss`, …) is the
+  summary, `records.summary()`, a record of its own. The policy's selections and redaction apply to
+  the rows and to the summary. Any other header, a second header line, or a value the crate cannot
+  place under one column is a `Protocol` error.
 
 The program, not the crate, decides what the data means. The inventory example marks Ethernet
 ports by matching `/interface` names against `/interface/ethernet`, and takes the model from
