@@ -254,6 +254,9 @@ Reading and status come before writing, and each group before the next:
 
 ## 9. What must be established on devices
 
+What this section lists is the acceptance of each operation here, as SPEC §11.4 is of the first
+release: an operation is offered when its points are shown on v6 and v7, with captured output.
+
 For every operation, on v6 and v7: that it ends with the bound the crate sets; what it sends or
 changes; the form of its output (section 2a) and a captured example of it; and the error forms
 when the target is wrong. For every action: whether it prompts over an exec channel, and how it
