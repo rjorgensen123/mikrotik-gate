@@ -777,8 +777,11 @@ so a path, an operation or a field the catalogue claims for a version is one the
 
 - **Saved trees, checked by a test.** A tree saved for a RouterOS version is kept in the
   repository, reduced to the paths the catalogue holds. A test checks each catalogue entry for
-  that version against it: the path exists, the operations it gives exist, and each field the
-  catalogue knows is one the device names. A tree may come from the project that publishes
+  that version against it: the path exists, or the entry allows it to be absent, and the
+  operations it gives exist. The fields the catalogue knows are the union over versions and
+  platforms, so a known field the tree lacks is listed by the test, not failed: a known field the
+  device does not send does no harm, and a field the device sends that the catalogue does not know
+  is treated as unknown (FILTER §6). A tree may come from the project that publishes
   inspect output per v7 version (its licence allows it) or from a device.
 - **A tool for a device.** A developer tool, run by hand against a device the developer chooses,
   walks `/console/inspect` for the catalogue's paths and saves the tree in the same form. It has

@@ -70,7 +70,8 @@ and do nothing else.
 
 The crate makes one read the consumer did not request. At open, after the host key is verified and
 the login succeeds, it reads `/system/resource` with one fixed command that must work identically
-on v6 and v7, keeps only `version` as a fact of the session, and discards the rest (SPEC §5.7). It
+on v6 and v7, keeps `version` and `architecture-name` as facts of the session, and discards the
+rest (SPEC §5.7). It
 reads nothing else on its own.
 
 ## 4. The floor
@@ -127,7 +128,8 @@ each is then recorded here first, and in the crate after:
 | Any other menu whose records are credentials, or that holds or runs scripts | Same reasons as the entries above |
 
 Under the open policy, a catalogued floor menu is read like any other menu; the catalogue holds a
-read for each floor menu it lists for that reason. A floor menu the crate has not catalogued
+read for each floor menu that the device can print. `/system/backup` has no `print`, so it has no
+read, under any policy. A floor menu the crate has not catalogued
 cannot be named under any policy (section 10).
 
 ### 4.3 Arguments and forms — not expressible
