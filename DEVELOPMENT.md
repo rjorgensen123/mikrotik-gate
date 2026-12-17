@@ -1,10 +1,12 @@
-# Developing mikrotik-gate
+# Development
 
-How the crate is built: the modules and what each owns, the output forms it reads and why, the
-build forms, the tests and the gates, and the dependencies. Why the crate exists and the frame it
-is built in are in [`spec/`](spec/); the public contract is [`docs/API.md`](docs/API.md).
+How mikrotik-gate's code is laid out, the output forms it reads and why, and the rules a change
+has to follow. Several of the rules are held by tests, named as the guard under the rule. A guard
+checks what is said beside it; where that is only a part of the rule, the text says which part.
+Why the crate exists and the frame it is built in are in [`spec/`](spec/); the public contract is
+[`docs/API.md`](docs/API.md).
 
-## Repository layout
+## Layout
 
 ```
 src/
@@ -27,10 +29,10 @@ tests/inspect/        saved /console/inspect trees and the catalogue's paths (se
 tools/inspect/        the developer tool that saves a device's inspect tree (not packaged)
 docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
 .github/, .gitea/     the CI workflows, one per segment, the same on both
-spec/                 the specification, the policy model and the surveys (not packaged)
+spec/                 the specification, the policy model and the surveys; README.md is the index (not packaged)
 ```
 
-## What each module owns
+### What each module owns
 
 - **`catalogue`** is the only place a menu is defined. Each entry has its class (allowable or
   floor, with the reason) and its path, its shape (`List` or `Single`), the path words an absent
@@ -73,29 +75,171 @@ spec/                 the specification, the policy model and the surveys (not p
   stream's channel is the channel in progress, closed the same way when the stream is left
   open.
 
-### The masked shape
+## Fixed design constraints
 
-What `ProtocolError::shape` keeps of output the parser could not read (SPEC §9.2 says why);
-`parse::shape` builds it, from an allow-list the session fills from the catalogue and the
-parser's failure:
+- **Wherever the crate chooses for the consumer, it chooses the safe value; every value has an
+  upper bound the crate keeps; and the consumer overrides, on purpose, in its own code.** The
+  default is a filter, not the open policy; secrets redacted; a small count and a short duration
+  for an operation that sends or waits (`Count` 5, `StreamLimits` 60 seconds and 1000 records);
+  a time limit on every request and on the session (`Timeouts`). A value outside its range is
+  refused when it is made, never clamped. Within the bounds the consumer names another count,
+  duration or time limit; beyond the filters it names the open policy, `Policy::all_free`, which
+  lifts them and leaves the risk to the consumer. The crate never widens anything on its own,
+  and never quietly narrows what the consumer chose. Guards, for the bounds and the defaults of
+  the values: `a_count_is_one_to_a_hundred` in `tests/policy.rs`, which fails when `Count::new`
+  takes 0 or 101, or `Count::default()` is not 5;
+  `a_streams_limits_are_refused_outside_their_ranges` there, which fails when `StreamDuration::new`
+  takes less than one second or more than 3600, `StreamRecords::new` takes 0 or 10 001, either
+  refuses the edges of its range, or `StreamLimits::default()` is not 60 seconds and 1000
+  records; and `time_limits_out_of_range_are_refused` in `src/transport.rs`, which fails when
+  `Timeouts::validate` refuses the default, takes a zero `per_request`, a `total` over
+  `max_total`, a ceiling outside 60 to 600 seconds or a `connect` longer than `total`, or refuses
+  a ceiling of 60 or 600 seconds. The rest has no guard: it is read against the code.
+- **Default-deny: a session cannot be opened without a policy, and an empty policy reads
+  nothing.** What is not expressly allowed is refused. `Session::establish` and
+  `Session::connect` take a `Policy`. Guard: `an_empty_policy_authorizes_nothing` in
+  `tests/policy.rs`, which fails when `Policy::deny_all` authorizes a request for a catalogued
+  menu, or a filter that allows one menu authorizes another.
+- **An absolute floor for every filter: some menus are refused under every filter, and a filter
+  can only narrow what it may do inside the floor, never open it.** Guards:
+  `no_filter_opens_the_floor` in `tests/policy.rs`, which fails when the floor menus are not the
+  paths FILTER §4.2 lists, when a filter that names one, to allow it or to show its secrets, is
+  built, or when `Policy::deny_all` or a filter that allows every allowable menu and every branch
+  decides or authorizes a floor menu as anything but refused by the floor;
+  `the_floor_holds_under_a_named_filter` there, which fails when `Named::Status` authorizes
+  `/user`; and `the_writing_level_builds_and_the_floor_holds_under_it`, which fails when a filter
+  at `Access::ReadWrite` that names `/user` is built.
+- **One deliberate way out: the open policy, `Policy::all_free`, allows every catalogued menu,
+  the floor menus included, and shows secrets; the consumer has it only by naming it.** FILTER §7
+  gives the decision and its reasons. Guards: `the_open_policy_reads_a_floor_menu_and_shows_its_secrets`
+  in `tests/policy.rs`, which fails when the open policy does not authorize `/user`, or does not
+  return its `password` as the device wrote it, and `the_open_policy_says_it_is_open`, which fails
+  when `is_all_free` or `describe` does not say that a policy is the open policy, or says it of
+  `Policy::deny_all`. That it is had only by naming it has no guard: it is read against the code.
+- **No free text to the device: the consumer chooses a menu and an operation from the catalogue,
+  as typed values, and the crate builds the command itself.** There is no lower-level path
+  around the policy. Guards: the `compile_fail` doctests on `Command` in `src/transport.rs` and
+  on `Authorized` in `src/session.rs`, which fail when either can be built outside the crate, and
+  those on `Menu` in `src/catalogue.rs` and on `Operation` in `src/session.rs`, which fail when
+  `Menu::IpFirewallFilter` or `Operation::Set` can be named; they run with
+  `cargo test --locked --doc`. `a_target_holds_only_its_set` in `tests/policy.rs`, which fails
+  when `Target::new` takes `"`, `\`, `$`, `;`, a line feed or an empty value, or its error quotes
+  the value, and `an_address_is_an_ip_address_or_a_dns_name` there, which fails when
+  `Address::new` takes a quote, a space, `$`, a label of 64 characters, an empty value, `1.2.3`
+  or `999.1.1.1`. That there is no other path has no guard: it is read against the code.
+- **Fail-closed: device output the crate cannot read with certainty is an error, never a partial
+  or guessed result,** within the limits of the output forms it reads (`docs/API.md`, "What the
+  parser reads"). Guards: `hostile_output_is_an_error_without_the_unparsed_text` in
+  `tests/read.rs`, which fails when one of the hostile outputs it lists is not a `Protocol`
+  error, or the error's text holds the unparsed text; `an_exit_status_other_than_0_is_never_a_reply`
+  there, which fails when output with an exit status other than 0 that is not a console error is
+  not a `Protocol` error that names the status and carries no records and no shape; and
+  `errors_carry_only_the_records_complete_before_the_failure` there, which fails when a protocol
+  error carries a record that was not complete before the failure, or what it drops does not
+  begin where that record began.
+- **Reads are gated, and secrets are redacted: every read goes through the policy, and the
+  device's secrets are taken out of every reply before it reaches the consumer, unless the policy
+  says otherwise for that menu.** Guards: `a_read_refuses_the_output_of_another_command` in
+  `tests/redact.rs`, which fails when an authorization reads the output of another menu's
+  command, or the refusal's text holds that output; `a_listed_field_is_redacted_in_place_unless_shown`
+  there, which fails when a field `SENSITIVE_FIELDS` lists comes back as the device wrote it, or
+  redacted when the policy shows the menu's secrets; `unknown_fields_are_redacted_by_menu_or_by_name`
+  there, which fails when an unknown field in a secret-bearing menu, or one whose name holds a
+  hint word, is not redacted; `secrets_are_shown_only_for_a_single_allowed_menu` in
+  `tests/policy.rs`, which fails when a filter that shows the secrets of a menu it does not allow
+  is built, or shows the secrets of a menu it did not name; and the `compile_fail` doctests on
+  `Output` and `StreamOutput` in `src/transport.rs`, which fail when the raw text of either can be
+  read outside the crate.
+- **No model layer: the crate returns what the device says, as the device structures it.** What
+  it means is the consumer's business. This rule has no guard: it is read against the code.
+- **Small enough to reason about: no connection pooling, no retry, no scheduler, no inventory,
+  and a session deals with one device.** This rule has no guard: it is read against the code.
+- **The device password is taken only as krypto's `SecretString`,** re-exported as
+  `mikrotik_gate::SecretString`. For the login the SSH transport makes one transient copy, wiped
+  with zeroize; russh keeps its own while it logs in, outside the crate's reach. Guards: the
+  `compile_fail` doctest on `ConnectOptions` in `src/transport.rs`, which fails when
+  `ConnectOptions::new` takes a `String` for the password, and
+  `options_that_cannot_be_right_are_refused_before_connecting` in `tests/ssh_policy.rs`, run with
+  `russh-transport`, which fails when the `Debug` of `ConnectOptions` holds the password. The
+  transient copy has no guard: it is read against the code.
+- **No `unsafe`, and no public item without a doc comment:** `src/lib.rs` has
+  `#![forbid(unsafe_code)]` and `#![deny(missing_docs)]`. The compiler holds both.
+- **The SSH transport runs one command per channel, so the output of one command can never run
+  into the next one's.** The channel of a cancelled command is closed before the next one opens.
+  Guard, for the cancelled command's channel: `a_cancelled_read_leaves_no_channel_open` in
+  `tests/russh_loopback.rs`, run with `russh-transport`, which fails when, against a server that
+  holds one channel at a time, the read after a cancelled one gets no channel. The rest has no
+  guard: it is read against the code.
+- **The crate never holds unbounded device output.** `MAX_OUTPUT_BYTES` (8 MiB) bounds a
+  command's output: past it a reply is a `Protocol` error with everything dropped, and a stream
+  ends as `StreamEnd::Output`. Guards: `output_past_the_bound_is_counted_and_dropped` in
+  `src/russh_transport.rs`, run with `russh-transport`, which fails when the SSH transport keeps
+  more than `MAX_OUTPUT_BYTES` of a command's output, or does not count what it drops, and
+  `hostile_output_is_an_error_without_the_unparsed_text` in `tests/read.rs`, which fails when
+  output longer than the bound is not a `Protocol` error. That a stream ends at the bound has no
+  guard: it is read against the code.
+- **The SSH transport is optional:** the feature `russh-transport`, off by default. Without it
+  the crate builds without russh and tokio, and its own dependency on zeroize comes with the
+  feature. CI builds and tests both forms. Guard: `the_list_matches_cargo_metadata` in
+  `tests/third_party.rs`, which fails when a build without features compiles russh or tokio while
+  `THIRD_PARTY_LICENSES.md` gives them as used only with `russh-transport`.
 
-- The offending line and the one before it, every byte replaced by its class (`a` letter, `9`
-  digit, `*` other, `^` control), lengths kept, each line cut at 200 characters of the masked text
-  — so a cut never depends on the length of what was redacted.
-- Structure shows only on a line the parser accepted as a record's start or a property, and only
-  up to where it stopped: in the list form the record number, the legend's flag letters right
-  after it (a word of at most four), `;;;` with its comment masked, and each field name the
-  catalogue lists for the menu directly before its `=`; in the properties form a catalogued name
-  as the line's first word, directly before its `:`. `=`, `:`, quotes, backslashes and spaces
-  stay everywhere.
-- Every other line — standard error, comment text, continuation lines — is masked whole.
-- A value of a secret field of the menu, or of a field whose name suggests a secret, is
-  `[redacted]`, without its length, and so is every word that continues it up to the next field.
-  In a secret-bearing menu so is every value, every comment and every line, or rest of a line,
-  without structure.
-- A quote is followed to its close, so nothing inside a value can pass as a name.
+## Input
 
-## The output forms
+**Input is validated when it is made, and a value outside its range is refused, never clamped.**
+The values a consumer makes, as `docs/API.md` gives them:
+
+- `Target::new`: not empty, of only `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`. The set
+  leaves out every character RouterOS reads specially inside a quoted string — `"`, `\`, `$` —
+  so the value can neither end the string nor run an expression; nothing is escaped.
+- `Address::new`: an IPv4 or an IPv6 address, or a DNS name: labels of `A–Z a–z 0–9 -`, each 1
+  to 63 characters, none beginning or ending with `-`, joined by single dots, at most 253
+  characters in all, without a dot at the end, with a letter in the last label.
+- `Count::new`: 1 to 100, 5 by default. `StreamDuration::new`: 1 to 3600 seconds, 60 by
+  default. `StreamRecords::new`: 1 to 10 000, 1000 by default.
+- `Timeouts::validate`: `connect` at least one second, at most `MAX_CEILING` and at most
+  `total`; `per_request` at least one second and at most `MAX_CEILING`; `total` at least one
+  second and at most `max_total`; `max_total` from `MIN_CEILING` (60 seconds) to `MAX_CEILING`
+  (600 seconds). The defaults are 30, 60, 300 and 300 seconds.
+- `ConnectOptions::validate`: a host with no whitespace and no control character, a port other
+  than 0, a user name that is not empty and holds no `+` and no control character, and a host
+  key. `HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters.
+
+A refusal is a `ConfigError`, whose recovery is `FixConfig`; the one from `Target::new` or
+`Address::new` does not quote the value.
+
+**What the device sends is bounded:** at most `MAX_OUTPUT_BYTES` (8 MiB) of a command's output,
+and a `Flags:` legend of at most 64 entries (below, under «Formats»).
+
+**Device input never panics the crate.** Malformed, truncated, oversized or hostile output gives
+an error.
+
+## Answers
+
+**An error says what failed, and what to do.** `GateError` has the cases a consumer tells apart
+without parsing text: `Policy`, `Transport`, `Device`, `Protocol` and `Timeout`, and
+`WriteNotImplemented` for a write under the writing level; §7 of `docs/API.md` says when each
+comes and what the device saw. Each carries what the consumer needs to act — the observed host
+key and its type on a mismatch, the offered algorithms on a negotiation failure, the device's
+recognised error line on a device error —, and `GateError::recovery()` answers what to do from
+the error alone: `Retry`, `Reconnect`, `ReconnectLater`, `FixConfig`, `FixAccount`, `ReEnroll`,
+`UseLegacy` or `Report`. An absent menu is no error: it is `Reply::Absent`.
+
+**Device text reaches the consumer only through the strict parser.** A timeout or protocol error
+may carry complete records the parser accepted, redacted under the session's policy as a reply
+is; a device error carries the console's error line the parser recognised, made printable;
+everything else is dropped, and the error says only how much and where (`Dropped`). A protocol
+error may carry the masked shape of what it could not read (below, under «Formats»), which holds
+no values.
+
+**Logging goes through the `tracing` facade, and the consumer attaches the subscriber.** No event
+carries the password, a field's value, or device text the parser has not accepted, but the
+masked shape of `reply_not_understood`. The events and their fields are part of the contract, in
+the logging section of `docs/API.md`.
+
+## Formats
+
+### The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
 as a stable machine format, and `:serialize` exists only from 7.13. The crate reads five:
@@ -128,6 +272,8 @@ Why these:
 - **The terminal.** The crate logs in as `<user>+ct`: colours off, terminal detection off, the
   controls the manual documents. The width suffix is not used; the list form is read the same
   however its lines are wrapped (below).
+
+### The parser
 
 How the list form is read (`parse::parse_list`):
 
@@ -239,53 +385,164 @@ whether the forms hold on a given version:
 - several exec channels may be opened in turn on one SSH connection;
 - `<user>+ct` is accepted as the login of `<user>`.
 
-## Assumptions about device behaviour
+### The masked shape
 
-What the crate assumes about RouterOS where the specification says it must be established on real
-devices (SPEC §10.2), where the code depends on it, and what an application sees if the assumption
-is wrong. Output captured from a device decides each one; the list above of points that decide the
-forms is the parser's side of the same assumptions.
+What `ProtocolError::shape` keeps of output the parser could not read (SPEC §9.2 says why);
+`parse::shape` builds it, from an allow-list the session fills from the catalogue and the
+parser's failure:
 
-| # | The crate assumes | Where it depends on it | If it is wrong |
-|---|---|---|---|
-| 1 | Both consoles take a path written with spaces (`/interface bridge port`) | `Menu::command` | `Device` of kind `BadCommand` or `SyntaxError`: `Report` |
-| 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
-| 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
-| 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig`, or `ReconnectLater` when the device gives a resource shortage as the reason |
-| 5 | A command has completed once the device has sent end-of-file and its exit status, or either of them and then the channel's close; whether the status always comes before the close is not relied on. MikroTik's manual and forum give the status as always 0, with errors written as output | `russh_transport`: the command loop; `Authorized::read` | a channel closed with neither end-of-file nor an exit status before it is `Transport(Closed)`: `Reconnect`; a status other than 0 with output that is not a console error is `Protocol`: `Report` |
-| 6 | Records come on standard output; standard error carries only a console error. Published sources give console errors as ordinary output, which the crate reads from either stream | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
-| 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
-| 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed. MikroTik's manual documents a read-only `host-key-fingerprint` in `/ip/ssh/print` from RouterOS 7.25 on, and does not state the value's form; for versions before 7.25 it documents no place that shows the fingerprint | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
-| 9 | RouterOS v7 negotiates under `SshPolicy::Modern`; v6 commonly needs `Legacy` | `SshPolicy`, `ExtraAlgorithm::LEGACY` | `Transport(Negotiation)`: `UseLegacy`, or `Report` when the legacy set does not meet the offer |
-| 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
-| 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
-| 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
-| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error — or, when it begins with a field name and `=` after an unquoted value, `Protocol`: `Report` |
-| 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
-| 15 | A missing menu answers `bad command name <word>` with one of the catalogue's words, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
-| 16 | Quoted values escape `"` and `\`, and write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
-| 17 | `slaves` in `/interface/bonding` holds the member names separated by commas, empty for none | the guidance and the examples only | the crate returns the value as printed; an application's split gives the wrong members |
-| 18 | `/interface` gives `type` on v6 as on v7 | the guidance and the examples only | `Record::text("type")` is `None` |
-| 19 | Identity on v6 may hold any bytes | nothing: values are bytes | `Record::text` is `None` for a value that is not UTF-8; `Value::as_bytes` gives it |
-| 20 | Certificates, PPP secrets, User Manager and the Dude are reachable only through menus the catalogue does not hold | the catalogue | nothing: a menu not catalogued cannot be named |
-| 21 | `SENSITIVE_FIELDS` holds every secret field of the catalogued menus on v6 and v7 | `redact` | in a secret-bearing menu an unlisted field is redacted; elsewhere a secret whose name holds no hint word is returned, and listed in `Records::unknown_fields` |
-| 22 | `<user>+ct` is accepted as the login of `<user>` | `TERMINAL_SUFFIX`, the login | `Transport(AuthRejected)`: `FixAccount` |
-| 23 | `print detail` escapes `"` inside a quoted value. Published v7 output does not, and nothing in the form tells such a `"` from the closing quote; the crate adds no rule for it | `parse::parse_list` | a record holding such a value fails the reply where the parser cannot read it: `Protocol`: `Report`; a value shaped `x" name="y` reads as two fields — part of the value in a field of its own — unless that name appears again in the record, which the duplicate check refuses |
-| 24 | A `;;;` comment wraps, before the record's first field, only to the column its text began at, and a further `;;;` line comes before the first field too: published v7 output wraps a long comment so, and v6 prints a second `;;;` line | `parse::parse_list` | `Protocol`: `Report` |
-| 25 | A `Flags:` legend is `L - meaning` entries, each flag a letter or `*`, on one line or wrapped onto more. Published v7 output of a menu outside the catalogue (`/ip route`) shows a legend line cut short with `>` and a flag `+` | `parse::parse_list` | `Protocol`: `Report` |
-| 26 | A line's last token is whole, or cut as assumption 13 says. Output in a wide terminal shows a line's last token cut short with `>` and not continued; exec output has not shown it | `parse::parse_list` | a quoted value so cut is `Protocol`: `Report`; an unquoted one comes back as the cut text with its `>`: a wrong value, no error |
-| 27 | Every record of a list begins with its number. Published v7 output of a menu outside the catalogue (`/ip route`) prints dynamic records without one, the flags in its place | `parse::parse_list` | `Protocol`: `Report`: after the blank line that separates records, such a line is a continuation whose flags are no field |
-| 28 | The rest of a token the console cuts stands on the next line, deeper than the record's field column. Published v6 output, and some published v7 output, put it at the column equal to the length of the field's `name=`; other published v7 output puts it at a fixed column deeper than the fields. The crate relies only on the rest standing deeper than the record's fields, after a full line | `parse::parse_list` | a cut whose rest is not deeper than the fields: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report` |
+- The offending line and the one before it, every byte replaced by its class (`a` letter, `9`
+  digit, `*` other, `^` control), lengths kept, each line cut at 200 characters of the masked text
+  — so a cut never depends on the length of what was redacted.
+- Structure shows only on a line the parser accepted as a record's start or a property, and only
+  up to where it stopped: in the list form the record number, the legend's flag letters right
+  after it (a word of at most four), `;;;` with its comment masked, and each field name the
+  catalogue lists for the menu directly before its `=`; in the properties form a catalogued name
+  as the line's first word, directly before its `:`. `=`, `:`, quotes, backslashes and spaces
+  stay everywhere.
+- Every other line — standard error, comment text, continuation lines — is masked whole.
+- A value of a secret field of the menu, or of a field whose name suggests a secret, is
+  `[redacted]`, without its length, and so is every word that continues it up to the next field.
+  In a secret-bearing menu so is every value, every comment and every line, or rest of a line,
+  without structure.
+- A quote is followed to its close, so nothing inside a value can pass as a name.
 
-## Build forms
+### The catalogue against inspect
 
-| Form | Command | What it builds |
-|---|---|---|
-| Without the transport | `cargo build` | catalogue, policy, redaction, parser, session over a consumer's transport; no russh, no tokio |
-| With the transport | `cargo build --features russh-transport` | adds `russh_transport` and `Session::connect` |
+`/console/inspect` describes RouterOS's command tree (SPEC §10.3). The catalogue is checked
+against trees saved from it, one file per RouterOS version and platform in `tests/inspect/`.
 
-The examples need the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
-feature and `--cfg docsrs`, which marks each feature-gated item with its feature.
+**The check** is the unit test `the_catalogue_agrees_with_every_saved_tree` in
+`src/catalogue.rs`. For each tree it takes the catalogue entry of each menu for the tree's major
+version and platform, as a session would, and checks it: the path is in the tree, or the tree
+records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
+its command and the argument words the crate's command line uses (`print` with `detail` and
+`without-paging` for a list, `print` with `count-only` for counting, `reset-counters` with its target as `numbers`, `monitor-slaves` with `bond`
+and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7, is the
+command of its own path: its name is the path's last word, and its value in quotes is the
+argument the tree names, so `ping` is checked with `address` and `count`. It fails with every
+such difference it finds. The fields the catalogue knows are the union over versions and
+platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
+test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;
+it never classifies: which fields are secret stays `SENSITIVE_FIELDS`.
+
+**`tests/inspect/paths.txt`** lists every catalogue path per major version, in catalogue order,
+one `<major> <path>` per line. The test `the_paths_file_holds_every_catalogue_path` holds it
+equal to the catalogue, so a menu added to the catalogue is added there too.
+
+**The format** of a tree is one item per line, its words separated by one space; a line that
+begins with `#` is a comment, and says where the tree came from:
+
+| Line | Meaning |
+|---|---|
+| `version <text>` | the version the tree was read from, the rest of the line as the device wrote it |
+| `architecture <text>` | the device's `architecture-name`, which gives the platform |
+| `path <path>` | the path is in the tree |
+| `absent <path>` | the path is not in the tree |
+| `command <path> <name> <arg> …` | a command of the path, with the names of its arguments; for a path that is a command itself (`/tool/ping`), that command, named by the path's last word |
+| `field <path> <name>` | a field name: a completion of `print proplist` or `get value-name` |
+
+Each file holds one `version` and one `architecture` line, and each path a `path` or an `absent`
+line, before its `command` and `field` lines. The file name is `<version>-<architecture>.txt`.
+A tree holds names only, never a value from the device.
+
+**The tool**, `tools/inspect/`, is a crate of its own, outside the crate's package and its
+workspace, that saves such a tree from a device. It has its own SSH connection and uses none of
+the crate's code, so the crate keeps no way to send free text. Run it by hand, against a device
+you choose:
+
+```sh
+cd tools/inspect
+cargo run --locked -- <host> <port> <user> SHA256:<host-key> ../../tests/inspect/paths.txt \
+    > ../../tests/inspect/<version>-<architecture>.txt
+```
+
+The password is the first line of standard input. The host key fingerprint is pinned: a device
+that presents another key, or a certificate, is refused before the login. The tool reads the
+version and the architecture with `:put`, then walks the paths `paths.txt` lists for the
+device's major version with `/console/inspect as-value`, `request=child` for the commands and
+their arguments and `request=completion` for the field names of `print proplist` and
+`get value-name`, and writes the tree to standard output only when every answer was read.
+Whether v6 has inspect in the same form is for the tool to establish.
+
+## The public surface
+
+**`docs/API.md` is the contract.** It covers the whole public surface: every public module, type,
+function, method, constant, trait, enum variant, public field, feature and log event. It and the
+public surface agree in both directions, and a divergence is a defect to report. Guard:
+`tests/docs.rs`, which fails when a public name — an item, a root re-export, an enum variant, a
+public field, a feature or a log event — is missing from the document, when the document declares
+an item, a root re-export, a variant, a public field or a log event the code does not have, and
+when a public function's signature there — its type, parameters and return type — differs from
+the code's.
+
+**Two rules bind whoever changes the surface,** as `docs/API.md` states them. The policy cannot
+be bypassed: no public item may send text the crate did not build, or return device output the
+strict parser did not accept. The feedback contract: what the crate answers — replies, errors,
+log events — is written in `docs/API.md`, and an answer not written there is a gap in the
+contract, to be reported, not interpreted.
+
+**`Menu` is `#[non_exhaustive]`:** the catalogue grows release by release, and every new menu is
+classified when it is added.
+
+## Dependencies
+
+| Crate | Why |
+|---|---|
+| `krypto` | `SecretString`, the only type the password is taken as, re-exported as `mikrotik_gate::SecretString`; `ct_eq` for the host-key comparison |
+| `async-trait` | the `Transport` trait is async |
+| `tracing` | the logging facade; the consumer attaches the subscriber |
+| `russh` (feature) | SSH. `default-features = false` with `ring`, so aws-lc is never in the tree (`deny.toml` bans it). Features: DH and ECDH key exchange, the SHA-1 names a consumer may allow for one device, AES-CTR/GCM/CBC, ECDSA and RSA host keys |
+| `tokio` (feature) | the runtime russh needs; the crate itself uses its TCP stream and timers (`net`, `time`) |
+| `zeroize` (feature) | wipes the transient copy of the password made for the login |
+
+Each dependency in `Cargo.toml` names, as its lowest version, the release `Cargo.lock` holds,
+`krypto` among them. `Cargo.lock` is committed, and CI builds with `--locked`. When a dependency moves, its line
+in `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_LICENSES.md` move together.
+
+crates.io only: no `path`, no `git`, no `registry` in `Cargo.toml`; `deny.toml` enforces it,
+refuses wildcard requirements, and bans aws-lc and OpenSSL so ring stays the one cryptographic
+backend. `THIRD_PARTY_LICENSES.md` lists every crate in `Cargo.lock` with its license.
+
+The published crate holds what `include` in `Cargo.toml` names: the code, the tests and the
+files they read, the examples, `docs/API.md` and `docs/Usage.md`, the licences and
+`Cargo.lock`, so its tests can run from the extracted package.
+
+## Language, changelog and commits
+
+- Everything in the repository is in English: code, comments, docs, README, `CHANGELOG.md` and
+  commit messages. Correct and fact-oriented.
+- `CHANGELOG.md` follows Keep a Changelog. An entry is added under the section of the version
+  being worked on, saying what changed and why; nothing already in the file is changed.
+- One commit per natural change. A commit that changes what the code does carries its
+  `CHANGELOG.md` line in the same commit.
+- The repository holds no status: code, comments, docs, README, `CHANGELOG.md` and commit
+  messages say what the code does and what changed and why — never "tested", "passing",
+  "pending", "remains", "not yet verified against …". Where the work stands, what has been
+  measured and what is next is never kept in this repository.
+- A commit message is formal and tight: what changed and why. Nothing that is committed refers to
+  anything outside this crate and its purpose.
+
+## Reviews
+
+A review of mikrotik-gate is recorded in `docs/Reviews.md`, which says how a review is done and
+what an entry holds: its date, reviewer, version, scope, findings and the outcome of each finding.
+The Reviews section of `README.md` points there.
+
+## Versions and comments
+
+- The version is written in `Cargo.toml`, and is the owner's; `CHANGELOG.md` has a heading for it,
+  and the code derives it from there, `VERSION` being `env!("CARGO_PKG_VERSION")`. Which
+  catalogue, floor and sensitive-field list a version carries is in `CHANGELOG.md`. Guard:
+  `changelog_has_an_entry_for_the_current_version` in `tests/version.rs`, which fails when
+  `CHANGELOG.md` has no `## [<version>]` heading. Written by hand, and held in
+  `tests/repository.rs`: `security_md_names_this_version`, which fails when the first row under
+  «Supported versions» in `SECURITY.md` is not `major.minor.x` and `yes`.
+- Every `.rs` file in `src/`, `tests/` and `examples/` starts with its SPDX line,
+  `// SPDX-License-Identifier: MIT OR Apache-2.0`. Guard:
+  `every_source_file_starts_with_its_spdx_line` in `tests/repository.rs`, which fails when one of
+  them does not begin with that line, or when it finds fewer than 20 of them.
+- A comment is in English, and says what the code does and why, with no status.
 
 ## Tests
 
@@ -361,65 +618,55 @@ No key file is created: the loopback server's host key is made in memory from a 
 against RouterOS, the version read, the absent menus end to end, and the examples
 (SPEC §10.2, §11.4).
 
-## The catalogue against inspect
+### Assumptions about device behaviour
 
-`/console/inspect` describes RouterOS's command tree (SPEC §10.3). The catalogue is checked
-against trees saved from it, one file per RouterOS version and platform in `tests/inspect/`.
+What the crate assumes about RouterOS where the specification says it must be established on real
+devices (SPEC §10.2), where the code depends on it, and what an application sees if the assumption
+is wrong. Output captured from a device decides each one; the list above of points that decide the
+forms is the parser's side of the same assumptions.
 
-**The check** is the unit test `the_catalogue_agrees_with_every_saved_tree` in
-`src/catalogue.rs`. For each tree it takes the catalogue entry of each menu for the tree's major
-version and platform, as a session would, and checks it: the path is in the tree, or the tree
-records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
-its command and the argument words the crate's command line uses (`print` with `detail` and
-`without-paging` for a list, `print` with `count-only` for counting, `reset-counters` with its target as `numbers`, `monitor-slaves` with `bond`
-and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7, is the
-command of its own path: its name is the path's last word, and its value in quotes is the
-argument the tree names, so `ping` is checked with `address` and `count`. It fails with every
-such difference it finds. The fields the catalogue knows are the union over versions and
-platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
-test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;
-it never classifies: which fields are secret stays `SENSITIVE_FIELDS`.
+| # | The crate assumes | Where it depends on it | If it is wrong |
+|---|---|---|---|
+| 1 | Both consoles take a path written with spaces (`/interface bridge port`) | `Menu::command` | `Device` of kind `BadCommand` or `SyntaxError`: `Report` |
+| 2 | An account whose group has the `ssh` and `read` policies reads every catalogued menu | the account guidance; `FixAccount`'s text | `Device` of kind `NotEnoughPermissions`: `FixAccount` |
+| 3 | A read leaves nothing in `/system/history` | nothing in the code | nothing fails; the device's history shows the reads |
+| 4 | Several exec channels may be opened in turn on one SSH connection | `russh_transport`: one channel per command | `Transport(Refused)` from the second command on: `FixConfig`, or `ReconnectLater` when the device gives a resource shortage as the reason |
+| 5 | A command has completed once the device has sent end-of-file and its exit status, or either of them and then the channel's close; whether the status always comes before the close is not relied on. MikroTik's manual and forum give the status as always 0, with errors written as output | `russh_transport`: the command loop; `Authorized::read` | a channel closed with neither end-of-file nor an exit status before it is `Transport(Closed)`: `Reconnect`; a status other than 0 with output that is not a console error is `Protocol`: `Report` |
+| 6 | Records come on standard output; standard error carries only a console error. Published sources give console errors as ordinary output, which the crate reads from either stream | `Authorized::read` | output on both, or unrecognised text on standard error, is `Protocol`: `Report` |
+| 7 | A console error is the whole output, one of four lines (`bad command name <word>`, `syntax error`, `expected end of command`, `not enough permissions`, with an optional position or ` (<n>)`) | `parse::device_message` | `Protocol`: `Report` |
+| 8 | An operator can read the device's own host-key fingerprint through a trusted path, to confirm what enrollment observed. MikroTik's manual documents a read-only `host-key-fingerprint` in `/ip/ssh/print` from RouterOS 7.25 on, and does not state the value's form; for versions before 7.25 it documents no place that shows the fingerprint | the enrollment guidance | nothing fails; an unconfirmed key could be pinned |
+| 9 | RouterOS v7 negotiates under `SshPolicy::Modern`; v6 commonly needs `Legacy` | `SshPolicy`, `ExtraAlgorithm::LEGACY` | `Transport(Negotiation)`: `UseLegacy`, or `Report` when the legacy set does not meet the offer |
+| 10 | A v7 device with an RSA host key signs with `rsa-sha2-256` or `rsa-sha2-512` | the RSA host-key verification under `Modern` | `Transport(Negotiation)`: `UseLegacy` when `suggests_legacy()` is `true` |
+| 11 | `/system resource print` gives the properties form with a `version:` line on v6 and v7 | the version read at open | `Protocol` at open, the session not opened: `Report` |
+| 12 | `print` and `print detail without-paging` read and change nothing | the catalogue's commands | nothing fails; it is the safety assumption the floor rests on |
+| 13 | The list form quotes every string value and wraps between fields; a token longer than the line is cut, its line ends without a space, and the rest goes on indented deeper than the record's field column. The properties form, sent without `without-paging`, prints one `name: value` per line, neither wrapped nor paged, after an optional `;;;` line. Published output shows exec output 80 columns wide whatever the width suffix, and long values cut mid-token — the default `advertise` of a v7 gigabit port among them | `parse::parse_list`, `parse::parse_single` | a cut the parser does not see as one: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report`; a deeper line after a full one that is not a cut piece is joined to the last value: a wrong value, no error — or, when it begins with a field name and `=` after an unquoted value, `Protocol`: `Report` |
+| 14 | The printed forms carry no record identity | `Record` holds none | an identity field would come back as an unknown field, passed or redacted by the name rule |
+| 15 | A missing menu answers `bad command name <word>` with one of the catalogue's words, on either stream, as the whole output | `Menu::may_be_absent`, `Authorized::read` | `Device` of kind `BadCommand`, or `Protocol`: `Report`, instead of `Reply::Absent` |
+| 16 | Quoted values escape `"` and `\`, and write a byte outside printable ASCII as `\XX` or as the raw byte; control characters never appear outside a line end | `parse::parse_list` | `Protocol`: `Report` |
+| 17 | `slaves` in `/interface/bonding` holds the member names separated by commas, empty for none | the guidance and the examples only | the crate returns the value as printed; an application's split gives the wrong members |
+| 18 | `/interface` gives `type` on v6 as on v7 | the guidance and the examples only | `Record::text("type")` is `None` |
+| 19 | Identity on v6 may hold any bytes | nothing: values are bytes | `Record::text` is `None` for a value that is not UTF-8; `Value::as_bytes` gives it |
+| 20 | Certificates, PPP secrets, User Manager and the Dude are reachable only through menus the catalogue does not hold | the catalogue | nothing: a menu not catalogued cannot be named |
+| 21 | `SENSITIVE_FIELDS` holds every secret field of the catalogued menus on v6 and v7 | `redact` | in a secret-bearing menu an unlisted field is redacted; elsewhere a secret whose name holds no hint word is returned, and listed in `Records::unknown_fields` |
+| 22 | `<user>+ct` is accepted as the login of `<user>` | `TERMINAL_SUFFIX`, the login | `Transport(AuthRejected)`: `FixAccount` |
+| 23 | `print detail` escapes `"` inside a quoted value. Published v7 output does not, and nothing in the form tells such a `"` from the closing quote; the crate adds no rule for it | `parse::parse_list` | a record holding such a value fails the reply where the parser cannot read it: `Protocol`: `Report`; a value shaped `x" name="y` reads as two fields — part of the value in a field of its own — unless that name appears again in the record, which the duplicate check refuses |
+| 24 | A `;;;` comment wraps, before the record's first field, only to the column its text began at, and a further `;;;` line comes before the first field too: published v7 output wraps a long comment so, and v6 prints a second `;;;` line | `parse::parse_list` | `Protocol`: `Report` |
+| 25 | A `Flags:` legend is `L - meaning` entries, each flag a letter or `*`, on one line or wrapped onto more. Published v7 output of a menu outside the catalogue (`/ip route`) shows a legend line cut short with `>` and a flag `+` | `parse::parse_list` | `Protocol`: `Report` |
+| 26 | A line's last token is whole, or cut as assumption 13 says. Output in a wide terminal shows a line's last token cut short with `>` and not continued; exec output has not shown it | `parse::parse_list` | a quoted value so cut is `Protocol`: `Report`; an unquoted one comes back as the cut text with its `>`: a wrong value, no error |
+| 27 | Every record of a list begins with its number. Published v7 output of a menu outside the catalogue (`/ip route`) prints dynamic records without one, the flags in its place | `parse::parse_list` | `Protocol`: `Report`: after the blank line that separates records, such a line is a continuation whose flags are no field |
+| 28 | The rest of a token the console cuts stands on the next line, deeper than the record's field column. Published v6 output, and some published v7 output, put it at the column equal to the length of the field's `name=`; other published v7 output puts it at a fixed column deeper than the fields. The crate relies only on the rest standing deeper than the record's fields, after a full line | `parse::parse_list` | a cut whose rest is not deeper than the fields: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report` |
 
-**`tests/inspect/paths.txt`** lists every catalogue path per major version, in catalogue order,
-one `<major> <path>` per line. The test `the_paths_file_holds_every_catalogue_path` holds it
-equal to the catalogue, so a menu added to the catalogue is added there too.
+### Build forms
 
-**The format** of a tree is one item per line, its words separated by one space; a line that
-begins with `#` is a comment, and says where the tree came from:
+| Form | Command | What it builds |
+|---|---|---|
+| Without the transport | `cargo build` | catalogue, policy, redaction, parser, session over a consumer's transport; no russh, no tokio |
+| With the transport | `cargo build --features russh-transport` | adds `russh_transport` and `Session::connect` |
 
-| Line | Meaning |
-|---|---|
-| `version <text>` | the version the tree was read from, the rest of the line as the device wrote it |
-| `architecture <text>` | the device's `architecture-name`, which gives the platform |
-| `path <path>` | the path is in the tree |
-| `absent <path>` | the path is not in the tree |
-| `command <path> <name> <arg> …` | a command of the path, with the names of its arguments; for a path that is a command itself (`/tool/ping`), that command, named by the path's last word |
-| `field <path> <name>` | a field name: a completion of `print proplist` or `get value-name` |
+The examples need the feature (`required-features` in `Cargo.toml`). docs.rs builds with every
+feature and `--cfg docsrs`, which marks each feature-gated item with its feature.
 
-Each file holds one `version` and one `architecture` line, and each path a `path` or an `absent`
-line, before its `command` and `field` lines. The file name is `<version>-<architecture>.txt`.
-A tree holds names only, never a value from the device.
-
-**The tool**, `tools/inspect/`, is a crate of its own, outside the crate's package and its
-workspace, that saves such a tree from a device. It has its own SSH connection and uses none of
-the crate's code, so the crate keeps no way to send free text. Run it by hand, against a device
-you choose:
-
-```sh
-cd tools/inspect
-cargo run --locked -- <host> <port> <user> SHA256:<host-key> ../../tests/inspect/paths.txt \
-    > ../../tests/inspect/<version>-<architecture>.txt
-```
-
-The password is the first line of standard input. The host key fingerprint is pinned: a device
-that presents another key, or a certificate, is refused before the login. The tool reads the
-version and the architecture with `:put`, then walks the paths `paths.txt` lists for the
-device's major version with `/console/inspect as-value`, `request=child` for the commands and
-their arguments and `request=completion` for the field names of `print proplist` and
-`get value-name`, and writes the tree to standard output only when every answer was read.
-Whether v6 has inspect in the same form is for the tool to establish.
-
-## Gates
+### Gates
 
 ```sh
 cargo fmt --all --check
@@ -435,7 +682,7 @@ cargo deny check
 
 Run them all before a commit that touches code. CI runs only what a change touches.
 
-## CI
+### CI
 
 Small workflows, one per segment, each with path filters, the same on GitHub
 (`.github/workflows/`) and Gitea (`.gitea/workflows/`) but for the checkout and GitHub's
@@ -453,26 +700,3 @@ its own two files change.
 
 A change to documents, the specification or other Markdown that no test reads runs no Rust
 job. The local gates above build both forms.
-
-## Dependencies
-
-| Crate | Why |
-|---|---|
-| `krypto` | `SecretString`, the only type the password is taken as, re-exported as `mikrotik_gate::SecretString`; `ct_eq` for the host-key comparison |
-| `async-trait` | the `Transport` trait is async |
-| `tracing` | the logging facade; the consumer attaches the subscriber |
-| `russh` (feature) | SSH. `default-features = false` with `ring`, so aws-lc is never in the tree (`deny.toml` bans it). Features: DH and ECDH key exchange, the SHA-1 names a consumer may allow for one device, AES-CTR/GCM/CBC, ECDSA and RSA host keys |
-| `tokio` (feature) | the runtime russh needs; the crate itself uses its TCP stream and timers (`net`, `time`) |
-| `zeroize` (feature) | wipes the transient copy of the password made for the login |
-
-Each dependency in `Cargo.toml` names, as its lowest version, the release `Cargo.lock` holds,
-`krypto` among them. `Cargo.lock` is committed, and CI builds with `--locked`. When a dependency moves, its line
-in `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_LICENSES.md` move together.
-
-crates.io only: no `path`, no `git`, no `registry` in `Cargo.toml`; `deny.toml` enforces it,
-refuses wildcard requirements, and bans aws-lc and OpenSSL so ring stays the one cryptographic
-backend. `THIRD_PARTY_LICENSES.md` lists every crate in `Cargo.lock` with its license.
-
-The published crate holds what `include` in `Cargo.toml` names: the code, the tests and the
-files they read, the examples, `docs/API.md` and `docs/Usage.md`, the licences and
-`Cargo.lock`, so its tests can run from the extracted package.
