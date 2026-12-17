@@ -7,7 +7,8 @@ catalogue entry by them. The consumer does not choose (SPEC §5.7, §6.2).
 
 ![Version and platform](08-version-and-platform.png)
 
-- This is the one read the crate makes that the consumer did not request (SPEC §5.7, FILTER §3).
+- This is the one read the crate makes that the consumer did not request (SPEC §5.7, FILTER §3);
+  when writing is built, a write reads more, as part of the change the policy judged.
 - `version` is kept as the device wrote it, channel included; `architecture-name` tells a platform
   whose output differs. None of the other values is returned or logged (SPEC §5.7).
 - The crate refuses no RouterOS version (SPEC §4.3).

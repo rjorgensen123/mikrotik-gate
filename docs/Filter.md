@@ -20,9 +20,9 @@ records it keeps (below).
 The session asks `Policy::authorize` before it touches the transport. A refused request returns
 `GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
 that holds the command the crate built. A request is a menu and a read operation, both typed
-values. There is no command text: a program
-cannot name a menu the catalogue lacks, an operation the catalogue does not give the menu, or an
-argument.
+values, with a checked target where the operation names one. There is no command text: a program
+cannot name a menu the catalogue lacks, an operation the catalogue does not give the menu, or any
+argument but a target.
 
 ## Building a policy
 
@@ -137,8 +137,9 @@ Refused under every filter; a filter that names one fails to build:
 | `/ip/ipsec/installed-sa` | The live security associations, with the keys that encrypt the traffic now |
 | `/zerotier` | The device's ZeroTier identity, whose secret half lets anyone act as the device |
 
-Anything that writes, executes or makes the device act cannot be expressed at all, under any
-policy. No entry in a filter opens the floor; the one way out is the open policy.
+No request executes anything or makes the device act; the one write call, `Session::write`,
+answers that writing is not implemented yet and sends nothing. No entry in a filter opens the
+floor; the one way out is the open policy.
 
 ## The open policy: `all_free`
 
@@ -159,7 +160,7 @@ What it lifts: default-deny, the floor menus, and the redaction of fields. What 
 - the access level: `all_free(Access::ReadWrite)` builds, as `build` does, and leads to
   `Session::write`, which answers that writing is not implemented yet;
 - the typed request: catalogue menus and the read operations the catalogue gives them, with no
-  arguments and no command text;
+  argument but a checked target and no command text;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream;
 - what the device itself withholds from the account.

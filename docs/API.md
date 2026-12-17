@@ -628,7 +628,8 @@ Anything else is refused with a `ConfigError` (§7) that does not quote the valu
 out every character RouterOS reads specially inside a quoted string — `"`, `\`, `$` — so the
 value can neither end the string nor run an expression; nothing is escaped.
 
-`Operation` cannot express anything but reading a menu:
+`Operation` holds the read operations today, none with an argument but its target; a write goes
+through `Session::write` (§5), not an operation:
 
 ```rust,compile_fail,E0599
 let op = mikrotik_gate::Operation::Set;

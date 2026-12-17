@@ -58,7 +58,8 @@ Functional sketches of how the crate works, seen from the outside, are in
 
 - **It does not invent a model of RouterOS.** RouterOS has none to offer; what the device
   reports is what the consumer gets.
-- **It does not write to the device.** Reading comes first. RouterOS applies every change at
+- **It does not write to the device yet.** Its one write call answers that writing is not
+  implemented yet. Reading comes first. RouterOS applies every change at
   once, with no candidate configuration and no commit, so writing is a separate concern.
 - **It does not decide what the data means.** Which device is which, and where the data goes
   next, is the consumer's business.

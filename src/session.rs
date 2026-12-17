@@ -5,7 +5,8 @@
 //! anything else it reads the device's version, with one fixed command,
 //! [`VERSION_COMMAND`], and keeps the `version` field and the `architecture-name` field as
 //! facts of the session ([`Facts`]); the rest is discarded. That is the one read the crate makes that the
-//! consumer did not request. If it fails, the session does not open.
+//! consumer did not request; when writing is built, a write reads more, as part of the change
+//! the policy judged (FILTER §3). If it fails, the session does not open.
 //!
 //! After that, every [`Request`] goes to the policy first: [`Policy::authorize`] either
 //! refuses it, before the transport is touched, or returns an [`Authorized`] request
@@ -93,8 +94,9 @@ impl Facts {
 /// A read operation, one the catalogue gives the menu: listing, which every menu has but
 /// `/system/backup`, which has none, statistics, for the menus the catalogue names — `/interface` —, and monitoring once, which
 /// names its target ([`Target`]): `/interface/ethernet`, `/interface` and
-/// `/interface/bonding`. A filter's selections then narrow what is returned. The type cannot
-/// express anything else — no write, no argument:
+/// `/interface/bonding`. A filter's selections then narrow what is returned. These are the
+/// operations it holds today; none takes an argument but its target, and a write goes through
+/// [`Session::write`], not an operation:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;

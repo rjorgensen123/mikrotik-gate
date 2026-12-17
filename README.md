@@ -95,7 +95,8 @@ It does:
 - connect over SSH with a pinned host key checked before the password is sent, and learn a key
   without any credential.
 
-It does not write to the device, send any command it did not build itself, export the
+It does not write to the device yet: its one write call answers that writing is not implemented
+yet, and sends nothing. It does not send any command it did not build itself, export the
 configuration, log in with SSH keys, pool or retry connections, or interpret what it reads.
 
 The one way out of the filters is the open policy, `all_free`: it reads every catalogued menu that
