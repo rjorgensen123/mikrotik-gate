@@ -75,11 +75,14 @@ It does:
   `/system/ntp/key`, `/system/license`, and the status and configuration menus
   `/system/package`, `/system/device-mode`, `/system/history`, `/log`, `/interface/bridge/host`,
   `/interface/bridge/vlan`, `/ip/arp`, `/ip/route`, `/ipv6/route`, `/ip/neighbor`,
-  `/routing/ospf/neighbor`, and the BGP sessions (`/routing/bgp/session` on v7,
-  `/routing/bgp/peer` on v6, chosen by the device's major version), and `/system/health` (on v7
-  chosen by the device's platform: a list on hardware, one record on x86) — through a policy the
-  program builds in its own source;
-- read `/interface`'s statistics, an operation the policy allows by name for that menu;
+  `/routing/ospf/neighbor`, the BGP sessions (`/routing/bgp/session` on v7,
+  `/routing/bgp/peer` on v6, chosen by the device's major version), `/system/health` (on v7
+  chosen by the device's platform: a list on hardware, one record on x86), `/system/resource/cpu`,
+  `/ip/dhcp-server/lease`, `/interface/wireless/registration-table` and
+  `/interface/wifi/registration-table` (v7) — through a policy the program builds in its own
+  source;
+- read the statistics of `/interface` and `/interface/ethernet`, an operation the policy allows by
+  name for each menu;
 - monitor once an Ethernet interface's link state, an interface's traffic or a bond's members,
   named by a target value checked when it is made and written in double quotes, operations the
   policy allows by name;

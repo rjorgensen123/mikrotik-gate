@@ -128,6 +128,8 @@ pub enum Menu {
     SystemPackage, SystemDeviceMode, SystemHistory, Log,
     InterfaceBridgeHost, InterfaceBridgeVlan, IpArp, IpRoute, Ipv6Route, IpNeighbor,
     RoutingOspfNeighbor, RoutingBgpSession, SystemHealth,
+    SystemResourceCpu, IpDhcpServerLease,
+    InterfaceWirelessRegistrationTable, InterfaceWifiRegistrationTable,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -204,6 +206,10 @@ impl Display for Branch;
 | `RoutingOspfNeighbor` | `/routing/ospf/neighbor` | allowable | `List` | — | no |
 | `RoutingBgpSession` | v7 `/routing/bgp/session`; v6 `/routing/bgp/peer` | allowable | `List` | — | v7 no; v6 yes (`tcp-md5-key`) |
 | `SystemHealth` | `/system/health` | allowable | v7 hardware `List`; v7 x86 and v6 `Single` | — | no |
+| `SystemResourceCpu` | `/system/resource/cpu` | allowable | `List` | — | no |
+| `IpDhcpServerLease` | `/ip/dhcp-server/lease` | allowable | `List` | — | no |
+| `InterfaceWirelessRegistrationTable` | `/interface/wireless/registration-table` | allowable | `List` | `wireless` | no |
+| `InterfaceWifiRegistrationTable` | v7 `/interface/wifi/registration-table`; none on v6 | allowable | `List` | `wifi` | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -220,7 +226,8 @@ release. A policy names it or the exact menus, never `ALL`, which holds the floo
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
 secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
-so are the status and configuration menus from `SystemPackage` to `SystemHealth`;
+so are the status and configuration menus from `SystemPackage` to
+`InterfaceWifiRegistrationTable`;
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
 
@@ -239,7 +246,8 @@ A session sends the command of the entry for the major version it read at open (
 `shape`, `may_be_absent`, `secret_fields`, `is_secret_bearing`, `ordinary_fields`, `command` and
 `Display` describe the v7 entry. The v6 entry's secret field is on `SENSITIVE_FIELDS` under its
 own path (`/routing/bgp/peer` `tcp-md5-key`), and it lists no ordinary fields, so every other
-field there is unknown, and redacted.
+field there is unknown, and redacted. `InterfaceWifiRegistrationTable` holds a v7 entry only: on
+v6 a session gives `Reply::Absent` with `Absence::Version(6)` and sends nothing.
 
 **An entry per platform on v7.** Where a menu's output form differs between platforms within v7,
 its entry holds one for v6, on every platform, and on v7 one for x86 and one for hardware, every
@@ -337,9 +345,9 @@ it is `None` for a policy from `builder`, `deny_all` or `all_free`.
 **Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`; a
 branch allows listing its menus, nothing more. Any other operation is allowed by name with
 `allow_operation`, for one menu the policy also allows, named or by branch, and only where the
-catalogue gives the menu the operation: `Operation::Stats` and `Operation::MonitorTraffic` on
-`Menu::Interface`, `Operation::Monitor` on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves`
-on `Menu::InterfaceBonding`. `operations`
+catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` and
+`Menu::InterfaceEthernet`, `Operation::MonitorTraffic` on `Menu::Interface`, `Operation::Monitor`
+on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`. `operations`
 reads them back for a menu, in catalogue order: listing when the policy allows the menu, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -352,7 +360,9 @@ record, not replaced by a marker; the flags are kept, and the comment only when 
 names `comment`. A secret field in it is redacted unless the policy shows secrets for the menu.
 `select_records` keeps the records whose `field`, one of the menu's `ordinary_fields`, equals one
 of `values`, compared with the bytes the device wrote; one value is equality, and a record
-without the field is not kept. A selection that keeps no record gives `Reply::Records` with no
+without the field is not kept. For a field the catalogue marks as a comma-separated list —
+`topics` of `Menu::Log` — a record is kept when its list holds one of `values` as one whole
+item: `info` keeps `system,info`, not `information`. A selection that keeps no record gives `Reply::Records` with no
 records. Called again for the same menu, `select_fields` adds to the fields, and a record is kept
 when it meets every `select_records`. The order is fixed: parse, keep the selected records,
 remove the fields outside the selection, redact — in replies and in the records an error
@@ -381,7 +391,7 @@ then `allows: nothing`,
 `shows secrets: /radius`, then per menu its selections:
 `selects fields: /ip/address: address, interface` and
 `selects records: /ip/address: interface = "ether1"` or
-`selects records: /ip/address: interface is one of "ether1", "ether2"` — a value in quotes, its
+`selects records: /ip/address: interface is one of "ether1", "ether2"`, and for a list field `selects records: /log: topics holds "info"` — a value in quotes, its
 control characters escaped; an empty list is written `nothing`. The open policy writes its access level, `open policy: all_free`,
 `allows: every catalogued menu, the floor menus included`,
 `allows operations: every operation the catalogue gives each menu` and
@@ -619,8 +629,9 @@ the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
 gives; every menu has it but `SystemBackup`, which has no read operation. `Operation::Stats` reads the menu's statistics, for the menus the
-catalogue gives it — `Menu::Interface` — with `print stats-detail without-paging` on the path:
-`/interface print stats-detail without-paging`. Its output is read in the list form; another
+catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
+`print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
+`/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
 form is a `Protocol` error, never a reply. `Request::new(menu, operation)` names it; the policy
 must allow it (§2).
 

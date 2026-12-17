@@ -103,6 +103,20 @@ Every notable change to this crate is recorded here. The format follows
   read-only filters, filled from the catalogue, so each grows with it: the floor, redaction and
   every guard of a filter hold. `Policy::named_filter` and `describe` (`named filter: status`) say
   which a policy was started from.
+- Status menus in the catalogue, allowable and outside the inventory set, not secret-bearing, each
+  read in the list form: `/system/resource/cpu` (`Menu::SystemResourceCpu`),
+  `/ip/dhcp-server/lease` (`IpDhcpServerLease`), `/interface/wireless/registration-table`
+  (`InterfaceWirelessRegistrationTable`, may be absent: `wireless`) and
+  `/interface/wifi/registration-table` (`InterfaceWifiRegistrationTable`, v7 only, may be absent:
+  `wifi`). On `/ip/dhcp-server/lease`, `reconfigure-key` is not on the catalogue's field list,
+  so the name rule for unknown fields redacts it. `Branch::System`, `Branch::Interface` and
+  `Branch::Ip` cover them, and `Named::Configuration` and `Named::Status` include them.
+- Statistics for `/interface/ethernet`, `Operation::Stats`, sent as
+  `/interface ethernet print stats-detail without-paging` and read in the list form.
+- List fields: a record selection on a field the catalogue marks as a list keeps a record whose
+  comma-separated value holds the selected value, or one of the values, as one whole item.
+  `/log` `topics` is the first, so `select_records(Menu::Log, "topics", &["info"])` keeps the
+  log by topic. `describe` writes such a selection as `topics holds "info"`.
 
 ### Changed
 

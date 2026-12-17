@@ -202,7 +202,8 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemPackage,
             Menu::SystemDeviceMode,
             Menu::SystemHistory,
-            Menu::SystemHealth
+            Menu::SystemHealth,
+            Menu::SystemResourceCpu
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.
@@ -306,6 +307,34 @@ fn a_record_selection_keeps_records_by_equality_or_one_of() {
     assert!(
         none.describe()
             .contains("selects fields: /ip/address: address\n")
+    );
+}
+
+/// A record selection on `topics` of `/log`, a list field, keeps a record whose list holds
+/// the value as one whole item: `info` keeps `system,info`, not `information`.
+#[test]
+fn a_record_selection_on_a_list_field_matches_whole_items() {
+    let log = "\
+ 0   time=2026-12-01 10:00:00 topics=system,info message=\"example\" \r
+\r
+ 1   time=2026-12-01 10:00:01 topics=information message=\"example\" \r
+";
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Log)
+        .select_records(Menu::Log, "topics", &["info"])
+        .build()
+        .unwrap();
+    let reply = read(&policy, Menu::Log, out(log)).unwrap();
+    let topics: Vec<&str> = reply
+        .rows()
+        .iter()
+        .filter_map(|r| r.text("topics"))
+        .collect();
+    assert_eq!(topics, ["system,info"]);
+    assert!(
+        policy
+            .describe()
+            .contains("selects records: /log: topics holds \"info\"")
     );
 }
 
@@ -478,6 +507,23 @@ fn statistics_on_interface_have_their_own_command() {
         policy
             .describe()
             .contains("allows operation: /interface: statistics\n")
+    );
+}
+
+/// Statistics on `/interface/ethernet`, allowed by name: their own command.
+#[test]
+fn statistics_on_ethernet_have_their_own_command() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::InterfaceEthernet)
+        .allow_operation(Menu::InterfaceEthernet, Operation::Stats)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::new(Menu::InterfaceEthernet, Operation::Stats))
+        .unwrap();
+    assert_eq!(
+        authorized.command().as_str(),
+        "/interface ethernet print stats-detail without-paging"
     );
 }
 
@@ -671,6 +717,11 @@ fn the_status_filter_also_holds_the_status_operations() {
         policy
             .operations(Menu::InterfaceEthernet)
             .contains(&Operation::Monitor)
+    );
+    assert!(
+        policy
+            .operations(Menu::InterfaceEthernet)
+            .contains(&Operation::Stats)
     );
 }
 

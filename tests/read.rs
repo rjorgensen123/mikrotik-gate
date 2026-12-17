@@ -154,6 +154,33 @@ fn the_data_points_read_on_v6_and_v7() {
     assert_eq!(records(&v6)[0].text("from-pool"), Some(""));
 }
 
+/// CONSTRUCTED: `/system resource cpu print detail without-paging` and
+/// `/ip dhcp-server lease print detail without-paging` on v7, each read in the list form.
+#[test]
+fn the_cpu_and_lease_lists_read() {
+    let policy = allowing(&[Menu::SystemResourceCpu, Menu::IpDhcpServerLease]);
+    let cpu = "\
+ 0   cpu=cpu0 load=3% irq=0% disk=0% \r
+\r
+ 1   cpu=cpu1 load=1% irq=0% disk=0% \r
+";
+    let reply = read(&policy, Menu::SystemResourceCpu, out(cpu)).unwrap();
+    assert_eq!(records(&reply).len(), 2);
+    assert_eq!(records(&reply)[1].text("load"), Some("1%"));
+    assert!(reply.records().unwrap().unknown_fields().is_empty());
+
+    let lease = "\
+Flags: X - disabled, R - radius, D - dynamic, B - blocked \r
+ 0 D address=192.168.88.254 mac-address=02:00:00:00:00:01 server=defconf \r
+     status=bound expires-after=9m50s last-seen=10s active-address=192.168.88.254 \r
+     active-mac-address=02:00:00:00:00:01 active-server=defconf host-name=\"example\" \r
+";
+    let reply = read(&policy, Menu::IpDhcpServerLease, out(lease)).unwrap();
+    assert_eq!(records(&reply)[0].flags(), "D");
+    assert_eq!(records(&reply)[0].text("host-name"), Some("example"));
+    assert!(reply.records().unwrap().unknown_fields().is_empty());
+}
+
 /// The console cuts a value longer than the line inside a token: the line is full, and the
 /// rest goes on deeper than the record's fields. It reads as the device's one value, a
 /// quoted one too; a line that ends with a space was broken between words.

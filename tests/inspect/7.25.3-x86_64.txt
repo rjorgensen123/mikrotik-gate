@@ -1065,6 +1065,114 @@ field /system/health voltage6
 field /system/health voltage7
 field /system/health voltage8
 field /system/health voltage9
+path /system/resource/cpu
+command /system/resource/cpu find where
+command /system/resource/cpu get as-string as-string-value number value-name
+command /system/resource/cpu print append as-value brief comments count-only detail file follow follow-only from group-by interval oid on-event order-by proplist show-ids terse timestamp value-list where without-paging
+field /system/resource/cpu about
+field /system/resource/cpu cpu
+field /system/resource/cpu disk
+field /system/resource/cpu irq
+field /system/resource/cpu load
+path /ip/dhcp-server/lease
+command /ip/dhcp-server/lease add address address-lists agent-circuit-id agent-remote-id allow-dual-stack-queue always-broadcast block-access client-id comment copy-from dhcp-option dhcp-option-set disabled insert-queue-before lease-time mac-address parent-queue queue-type rate-limit routes server use-src-mac
+command /ip/dhcp-server/lease check-status numbers
+command /ip/dhcp-server/lease comment comment numbers
+command /ip/dhcp-server/lease disable numbers
+command /ip/dhcp-server/lease edit number value-name
+command /ip/dhcp-server/lease enable numbers
+command /ip/dhcp-server/lease export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/dhcp-server/lease find where
+command /ip/dhcp-server/lease get as-string as-string-value number value-name
+command /ip/dhcp-server/lease make-static numbers
+command /ip/dhcp-server/lease print active append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/dhcp-server/lease remove numbers
+command /ip/dhcp-server/lease reset address address-lists agent-circuit-id agent-remote-id allow-dual-stack-queue always-broadcast block-access client-id comment dhcp-option dhcp-option-set disabled insert-queue-before lease-time mac-address numbers parent-queue queue-type rate-limit routes server use-src-mac
+command /ip/dhcp-server/lease send-reconfigure numbers
+command /ip/dhcp-server/lease set address address-lists agent-circuit-id agent-remote-id allow-dual-stack-queue always-broadcast block-access client-id comment dhcp-option dhcp-option-set disabled insert-queue-before lease-time mac-address numbers parent-queue queue-type rate-limit routes server use-src-mac
+command /ip/dhcp-server/lease unset numbers value-name
+field /ip/dhcp-server/lease about
+field /ip/dhcp-server/lease active-address
+field /ip/dhcp-server/lease active-agent-circuit-id
+field /ip/dhcp-server/lease active-agent-circuit-id-ascii
+field /ip/dhcp-server/lease active-agent-remote-id
+field /ip/dhcp-server/lease active-agent-remote-id-ascii
+field /ip/dhcp-server/lease active-client-id
+field /ip/dhcp-server/lease active-mac-address
+field /ip/dhcp-server/lease active-server
+field /ip/dhcp-server/lease address
+field /ip/dhcp-server/lease address-lists
+field /ip/dhcp-server/lease age
+field /ip/dhcp-server/lease agent-circuit-id
+field /ip/dhcp-server/lease agent-remote-id
+field /ip/dhcp-server/lease allow-dual-stack-queue
+field /ip/dhcp-server/lease always-broadcast
+field /ip/dhcp-server/lease block-access
+field /ip/dhcp-server/lease blocked
+field /ip/dhcp-server/lease class-id
+field /ip/dhcp-server/lease client-id
+field /ip/dhcp-server/lease comment
+field /ip/dhcp-server/lease dhcp-option
+field /ip/dhcp-server/lease dhcp-option-set
+field /ip/dhcp-server/lease disabled
+field /ip/dhcp-server/lease dynamic
+field /ip/dhcp-server/lease expires-after
+field /ip/dhcp-server/lease host-name
+field /ip/dhcp-server/lease insert-queue-before
+field /ip/dhcp-server/lease last-seen
+field /ip/dhcp-server/lease lease-time
+field /ip/dhcp-server/lease mac-address
+field /ip/dhcp-server/lease parent-queue
+field /ip/dhcp-server/lease queue-type
+field /ip/dhcp-server/lease radius
+field /ip/dhcp-server/lease rate-limit
+field /ip/dhcp-server/lease reconfigure-key
+field /ip/dhcp-server/lease reconfigure-last-sent
+field /ip/dhcp-server/lease reconfigure-status
+field /ip/dhcp-server/lease routes
+field /ip/dhcp-server/lease server
+field /ip/dhcp-server/lease src-mac-address
+field /ip/dhcp-server/lease status
+field /ip/dhcp-server/lease use-src-mac
+absent /interface/wireless/registration-table
+path /interface/wifi/registration-table
+command /interface/wifi/registration-table find where
+command /interface/wifi/registration-table get as-string as-string-value number value-name
+command /interface/wifi/registration-table print append as-value brief comments count-only detail file follow follow-only from group-by interval oid on-event order-by proplist show-ids stats terse timestamp value-list where without-paging
+command /interface/wifi/registration-table remove numbers
+field /interface/wifi/registration-table about
+field /interface/wifi/registration-table auth-type
+field /interface/wifi/registration-table authorized
+field /interface/wifi/registration-table band
+field /interface/wifi/registration-table bytes
+field /interface/wifi/registration-table dhcp-address
+field /interface/wifi/registration-table dhcp-hostname
+field /interface/wifi/registration-table eap-identity
+field /interface/wifi/registration-table eap-username
+field /interface/wifi/registration-table interface
+field /interface/wifi/registration-table last-activity
+field /interface/wifi/registration-table mac-address
+field /interface/wifi/registration-table mfp
+field /interface/wifi/registration-table mld-interfaces
+field /interface/wifi/registration-table mld-link-addresses
+field /interface/wifi/registration-table packets
+field /interface/wifi/registration-table rx-bits-per-second
+field /interface/wifi/registration-table rx-bits-per-second-per-link
+field /interface/wifi/registration-table rx-bytes-per-link
+field /interface/wifi/registration-table rx-packets-per-link
+field /interface/wifi/registration-table rx-rate
+field /interface/wifi/registration-table rx-rate-per-link
+field /interface/wifi/registration-table signal
+field /interface/wifi/registration-table signal-per-link
+field /interface/wifi/registration-table ssid
+field /interface/wifi/registration-table tx-bits-per-second
+field /interface/wifi/registration-table tx-bits-per-second-per-link
+field /interface/wifi/registration-table tx-bytes-per-link
+field /interface/wifi/registration-table tx-packets-per-link
+field /interface/wifi/registration-table tx-rate
+field /interface/wifi/registration-table tx-rate-per-link
+field /interface/wifi/registration-table uptime
+field /interface/wifi/registration-table vlan-id
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers

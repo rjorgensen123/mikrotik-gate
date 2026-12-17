@@ -20,10 +20,11 @@
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
 //! - **Operations per menu.** Allowing a menu allows listing it. Any other operation the
-//!   catalogue gives the menu — statistics for `/interface`, monitoring once for
-//!   `/interface/ethernet`, `/interface` and `/interface/bonding` — is allowed by name, for one
-//!   menu the filter also allows ([`PolicyBuilder::allow_operation`]); a branch allows
-//!   listing, nothing more. The open policy allows every operation the catalogue gives.
+//!   catalogue gives the menu — statistics for `/interface` and `/interface/ethernet`,
+//!   monitoring once for `/interface/ethernet`, `/interface` and `/interface/bonding` — is
+//!   allowed by name, for one menu the filter also allows
+//!   ([`PolicyBuilder::allow_operation`]); a branch allows listing, nothing more. The open
+//!   policy allows every operation the catalogue gives.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
@@ -52,27 +53,36 @@ use crate::wire::printable;
 const COMMENT: &str = "comment";
 
 /// What a filter selects in one menu: the fields it reads, and the conditions a record
-/// meets to be kept, each a field and the values it may equal.
+/// meets to be kept, each a field, the values it may equal, and whether the field is a list
+/// the catalogue marks, whose items are compared one by one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Selection {
     fields: Option<BTreeSet<&'static str>>,
-    records: Vec<(&'static str, Vec<String>)>,
+    records: Vec<(&'static str, Vec<String>, bool)>,
 }
 
 impl Selection {
     /// The records of `raw` that meet every record condition, in their order, each with
     /// only the selected fields — and its comment only when the selection names it. The
-    /// flags are kept. Without a field selection every field is kept.
+    /// flags are kept. Without a field selection every field is kept. A condition on a list
+    /// field holds when one comma-separated item of the value equals a selected value; on
+    /// any other field, when the whole value does.
     pub(crate) fn apply(&self, raw: Vec<RawRecord>) -> Vec<RawRecord> {
         raw.into_iter()
             .filter(|record| {
-                self.records.iter().all(|(field, values)| {
+                self.records.iter().all(|(field, values, list)| {
                     record
                         .fields
                         .iter()
                         .find(|(name, _)| name == field)
                         .is_some_and(|(_, value)| {
-                            values.iter().any(|v| v.as_bytes() == value.as_slice())
+                            values.iter().any(|v| {
+                                if *list {
+                                    value.split(|b| *b == b',').any(|item| item == v.as_bytes())
+                                } else {
+                                    v.as_bytes() == value.as_slice()
+                                }
+                            })
                         })
                 })
             })
@@ -352,7 +362,7 @@ impl Policy {
         self.selections.get(&menu).map_or_else(Vec::new, |s| {
             s.records
                 .iter()
-                .map(|(field, values)| (*field, values.iter().map(String::as_str).collect()))
+                .map(|(field, values, _)| (*field, values.iter().map(String::as_str).collect()))
                 .collect()
         })
     }
@@ -563,15 +573,18 @@ impl Policy {
                     }
                 );
             }
-            for (field, values) in &selection.records {
+            for (field, values, list) in &selection.records {
                 let quoted: Vec<String> = values
                     .iter()
                     .map(|v| format!("\"{}\"", printable(v)))
                     .collect();
-                let condition = match quoted.as_slice() {
-                    [one] => format!("{field} = {one}"),
-                    [] => format!("{field} is one of nothing"),
-                    many => format!("{field} is one of {}", many.join(", ")),
+                let condition = match (quoted.as_slice(), list) {
+                    ([one], false) => format!("{field} = {one}"),
+                    ([one], true) => format!("{field} holds {one}"),
+                    ([], false) => format!("{field} is one of nothing"),
+                    ([], true) => format!("{field} holds one of nothing"),
+                    (many, false) => format!("{field} is one of {}", many.join(", ")),
+                    (many, true) => format!("{field} holds one of {}", many.join(", ")),
                 };
                 let _ = writeln!(out, "selects records: {menu}: {condition}");
             }
@@ -603,8 +616,8 @@ impl PolicyBuilder {
     }
 
     /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
-    /// [`Menu::Interface`], or monitoring once: [`Operation::Monitor`] on
-    /// [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
+    /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], or monitoring once:
+    /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
     /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`]. `menu` must be one the policy allows, named or in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
     /// [`PolicyError::OperationNotAllowed`]. Allowing a menu, or a branch, allows listing,
@@ -627,7 +640,10 @@ impl PolicyBuilder {
     }
 
     /// Keep only the records of `menu` whose `field` equals one of `values`, exactly as
-    /// the device wrote it; one value is equality. A record without the field is not kept.
+    /// the device wrote it; one value is equality. For a field the catalogue marks as a
+    /// comma-separated list — `topics` of [`Menu::Log`] — a record is kept when its list holds
+    /// one of `values` as one whole item: `info` keeps `system,info`, not `information`. A
+    /// record without the field is not kept.
     /// A selection that keeps no record gives an empty reply. `menu` must be one the policy
     /// allows, and `field` one of its [`Menu::ordinary_fields`]: a selection on a secret
     /// field fails to build. Called again for the same menu, a record is kept when it meets
@@ -718,11 +734,12 @@ impl PolicyBuilder {
             {
                 return Err(PolicyError::UnknownField(menu, field));
             }
+            let list = menu.list_fields().contains(&field);
             selections
                 .entry(menu)
                 .or_default()
                 .records
-                .push((field, values));
+                .push((field, values, list));
         }
         if let Some((menu, operation)) = self
             .operations
@@ -755,7 +772,7 @@ impl PolicyBuilder {
 #[cfg(test)]
 mod tests {
     use super::{Access, Judged, Policy};
-    use crate::catalogue::{Menu, Platform, Shape, Variants, variant};
+    use crate::catalogue::{Menu, Platform};
     use crate::error::PolicyError;
     use crate::reply::{Absence, Reply};
     use crate::session::Request;
@@ -768,25 +785,20 @@ mod tests {
             .unwrap()
     }
 
-    /// A menu whose entry holds no v6 variant gives, on a v6 device, the absent outcome
-    /// with the version as its reason, and no command: nothing is sent.
+    /// `/interface/wifi/registration-table` holds no v6 variant: on a v6 device it gives the
+    /// absent outcome with the version as its reason, and no command, so nothing is sent.
     #[test]
     fn a_menu_not_on_the_major_version_is_absent_and_nothing_is_sent() {
-        static ONLY_V7: Variants = Variants::PerMajor {
-            v6: None,
-            v7: Some(variant("/routing/bgp/session", Shape::List, &[], &[])),
-        };
-        let policy = allowing(&[Menu::RoutingBgpSession]);
-        let request = Request::list(Menu::RoutingBgpSession);
-        match policy.judge(request.clone(), &ONLY_V7, Some(6), None) {
-            Ok(Judged::Absent(reply)) => assert_eq!(
-                reply,
-                Reply::Absent(Menu::RoutingBgpSession, Absence::Version(6))
-            ),
+        let menu = Menu::InterfaceWifiRegistrationTable;
+        let policy = allowing(&[menu]);
+        match policy.authorize_on(Request::list(menu), Some(6), None) {
+            Ok(Judged::Absent(reply)) => {
+                assert_eq!(reply, Reply::Absent(menu, Absence::Version(6)));
+            }
             other => panic!("expected the absent outcome, got {other:?}"),
         }
         assert!(matches!(
-            policy.judge(request, &ONLY_V7, Some(7), None),
+            policy.authorize_on(Request::list(menu), Some(7), None),
             Ok(Judged::Send(_))
         ));
     }

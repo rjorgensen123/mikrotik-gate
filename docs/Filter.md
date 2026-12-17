@@ -59,8 +59,8 @@ receive none from a v7 device.
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
   `/system/routerboard`, `/system/ntp/key`, `/system/license`, `/system/package`,
-  `/system/device-mode`, `/system/history` and `/system/health`, and never `/system/backup`,
-  `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
+  `/system/device-mode`, `/system/history`, `/system/health` and `/system/resource/cpu`, and
+  never `/system/backup`, `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
@@ -101,7 +101,8 @@ let policy = Policy::builder(Access::ReadOnly)
 
 The catalogue says which read operations each menu has: listing, which every menu has but
 `/system/backup`, which the device cannot print and which has no read under any policy,
-statistics for `/interface` (`print stats-detail without-paging`), and monitoring once, which
+statistics for `/interface` and `/interface/ethernet` (`print stats-detail without-paging`), and
+monitoring once, which
 names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<name>" once`),
 `Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
 `Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`).
@@ -138,7 +139,9 @@ the selected records, remove the fields outside the selection, then redact.
   `comment`. A secret field in the selection is still redacted unless the filter shows secrets
   for the menu.
 - **A record selection** keeps the records whose ordinary field equals a value, or one of a
-  list, exactly as the device wrote it. A selection on a secret field fails to build, so which
+  list, exactly as the device wrote it. On a field the catalogue marks as a comma-separated
+  list, `topics` of `/log`, it keeps the records whose list holds the value, or one of the
+  values, as one whole item: `info` keeps `system,info`, not `information`. A selection on a secret field fails to build, so which
   records come back never tells a secret. One that keeps no record gives an empty reply.
 - **The open policy has no selections.** A program that wants less builds a filter.
 

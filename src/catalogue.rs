@@ -17,9 +17,11 @@
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which read operations it has: listing, which every menu has but `/system/backup`, which
-//!   the device cannot print, statistics for `/interface`, and monitoring once, which names
-//!   its target ([`Target`]), for `/interface/ethernet`, `/interface` and
-//!   `/interface/bonding` ([`Operation`]).
+//!   the device cannot print, statistics for `/interface` and `/interface/ethernet`, and
+//!   monitoring once, which names its target ([`Target`]), for `/interface/ethernet`,
+//!   `/interface` and `/interface/bonding` ([`Operation`]);
+//! - which of its fields hold a comma-separated list, which a record selection compares item
+//!   by item: `topics` of `/log`.
 //!
 //! Where a menu's path or output form differs between v6 and v7, its entry holds one for
 //! each major version, and the menu is the same typed value to the consumer. A session
@@ -124,6 +126,18 @@ pub enum Menu {
     /// (CHR among them); one record on v6, on every platform. The methods of [`Menu`]
     /// describe the v7 hardware entry.
     SystemHealth,
+    /// `/system/resource/cpu` — the load of each CPU core.
+    SystemResourceCpu,
+    /// `/ip/dhcp-server/lease` — the DHCP server's leases.
+    IpDhcpServerLease,
+    /// `/interface/wireless/registration-table` — the clients registered to the wireless
+    /// interfaces, and on a station the access point it is registered to. May be absent (path
+    /// word `wireless`): the menu comes with the wireless package.
+    InterfaceWirelessRegistrationTable,
+    /// `/interface/wifi/registration-table` — the clients registered to the Wi-Fi interfaces.
+    /// v7 only: on v6 it gives the absent outcome without asking the device. May be absent on
+    /// v7 (path word `wifi`).
+    InterfaceWifiRegistrationTable,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -417,6 +431,8 @@ struct Entry {
     lists: bool,
     /// The read operations the menu has beyond listing.
     operations: &'static [Operation],
+    /// The fields whose value is a comma-separated list of items.
+    list_fields: &'static [&'static str],
 }
 
 const ACCOUNTS: &str = "the device's own access control: passwords, the keys that log in, and \
@@ -993,6 +1009,162 @@ const HEALTH_X86_FIELDS: &[&str] = &[
     "state-after-reboot",
 ];
 
+/// The fields of `/system/resource/cpu`, from the saved 7.25.3 tree.
+const CPU_FIELDS: &[&str] = &["cpu", "disk", "irq", "load"];
+
+/// The ordinary fields of `/ip/dhcp-server/lease`, from the saved 7.25.3 tree.
+const DHCP_LEASE_FIELDS: &[&str] = &[
+    "active-address",
+    "active-agent-circuit-id",
+    "active-agent-circuit-id-ascii",
+    "active-agent-remote-id",
+    "active-agent-remote-id-ascii",
+    "active-client-id",
+    "active-mac-address",
+    "active-server",
+    "address",
+    "address-lists",
+    "age",
+    "agent-circuit-id",
+    "agent-remote-id",
+    "allow-dual-stack-queue",
+    "always-broadcast",
+    "block-access",
+    "blocked",
+    "class-id",
+    "client-id",
+    "dhcp-option",
+    "dhcp-option-set",
+    "disabled",
+    "dynamic",
+    "expires-after",
+    "host-name",
+    "insert-queue-before",
+    "last-seen",
+    "lease-time",
+    "mac-address",
+    "parent-queue",
+    "queue-type",
+    "radius",
+    "rate-limit",
+    "reconfigure-last-sent",
+    "reconfigure-status",
+    "routes",
+    "server",
+    "src-mac-address",
+    "status",
+    "use-src-mac",
+];
+
+/// The fields of `/interface/wireless/registration-table` in MikroTik's manual.
+const WIRELESS_REGISTRATION_FIELDS: &[&str] = &[
+    "interface",
+    "radio-name",
+    "mac-address",
+    "ap",
+    "wds",
+    "bridge",
+    "rx-rate",
+    "tx-rate",
+    "packets",
+    "bytes",
+    "frames",
+    "frame-bytes",
+    "hw-frames",
+    "hw-frame-bytes",
+    "packed-frames",
+    "packed-bytes",
+    "tx-frames-timed-out",
+    "uptime",
+    "last-activity",
+    "signal-strength",
+    "signal-to-noise",
+    "signal-strength-ch0",
+    "signal-strength-ch1",
+    "signal-strength-ch2",
+    "signal-strength-ch3",
+    "tx-signal-strength-ch0",
+    "tx-signal-strength-ch1",
+    "tx-signal-strength-ch2",
+    "tx-signal-strength-ch3",
+    "evm-ch0",
+    "evm-ch1",
+    "evm-ch2",
+    "evm-ch3",
+    "tx-evm-ch0",
+    "tx-evm-ch1",
+    "tx-evm-ch2",
+    "tx-evm-ch3",
+    "strength-at-rates",
+    "tx-signal-strength",
+    "tx-ccq",
+    "rx-ccq",
+    "p-throughput",
+    "ack-timeout",
+    "distance",
+    "nstreme",
+    "nstreme-plus",
+    "framing-mode",
+    "framing-limit",
+    "framing-current-size",
+    "routeros-version",
+    "last-ip",
+    "ap-tx-limit",
+    "client-tx-limit",
+    "802.1x-port-enabled",
+    "authentication-type",
+    "encryption",
+    "group-encryption",
+    "management-protection",
+    "compression",
+    "wmm-enabled",
+    "wmm-ps-enabled",
+    "tx-rate-set",
+    "vlan-id",
+    "tdma-timing-offset",
+    "tdma-tx-size",
+    "tdma-rx-size",
+    "tdma-retx",
+    "tdma-winfull",
+    "eap-identity",
+];
+
+/// The fields of `/interface/wifi/registration-table`, from the saved 7.25.3 tree.
+const WIFI_REGISTRATION_FIELDS: &[&str] = &[
+    "auth-type",
+    "authorized",
+    "band",
+    "bytes",
+    "dhcp-address",
+    "dhcp-hostname",
+    "eap-identity",
+    "eap-username",
+    "interface",
+    "last-activity",
+    "mac-address",
+    "mfp",
+    "mld-interfaces",
+    "mld-link-addresses",
+    "packets",
+    "rx-bits-per-second",
+    "rx-bits-per-second-per-link",
+    "rx-bytes-per-link",
+    "rx-packets-per-link",
+    "rx-rate",
+    "rx-rate-per-link",
+    "signal",
+    "signal-per-link",
+    "ssid",
+    "tx-bits-per-second",
+    "tx-bits-per-second-per-link",
+    "tx-bytes-per-link",
+    "tx-packets-per-link",
+    "tx-rate",
+    "tx-rate-per-link",
+    "uptime",
+    "vlan-id",
+];
+
 pub(crate) const fn variant(
     path: &'static str,
     shape: Shape,
@@ -1020,6 +1192,7 @@ const fn allowable(
         variants: Variants::Same(variant(path, shape, may_be_absent, ordinary)),
         lists: true,
         operations: &[],
+        list_fields: &[],
     }
 }
 
@@ -1031,6 +1204,7 @@ const fn allowable_per_major(menu: Menu, v6: Option<Variant>, v7: Option<Variant
         variants: Variants::PerMajor { v6, v7 },
         lists: true,
         operations: &[],
+        list_fields: &[],
     }
 }
 
@@ -1041,6 +1215,7 @@ const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
         variants: Variants::Same(variant(path, Shape::List, &[], &[])),
         lists: true,
         operations: &[],
+        list_fields: &[],
     }
 }
 
@@ -1078,7 +1253,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Stats, Operation::Monitor],
         ..allowable(
             Menu::InterfaceEthernet,
             "/interface/ethernet",
@@ -1175,7 +1350,11 @@ const CATALOGUE: &[Entry] = &[
         &[],
         HISTORY_FIELDS,
     ),
-    allowable(Menu::Log, "/log", Shape::List, &[], LOG_FIELDS),
+    // `topics` is a comma-separated list of the log line's topics.
+    Entry {
+        list_fields: &["topics"],
+        ..allowable(Menu::Log, "/log", Shape::List, &[], LOG_FIELDS)
+    },
     allowable(
         Menu::InterfaceBridgeHost,
         "/interface/bridge/host",
@@ -1242,7 +1421,39 @@ const CATALOGUE: &[Entry] = &[
         },
         lists: true,
         operations: &[],
+        list_fields: &[],
     },
+    allowable(
+        Menu::SystemResourceCpu,
+        "/system/resource/cpu",
+        Shape::List,
+        &[],
+        CPU_FIELDS,
+    ),
+    allowable(
+        Menu::IpDhcpServerLease,
+        "/ip/dhcp-server/lease",
+        Shape::List,
+        &[],
+        DHCP_LEASE_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceWirelessRegistrationTable,
+        "/interface/wireless/registration-table",
+        Shape::List,
+        &["wireless"],
+        WIRELESS_REGISTRATION_FIELDS,
+    ),
+    allowable_per_major(
+        Menu::InterfaceWifiRegistrationTable,
+        None,
+        Some(variant(
+            "/interface/wifi/registration-table",
+            Shape::List,
+            &["wifi"],
+            WIFI_REGISTRATION_FIELDS,
+        )),
+    ),
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -1319,6 +1530,10 @@ impl Menu {
         Menu::RoutingOspfNeighbor,
         Menu::RoutingBgpSession,
         Menu::SystemHealth,
+        Menu::SystemResourceCpu,
+        Menu::IpDhcpServerLease,
+        Menu::InterfaceWirelessRegistrationTable,
+        Menu::InterfaceWifiRegistrationTable,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -1391,6 +1606,12 @@ impl Menu {
             .collect()
     }
 
+    /// The menu's fields whose value is a comma-separated list of items: a record selection
+    /// on one keeps a record whose list holds a selected value as one whole item.
+    pub(crate) fn list_fields(self) -> &'static [&'static str] {
+        self.entry().list_fields
+    }
+
     /// Whether the menu has `operation`.
     pub(crate) fn gives(self, operation: Operation) -> bool {
         let entry = self.entry();
@@ -1439,8 +1660,9 @@ impl Menu {
     /// that version or platform: `routerboard` for `/system/routerboard`; `ipv6` and
     /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
     /// `key` for `/system/ntp/key`; `device-mode` for `/system/device-mode`; `ipv6` for
-    /// `/ipv6/route`; `zerotier` for `/zerotier`. Empty for every other menu: no other menu
-    /// can give the absent outcome from the device's error.
+    /// `/ipv6/route`; `wireless` for `/interface/wireless/registration-table`; `wifi` for
+    /// `/interface/wifi/registration-table`; `zerotier` for `/zerotier`. Empty for every other
+    /// menu: no other menu can give the absent outcome from the device's error.
     pub fn may_be_absent(self) -> &'static [&'static str] {
         self.described().may_be_absent()
     }

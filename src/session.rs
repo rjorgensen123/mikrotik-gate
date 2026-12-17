@@ -92,7 +92,7 @@ impl Facts {
 }
 
 /// A read operation, one the catalogue gives the menu: listing, which every menu has but
-/// `/system/backup`, which has none, statistics, for the menus the catalogue names — `/interface` —, and monitoring once, which
+/// `/system/backup`, which has none, statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —, and monitoring once, which
 /// names its target ([`Target`]): `/interface/ethernet`, `/interface` and
 /// `/interface/bonding`. A filter's selections then narrow what is returned. These are the
 /// operations it holds today; none takes an argument but its target, and a write goes through
