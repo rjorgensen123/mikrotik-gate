@@ -140,6 +140,18 @@ Every notable change to this crate is recorded here. The format follows
   column taking the rest of the row, and an optional summary line of `name=value` pairs, read as
   a record of its own and given by `Records::summary`. Another header, a second header line, a
   blank line, or a run that overlaps no name or two is a protocol error.
+- Actions, starting with resetting an interface's counters: `Operation::ResetCounters` on
+  `/interface`, made with `Request::reset_counters(menu, target)`, sent as
+  `/interface reset-counters "<name>"` and read in the empty form: no output when it succeeds, a
+  reply with no records; any other output is a protocol error, and the device's refusal a
+  device error. Each operation has a class, `Operation::class`: `Class::Reads`,
+  `SendsTraffic`, `ChangesState` or `TakesDeviceAway`; the last two are actions and need the
+  writing level. A filter at read-only that allows an action fails to build with
+  `PolicyError::NeedsWritingLevel`; the open policy at read-only refuses one for its level,
+  `PolicyError::RefusedForLevel(menu, Some(operation))`, and leaves the actions out of
+  `operations` and `describe`. `Named::Actions`, at the writing level, holds everything
+  `Named::Diagnostics` does and every action that changes state. The device account needs the
+  `write` policy for it.
 
 ### Changed
 
@@ -173,6 +185,10 @@ Every notable change to this crate is recorded here. The format follows
   open policy, and `PolicyError::AccessNotImplemented` is gone. Reads under it are as under
   read-only; the level leads to the write call. Code that matched the removed variant drops that
   arm.
+- **Breaking:** `PolicyError::RefusedForLevel` carries the operation refused for its level,
+  `RefusedForLevel(Menu, Option<Operation>)`: `None` for the write call, `Some` for an action.
+- The text of a `DeviceError` says the device refused the request for the menu, where it said the
+  read: an action is not a read.
 
 ## [0.2.0-rc4]
 

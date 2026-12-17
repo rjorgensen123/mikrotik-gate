@@ -39,8 +39,10 @@ let policy = Policy::builder(Access::ReadOnly)
 ```
 
 A policy builds at `Access::ReadOnly` and at `Access::ReadWrite`, the writing level. `ReadWrite`
-leads to `Session::write`, which answers that writing is not implemented yet; its reads are as
-under `ReadOnly`, and it is never silently downgraded.
+covers actions — an operation whose `class()` is `Class::ChangesState` or
+`Class::TakesDeviceAway`, such as `Operation::ResetCounters` — and leads to `Session::write`,
+which answers that writing is not implemented yet; its reads are as under `ReadOnly`, and it is
+never silently downgraded.
 
 | The rule | What happens otherwise |
 |---|---|
@@ -50,6 +52,7 @@ under `ReadOnly`, and it is never silently downgraded.
 | A selection names a field the catalogue knows for the menu | `PolicyError::UnknownField`, at build |
 | Records are selected by an ordinary field, never a secret one | `PolicyError::RecordSelectionOnSecretField`, at build |
 | An operation beyond listing is allowed only for a menu the policy allows, and only where the catalogue gives it | `PolicyError::OperationNotAllowed`, at build |
+| An action is allowed only in a filter at `Access::ReadWrite` | `PolicyError::NeedsWritingLevel`, at build |
 | A menu the policy selects records in is not also counted: the count would tell how many records the selection leaves out | `PolicyError::CountUnderRecordSelection`, at build |
 
 RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
@@ -85,8 +88,11 @@ menu that is not under the floor; `Named::Status` allows the same, and every sta
 catalogue gives a menu that is not under the floor, so it also allows `/ip/firewall/connection`,
 which is counted only. A record selection in a menu `Named::Status` counts, `/ip/route` or
 `/ipv6/route`, fails to build. `Named::Diagnostics` allows what `Named::Status` allows, and every
-diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`. All three are read-only,
-and filled from the catalogue when `Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
+diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`. These three are
+read-only. `Named::Actions` allows what `Named::Diagnostics` allows, and every action that changes
+state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Access::ReadWrite`; it
+never allows an action that takes the device away. All four are filled from the catalogue when
+`Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
 narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
 hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
 after the access level.
@@ -103,7 +109,7 @@ let policy = Policy::builder(Access::ReadOnly)
     .unwrap();
 ```
 
-The catalogue says which read operations each menu has: listing, which every menu has but
+The catalogue says which operations each menu has: listing, which every menu has but
 `/system/backup`, which the device cannot print and which has no read under any policy, and
 `/ip/firewall/connection`, which is counted only, statistics for `/interface` and
 `/interface/ethernet` (`print stats-detail without-paging`), monitoring once, which
@@ -115,13 +121,18 @@ counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/c
 `/ping` on v6: its one operation is the diagnostic `Operation::Ping`
 (`/tool ping "<address>" count=<n>` on v7), which names an address and a count, and it has no
 listing. A filter allows it by name, `allow(Menu::Ping)` and
-`allow_operation(Menu::Ping, Operation::Ping)`.
+`allow_operation(Menu::Ping, Operation::Ping)`. The action `Operation::ResetCounters` for
+`/interface` (`reset-counters "<name>"`) names its target, and a filter allows it by name only at
+`Access::ReadWrite`; at `Access::ReadOnly` the filter fails to build,
+`PolicyError::NeedsWritingLevel`.
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.
 - **A branch allows listing its menus**, nothing more: `Branch::Ip` gives
   `/ip/firewall/connection` nothing.
-- **The open policy** allows every operation the catalogue gives each menu.
+- **The open policy** allows every operation the catalogue gives each menu; at `ReadOnly` it
+  refuses an action for its level, `PolicyError::RefusedForLevel` with the operation, before
+  anything is sent.
 - **A request for an operation the policy does not allow** is refused like a menu it does not
   allow, `PolicyError::NotAllowed`, before anything is sent.
 - **A request for an operation that names a target, without one**, is refused,
@@ -193,9 +204,10 @@ filter that was hard to write. `is_all_free()` says it is the open policy, and `
 
 What it lifts: default-deny, the floor menus, and the redaction of fields. What still holds:
 
-- the access level: `all_free(Access::ReadWrite)` builds, as `build` does, and leads to
-  `Session::write`, which answers that writing is not implemented yet;
-- the typed request: catalogue menus and the read operations the catalogue gives them, with no
+- the access level: `all_free(Access::ReadOnly)` refuses an action for its level,
+  `PolicyError::RefusedForLevel`; `all_free(Access::ReadWrite)` builds, as `build` does, sends
+  an action, and leads to `Session::write`, which answers that writing is not implemented yet;
+- the typed request: catalogue menus and the operations the catalogue gives them, with no
   argument but a checked target and no command text;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream;

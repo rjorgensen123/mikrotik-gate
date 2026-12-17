@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::*;
 use mikrotik_gate::{
     Absence, Access, DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, Operation, Output,
-    OutputEnd, Policy, Reply, Request, Value,
+    OutputEnd, Policy, Reply, Request, Target, Value,
 };
 
 const DATA_POINTS: &[Menu] = &[
@@ -236,6 +236,47 @@ fn a_count_in_another_form_fails() {
             Err(GateError::Protocol(e)) => assert_eq!(e.detail, detail, "{text:?}"),
             other => panic!("{text:?}: expected a Protocol error, got {other:?}"),
         }
+    }
+}
+
+/// `/interface reset-counters "ether1"`, with CONSTRUCTED `text` on standard output, read as
+/// the session reads it.
+fn reset_counters(text: &str) -> Result<Reply, GateError> {
+    let policy = Policy::all_free(Access::ReadWrite).unwrap();
+    let authorized = policy
+        .authorize(Request::reset_counters(
+            Menu::Interface,
+            Target::new("ether1").unwrap(),
+        ))
+        .unwrap();
+    let output = Output::new(
+        authorized.command(),
+        text.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    authorized.read(output)
+}
+
+/// CONSTRUCTED: an action that prints nothing, with exit status 0, is a reply with no
+/// records.
+#[test]
+fn an_action_with_no_output_is_a_reply_with_no_records() {
+    let reply = reset_counters("").unwrap();
+    assert!(records(&reply).is_empty());
+    assert_eq!(reply.records().unwrap().summary(), None);
+}
+
+/// CONSTRUCTED: an action whose output is one line is a `Protocol` error.
+#[test]
+fn an_action_with_output_fails() {
+    match reset_counters("done\r\n") {
+        Err(GateError::Protocol(e)) => assert_eq!(
+            e.detail,
+            "output where the action prints nothing when it succeeds"
+        ),
+        other => panic!("expected a Protocol error, got {other:?}"),
     }
 }
 

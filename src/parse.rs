@@ -2,7 +2,7 @@
 //! The strict parser for RouterOS console output. Crate-internal, and kept in this one
 //! module so the forms it reads can be adjusted without touching anything else.
 //!
-//! It reads four forms (`DEVELOPMENT.md` says why these):
+//! It reads five forms (`DEVELOPMENT.md` says why these):
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
@@ -40,6 +40,8 @@
 //!   column takes the rest of the row. Each row is one record, its fields named by the
 //!   header; the summary is a record of its own. Another header, a second header line, a
 //!   blank line, a run that overlaps no name or two, or two runs in one column fail.
+//! - **The empty form**, an action's success: no output at all, read as no records. Any
+//!   output fails, a line end alone included.
 //!
 //! And it recognises a small set of the console's own error lines
 //! ([`device_message`]).
@@ -1144,6 +1146,22 @@ pub(crate) fn parse_count(out: &[u8]) -> Result<Parsed, Failure> {
             ..RawRecord::default()
         }],
         summary: None,
+    })
+}
+
+/// Read the empty form: an action's success, no output at all. It gives no records; any
+/// output, a line end alone included, fails.
+pub(crate) fn parse_empty(out: &[u8]) -> Result<Parsed, Failure> {
+    if out.is_empty() {
+        return Ok(Parsed::default());
+    }
+    Err(Failure {
+        reason: "output where the action prints nothing when it succeeds",
+        accepted: Vec::new(),
+        at: 0,
+        line: 0,
+        starts: Vec::new(),
+        stop: 0,
     })
 }
 

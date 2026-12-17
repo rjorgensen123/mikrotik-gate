@@ -16,13 +16,14 @@
 //! - whether it may be absent on some versions or platforms, and which path words the
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
-//! - which read operations it has: listing, which every menu has but `/system/backup`, which
+//! - which operations it has: listing, which every menu has but `/system/backup`, which
 //!   the device cannot print, `/ip/firewall/connection`, which is counted only, and
 //!   [`Menu::Ping`], statistics for `/interface` and `/interface/ethernet`, monitoring once,
 //!   which names its target ([`Target`](crate::Target)), for `/interface/ethernet`,
 //!   `/interface` and `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
-//!   `/ip/firewall/connection`, and the diagnostic `ping`, the one operation of
+//!   `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
 //!   [`Menu::Ping`], a command without a menu of its own — `/tool/ping` on v7, `/ping` on v6
+//!   —, and the action `reset-counters` for `/interface`, which names its target
 //!   ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
@@ -250,7 +251,8 @@ impl Variant {
     /// The command line for `operation`: the path with spaces, the fixed words of the
     /// operation and the output form, and, for an operation that names a target, the checked
     /// values of `argument` where the operation puts them: a monitoring operation's target,
-    /// and `ping`'s address, each in double quotes, and `ping`'s count. `None` for an
+    /// `reset-counters`' target and `ping`'s address, each in double quotes, and `ping`'s
+    /// count. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
     pub(crate) fn command_for(
@@ -281,12 +283,13 @@ impl Variant {
                 }
                 _ => return None,
             },
+            (Operation::ResetCounters, _) => format!("/{words} reset-counters {}", quoted()?),
         })
     }
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
     /// for statistics, the properties form for monitoring once, the count form for counting,
-    /// the table form with `ping`'s header for `ping`.
+    /// the table form with `ping`'s header for `ping`, the empty form for `reset-counters`.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -296,6 +299,7 @@ impl Variant {
             }
             Operation::Count => Form::Count,
             Operation::Ping => Form::Table(PING_HEADER),
+            Operation::ResetCounters => Form::Empty,
         }
     }
 }
@@ -311,6 +315,8 @@ pub(crate) enum Form {
     /// The table form: a header line of exactly these column names, in this order, then one
     /// row per line, then an optional last line of `name=value` pairs, the summary.
     Table(&'static [&'static str]),
+    /// The empty form, an action's success: no output at all.
+    Empty,
 }
 
 /// The header `ping` prints, the column names in their order, as MikroTik's manual shows it
@@ -492,7 +498,7 @@ struct Entry {
     /// Whether the menu has listing: every menu but `/system/backup`, which the device
     /// cannot print, and `/ip/firewall/connection`, which is counted only.
     lists: bool,
-    /// The read operations the menu has beyond listing.
+    /// The operations the menu has beyond listing.
     operations: &'static [Operation],
     /// The fields whose value is a comma-separated list of items.
     list_fields: &'static [&'static str],
@@ -1306,7 +1312,11 @@ const CATALOGUE: &[Entry] = &[
         ROUTERBOARD_FIELDS,
     ),
     Entry {
-        operations: &[Operation::Stats, Operation::MonitorTraffic],
+        operations: &[
+            Operation::Stats,
+            Operation::MonitorTraffic,
+            Operation::ResetCounters,
+        ],
         ..allowable(
             Menu::Interface,
             "/interface",
@@ -1688,8 +1698,8 @@ impl Menu {
         &self.entry().variants
     }
 
-    /// The read operations the menu has: listing, where it has it, then those its entry
-    /// gives beyond it.
+    /// The operations the menu has: listing, where it has it, then those its entry gives
+    /// beyond it.
     pub(crate) fn operations(self) -> Vec<Operation> {
         let entry = self.entry();
         entry
@@ -2072,15 +2082,26 @@ mod inspect_trees {
         }
     }
 
+    /// The name the tree gives the target in quotes of `operation`, an operation of a menu,
+    /// where the check holds it to that argument: `numbers` for `reset-counters`. `None` for
+    /// an operation whose target in quotes is left out.
+    fn target_argument(operation: Operation) -> Option<&'static str> {
+        match operation {
+            Operation::ResetCounters => Some("numbers"),
+            _ => None,
+        }
+    }
+
     /// The command and the argument names of `line`, a command line the catalogue builds
     /// for `path`: the word after the path's words, then each further word, the target in
-    /// quotes left out and an argument's value after `=` left off. For the operation of a
-    /// command entry, `entry_argument` names the value in quotes, and the command is the
-    /// path's last word.
+    /// quotes left out unless `target` names it, and an argument's value after `=` left off.
+    /// For the operation of a command entry, `entry_argument` names the value in quotes, and
+    /// the command is the path's last word.
     fn command_words(
         path: &str,
         line: &str,
         entry_argument: Option<&str>,
+        target: Option<&str>,
     ) -> (String, BTreeSet<String>) {
         let path_words: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let mut words = line
@@ -2094,7 +2115,7 @@ mod inspect_trees {
         let args = words
             .filter_map(|w| match (w.starts_with('"'), entry_argument) {
                 (true, Some(name)) => Some(name.to_string()),
-                (true, None) => None,
+                (true, None) => target.map(str::to_string),
                 (false, _) => Some(w.split('=').next().unwrap_or(w).to_string()),
             })
             .collect();
@@ -2144,7 +2165,12 @@ mod inspect_trees {
                 let line = variant
                     .command_for(operation, Some(argument))
                     .expect("a command with its argument");
-                let (command, args) = command_words(path, &line, command_entry_argument(operation));
+                let (command, args) = command_words(
+                    path,
+                    &line,
+                    command_entry_argument(operation),
+                    target_argument(operation),
+                );
                 match node.commands.get(&command) {
                     None => found.push(format!("{path}: no command {command} ({line})")),
                     Some(held) => {
@@ -2257,6 +2283,46 @@ mod inspect_trees {
         assert_ne!(without, text.trim_end());
         let (found, _) = differences(&Tree::parse(name, &without));
         assert_eq!(found, ["/tool/ping: ping has no argument count"]);
+    }
+
+    /// `reset-counters` is checked as the command of `/interface` with `numbers`, the argument
+    /// its target in quotes is: a saved tree whose `reset-counters` lacks `numbers` fails the
+    /// check, and one without `reset-counters` fails it too.
+    #[test]
+    fn the_check_holds_reset_counters_to_its_numbers() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        let reset = "command /interface reset-counters numbers";
+        assert!(
+            text.lines().any(|line| line == reset),
+            "{name} lacks {reset}"
+        );
+        let edited = |replacement: Option<&str>| -> String {
+            text.lines()
+                .filter_map(|line| {
+                    if line == reset {
+                        replacement
+                    } else {
+                        Some(line)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (found, _) = differences(&Tree::parse(
+            name,
+            &edited(Some("command /interface reset-counters")),
+        ));
+        assert_eq!(
+            found,
+            ["/interface: reset-counters has no argument numbers"]
+        );
+        let (found, _) = differences(&Tree::parse(name, &edited(None)));
+        assert_eq!(
+            found,
+            ["/interface: no command reset-counters (/interface reset-counters \"example\")"]
+        );
     }
 
     /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue

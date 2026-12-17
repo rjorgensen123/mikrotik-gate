@@ -134,7 +134,7 @@ fn the_open_policy_says_it_is_open() {
         policy.describe(),
         "access: read-only\nopen policy: all_free\n\
          allows: every catalogued menu, the floor menus included\n\
-         allows operations: every operation the catalogue gives each menu\n\
+         allows operations: every operation the catalogue gives each menu but the actions\n\
          shows secrets: in every menu\n"
     );
 }
@@ -535,6 +535,12 @@ fn the_open_policy_gives_statistics() {
         policy.operations(Menu::Interface),
         [Operation::List, Operation::Stats, Operation::MonitorTraffic]
     );
+    assert!(
+        Policy::all_free(Access::ReadWrite)
+            .unwrap()
+            .operations(Menu::Interface)
+            .contains(&Operation::ResetCounters)
+    );
     assert!(policy.authorize(interface_stats()).is_ok());
     assert_eq!(
         policy.authorize(Request::new(Menu::IpAddress, Operation::Stats)),
@@ -685,6 +691,91 @@ fn the_diagnostics_filter_allows_ping() {
     assert_eq!(policy.operations(Menu::Ping), [Operation::Ping]);
     let status = Policy::named(Named::Status).build().unwrap();
     assert!(!status.allows(Menu::Ping));
+}
+
+/// `reset-counters` is an action: a filter at read-only that allows it fails to build.
+#[test]
+fn an_action_in_a_read_only_filter_fails_to_build() {
+    let built = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Interface)
+        .allow_operation(Menu::Interface, Operation::ResetCounters)
+        .build();
+    let error = built.unwrap_err();
+    assert_eq!(
+        error,
+        PolicyError::NeedsWritingLevel(Menu::Interface, Operation::ResetCounters)
+    );
+    assert_eq!(
+        error.to_string(),
+        "the policy allows reset-counters on /interface, an action, at read-only, and an \
+         action needs the writing level; the policy was not built — build the policy with \
+         Access::ReadWrite, or do not allow the action"
+    );
+}
+
+/// The open policy at read-only refuses an action for its level, naming the operation.
+#[test]
+fn the_open_policy_at_read_only_refuses_an_action_for_its_level() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    let error = policy
+        .authorize(Request::reset_counters(
+            Menu::Interface,
+            Target::new("ether1").unwrap(),
+        ))
+        .unwrap_err();
+    assert!(
+        matches!(error, PolicyError::RefusedForLevel(_, Some(_))),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "reset-counters on /interface is an action and needs the writing level, and the \
+         policy is read-only; nothing was sent — build the policy with Access::ReadWrite"
+    );
+}
+
+/// At the writing level, the open policy and a filter that allows it by name send
+/// `reset-counters` with the interface in double quotes.
+#[test]
+fn an_action_is_sent_at_the_writing_level() {
+    let filter = Policy::builder(Access::ReadWrite)
+        .allow(Menu::Interface)
+        .allow_operation(Menu::Interface, Operation::ResetCounters)
+        .build()
+        .unwrap();
+    for policy in [Policy::all_free(Access::ReadWrite).unwrap(), filter] {
+        let authorized = policy
+            .authorize(Request::reset_counters(
+                Menu::Interface,
+                Target::new("ether1").unwrap(),
+            ))
+            .unwrap();
+        assert_eq!(
+            authorized.command().as_str(),
+            "/interface reset-counters \"ether1\""
+        );
+    }
+}
+
+/// The actions named filter is at the writing level and allows `reset-counters`; the
+/// diagnostics named filter does not.
+#[test]
+fn the_actions_filter_allows_reset_counters_at_the_writing_level() {
+    let policy = Policy::named(Named::Actions).build().unwrap();
+    assert_eq!(policy.access(), Access::ReadWrite);
+    assert_eq!(policy.named_filter(), Some(Named::Actions));
+    assert!(
+        policy
+            .operations(Menu::Interface)
+            .contains(&Operation::ResetCounters)
+    );
+    assert_eq!(policy.operations(Menu::Ping), [Operation::Ping]);
+    let diagnostics = Policy::named(Named::Diagnostics).build().unwrap();
+    assert!(
+        !diagnostics
+            .operations(Menu::Interface)
+            .contains(&Operation::ResetCounters)
+    );
 }
 
 /// Monitoring is allowed as statistics are: by name, for one menu the filter allows and the

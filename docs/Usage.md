@@ -31,8 +31,9 @@ the parser and redaction, and a `Session` over a transport of your own.
 
 The crate logs in as a RouterOS user over SSH, with a password.
 
-- **Make the account narrow.** The policies `ssh` and `read` describe what the crate does, and
-  `test` as well for `ping`. The
+- **Make the account narrow.** The policies `ssh` and `read` describe what the crate does,
+  `test` as well for `ping`, and `write` for actions that change state, such as
+  `reset-counters`. The
   device's own group policy is a second wall under the crate's; the default `read` group also
   carries `sensitive` and `reboot`, and MikroTik recommends custom groups. The crate's policy and
   redaction hold whatever the account may do, but a narrow account is the operator's own wall.
@@ -123,8 +124,8 @@ print!("{}", policy.describe());
 ```
 
 `build` fails at once for a floor menu (`/user`, `/file`, `/system/script`, …), before any
-connection. `Access::ReadWrite` builds, and leads to `Session::write`, which answers that writing
-is not implemented yet. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
+connection. `Access::ReadWrite` builds; it covers actions, and leads to `Session::write`, which
+answers that writing is not implemented yet. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
 except floor menus. `show_secrets(menu)` returns one allowed menu's secret fields as the device
 wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
@@ -150,13 +151,15 @@ let policy = Policy::builder(Access::ReadOnly)
 assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main"])]);
 ```
 
-Allowing a menu allows listing it, where the menu has listing. Any other read operation the catalogue gives the menu —
+Allowing a menu allows listing it, where the menu has listing. Any other operation the catalogue gives the menu —
 statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
 `/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
 for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
-`/ip/firewall/connection`, or the diagnostic `Operation::Ping` for `Menu::Ping` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+`/ip/firewall/connection`, the diagnostic `Operation::Ping` for `Menu::Ping`, or the action
+`Operation::ResetCounters` for `/interface` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
-`PolicyError::OperationNotAllowed`; a filter that selects records in a menu and allows counting
+`PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
+`PolicyError::NeedsWritingLevel`, as an action needs the writing level; a filter that selects records in a menu and allows counting
 it fails with `PolicyError::CountUnderRecordSelection`, as the count would tell how many records
 the selection leaves out; a request for an operation the policy does not allow is
 refused like a menu it does not allow. `operations(menu)` and `describe()` read them back.
@@ -174,7 +177,9 @@ assert_eq!(policy.operations(Menu::Interface), [Operation::List, Operation::Stat
 
 The one way out of these filters is the open policy, for a program that needs everything and
 chooses it on purpose. It allows every catalogued menu, the floor menus included, and every
-operation the catalogue gives each, and redacts no field; `Access::ReadWrite` builds, as from `build`, and leads to `Session::write`,
+operation the catalogue gives each, and redacts no field; at `Access::ReadOnly` it refuses an
+action for its level, `PolicyError::RefusedForLevel`, before anything is sent;
+`Access::ReadWrite` builds, as from `build`, sends an action, and leads to `Session::write`,
 which answers that writing is not implemented yet. The
 typed request, the parser, the bound on output and the masking of device text in errors hold
 under it as under every filter, and `describe()` writes `open policy: all_free`:
@@ -323,6 +328,14 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   summary, `records.summary()`, a record of its own. The policy's selections and redaction apply to
   the rows and to the summary. Any other header, a second header line, or a value the crate cannot
   place under one column is a `Protocol` error.
+- **Resetting counters** is an action: it changes the device's state, not its configuration. It
+  names its target, a `Target`; the request is
+  `Request::reset_counters(Menu::Interface, target)`, which the policy must allow at
+  `Access::ReadWrite` (§4): `allow(Menu::Interface)` and
+  `allow_operation(Menu::Interface, Operation::ResetCounters)`, or `Policy::named(Named::Actions)`.
+  The crate sends `/interface reset-counters "ether1"`. The device prints nothing when it
+  succeeds: no output, with exit status 0, is a reply with no records. A console error the crate
+  recognises is a `Device` error; any other output is a `Protocol` error.
 
 The program, not the crate, decides what the data means. The inventory example marks Ethernet
 ports by matching `/interface` names against `/interface/ethernet`, and takes the model from

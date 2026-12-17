@@ -54,7 +54,8 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Count, Facts, Operation, Request, Session, Target, VERSION_COMMAND,
+    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Target,
+    VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
@@ -100,7 +101,7 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 - **The password is only a `krypto::SecretString`**, and is never logged or put in an error.
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Named`, `Shape`, `MenuClass`,
-`Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
+`Decision`, `Operation`, `Class`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
 `Recovery`, `Dropped`, `Absence` and `Count` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and
 `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`;
 `Count` also `Default`). `Policy`, `Request`, `Target`, `Address`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
@@ -282,13 +283,13 @@ every field there is unknown.
 #[non_exhaustive] pub enum Access { ReadOnly, ReadWrite }
 impl Display for Access; // "read-only", "read-write"
 
-#[non_exhaustive] pub enum Named { Configuration, Status, Diagnostics }
-impl Display for Named; // "configuration", "status", "diagnostics"
+#[non_exhaustive] pub enum Named { Configuration, Status, Diagnostics, Actions }
+impl Display for Named; // "configuration", "status", "diagnostics", "actions"
 
 pub struct Policy { /* private */ }
 impl Policy {
     pub fn builder(access: Access) -> PolicyBuilder;
-    pub fn named(named: Named) -> PolicyBuilder;  // a named filter, read-only
+    pub fn named(named: Named) -> PolicyBuilder;  // a named filter; Actions at ReadWrite
     pub fn deny_all() -> Policy;                 // read-only, allows nothing
     pub fn all_free(access: Access) -> Result<Policy, PolicyError>; // the open policy
     pub fn access(&self) -> Access;
@@ -322,16 +323,19 @@ impl PolicyBuilder {
 pub enum Decision { Send { show_secrets: bool }, RefusedByFloor, NotAllowed }
 ```
 
-`build` builds at `Access::ReadOnly` and at `Access::ReadWrite`, the writing level, which leads
-to `Session::write` (§5), which answers that writing is not implemented yet; reads under it are
-as under `ReadOnly`. It checks, in order: every allowed menu against the floor
+`build` builds at `Access::ReadOnly` and at `Access::ReadWrite`, the writing level, which covers
+actions — an operation whose `class` is `Class::ChangesState` or `Class::TakesDeviceAway` (§5) —
+and leads to `Session::write` (§5), which answers that writing is not implemented yet; reads
+under it are as under `ReadOnly`. It checks, in order: every allowed menu against the floor
 (`FloorMenuNamed`), every menu secrets are shown for against the floor (`FloorMenuNamed`) and
 against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`), then every
 selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
 (`SelectionForMenuNotAllowed`), and its field names against the catalogue — a record selection
 by a secret field is `RecordSelectionOnSecretField`, a name the catalogue does not know for the
 menu `UnknownField` — then every operation `allow_operation` names, against what the policy
-allows and the operations the catalogue gives the menu (`OperationNotAllowed`), and last every
+allows and the operations the catalogue gives the menu (`OperationNotAllowed`), then every action
+`allow_operation` names against the access level: an action at `ReadOnly` is
+`NeedsWritingLevel`, and last every
 menu the policy allows counting against its record selections: a count is of every record the
 device holds, so it would tell how many records the selection leaves out, and a filter that
 selects records in a menu and allows counting it is `CountUnderRecordSelection`. A policy from
@@ -341,25 +345,32 @@ refuses a floor menu as `RefusedByFloor`, before anything else.
 
 `all_free` is the open policy, the one way out of the filters. `all_free(Access::ReadOnly)` allows
 every catalogued menu, the floor menus included, and redacts no field: `decide` is
-`Send { show_secrets: true }` for every menu. `all_free(Access::ReadWrite)` builds too, as from
-`build`, and leads to `Session::write`, which answers that writing is not implemented yet. Under
+`Send { show_secrets: true }` for every menu; it refuses an action for its level, as
+`PolicyError::RefusedForLevel(menu, Some(operation))`, before anything is sent.
+`all_free(Access::ReadWrite)` builds too, as from `build`, sends an action, and leads to
+`Session::write`, which answers that writing is not implemented yet. Under
 it the access level, the
 typed request, the strict parser, the bound on output, a read taking only the output of its own
 command, and the masking of device text in errors and in the device's error stream hold as under
 every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
-and `secrets_shown` are every menu. It allows every operation the catalogue gives each menu.
+and `secrets_shown` are every menu. It allows every operation the catalogue gives each menu; at
+`ReadOnly`, `operations` leaves out the actions, which it refuses for their level.
 
 **Named filters** (COMMANDS §7) take a group at a time. `named` returns a builder at
-`Access::ReadOnly`, filled from the catalogue when it is called, so it grows with the catalogue:
+`Access::ReadOnly` — at `Access::ReadWrite` for `Named::Actions` —, filled from the catalogue when
+it is called, so it grows with the catalogue:
 `Named::Configuration` allows, as `allow` does, every catalogued menu that is not under the floor
 and has listing; `Named::Status` allows the same menus, and every other menu that is not under
 the floor and has a status operation — `IpFirewallConnection`, counted only — and, as
 `allow_operation` does, every status operation the catalogue gives each of them: every operation
-beyond listing that is not a diagnostic. A record selection in a menu `Named::Status` allows
+beyond listing of `Class::Reads`. A record selection in a menu `Named::Status` allows
 counting, `IpRoute` or `Ipv6Route`, fails to build with `CountUnderRecordSelection`.
 `Named::Diagnostics` allows what `Named::Status` allows, and every other menu that is not under
 the floor and has a diagnostic operation — `Ping` — with every diagnostic operation the catalogue
-gives it: `Operation::Ping`. The consumer narrows or extends it
+gives it, of `Class::SendsTraffic`: `Operation::Ping`. `Named::Actions` allows what
+`Named::Diagnostics` allows, and every operation of `Class::ChangesState` the catalogue gives a
+menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`; never an
+operation of `Class::TakesDeviceAway`. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
 it is `None` for a policy from `builder`, `deny_all` or `all_free`.
@@ -373,7 +384,8 @@ catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` 
 on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
 `Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`, and
 the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter allows it with
-`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`. `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
+`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, and the action
+`Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`. `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -401,7 +413,8 @@ empty for every menu.
 
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
 filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
-it does not allow on the menu, `Err(PolicyError::TargetMissing(menu, operation))` for an
+it does not allow on the menu, `Err(PolicyError::RefusedForLevel(menu, Some(operation)))` for an
+action under a read-only policy, `Err(PolicyError::TargetMissing(menu, operation))` for an
 operation that names a target when the request holds none — each logged as `request_refused` —
 and otherwise an `Authorized` (§5) holding the command for the menu, the operation and its
 target, or `ping`'s address and count, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
@@ -413,7 +426,7 @@ a menu whose entry differs by platform by the platform it read at open.
 
 `describe` writes one item per line: `access: read-only` (or `access: read-write`), then, for a
 policy started from a named filter, `named filter: configuration` (or `named filter: status`,
-`named filter: diagnostics`),
+`named filter: diagnostics`, `named filter: actions`),
 then `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
@@ -424,7 +437,8 @@ then `allows: nothing`,
 `selects records: /ip/address: interface is one of "ether1", "ether2"`, and for a list field `selects records: /log: topics holds "info"` — a value in quotes, its
 control characters escaped; an empty list is written `nothing`. The open policy writes its access level, `open policy: all_free`,
 `allows: every catalogued menu, the floor menus included`,
-`allows operations: every operation the catalogue gives each menu` and
+`allows operations: every operation the catalogue gives each menu` (at read-only, with
+` but the actions` at the end) and
 `shows secrets: in every menu`.
 
 ---
@@ -541,7 +555,13 @@ record selection by a column keeps no summary, which holds none of the columns.
 ```rust
 pub const VERSION_COMMAND: &str = "/system resource print";
 
-#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping }
+#[non_exhaustive]
+pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, ResetCounters }
+impl Operation {
+    pub fn class(self) -> Class;
+}
+
+#[non_exhaustive] pub enum Class { Reads, SendsTraffic, ChangesState, TakesDeviceAway }
 
 pub struct Target { /* private; made only by Target::new */ }
 impl Target {
@@ -567,6 +587,7 @@ impl Request {
     pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
     pub fn ping(address: Address, count: Count) -> Request;        // Operation::Ping on Menu::Ping
+    pub fn reset_counters(menu: Menu, target: Target) -> Request;  // Operation::ResetCounters
     pub fn menu(&self) -> Menu;
     pub fn operation(&self) -> Operation;
 }
@@ -618,7 +639,8 @@ impl Facts {
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
   `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
-  allow `Policy(NotAllowed)`, an operation that names a target without one — a target, or `ping`'s
+  allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
+  operation, an operation that names a target without one — a target, or `ping`'s
   address and count — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
   `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
@@ -643,8 +665,9 @@ impl Facts {
      redacted; or `Protocol` with the records that were complete before the failure. Statistics
      are read in the list form, whatever the menu's shape, monitoring once in the
      properties form, counting in the count form, whose one record is neither selected nor
-     redacted, and `ping` in the table form, whose rows are the records and whose summary line is
-     `Records::summary` (§4).
+     redacted, `ping` in the table form, whose rows are the records and whose summary line is
+     `Records::summary` (§4), and `reset-counters` in the empty form: no output at all is
+     `Reply::Records` with no records, and any output is `Protocol`.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -740,7 +763,24 @@ Anything else is refused with a `ConfigError` (§7) that does not quote the
 value. Every form it accepts lies inside a `Target`'s set. `Count::new` takes 1 to 100 and refuses
 any other number with a `ConfigError`, never clamping it; `Count::default()` is 4.
 
-`Operation` holds the read operations today, none with an argument but its target and, for
+**Resetting counters**, `Operation::ResetCounters`, is an action (COMMANDS §5) on
+`Menu::Interface`: it resets an interface's counters, `/interface reset-counters "<name>"`, the
+name a `Target` in double quotes. `Request::reset_counters(menu, target)` makes the request; a
+request made with `Request::new` holds no target, and is refused as `Policy(TargetMissing)`,
+nothing sent. Its output is read in the empty form (§6, "What the parser reads"): no output at
+all, with exit status 0, is `Reply::Records` with no records; a console error line the crate
+recognises is `Device`, as for every read; any other output is a `Protocol` error, never a reply.
+It needs the writing level: a filter at `Access::ReadOnly` that allows it fails to build
+(`NeedsWritingLevel`), and the open policy at `ReadOnly` refuses it (`RefusedForLevel`). The
+device account needs the `write` policy for it (COMMANDS §2).
+
+**`class`** says what an operation does to the device (COMMANDS §2): `Class::Reads` for
+listing, statistics, monitoring once and counting; `Class::SendsTraffic` for `ping`;
+`Class::ChangesState` for `reset-counters`. `Class::TakesDeviceAway` has no operation today.
+`ChangesState` and `TakesDeviceAway` are actions, and need the writing level; `Reads` and
+`SendsTraffic` need read-only.
+
+`Operation` holds these operations today, none with an argument but its target and, for
 `ping`, its count; a write goes
 through `Session::write` (§5), not an operation:
 
@@ -956,6 +996,8 @@ The parser is crate-internal. It reads:
   last column takes the rest of the row, spaces included, trailing spaces removed. Another
   header, a second header line, a blank line, a run that overlaps no column's name or more than
   one, two runs in one column, or a field twice in the summary fails the reply;
+- **the empty form** — an action's success: no output at all, read as a reply with no records.
+  Any output, a line end alone included, fails the reply;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.
@@ -1017,9 +1059,10 @@ pub enum PolicyError {
     RecordSelectionOnSecretField(Menu, &'static str),
     OperationNotAllowed(Menu, Operation), // allowed for a menu not allowed, or one without it
     CountUnderRecordSelection(Menu), // counting allowed in a menu the policy selects records in
+    NeedsWritingLevel(Menu, Operation), // an action allowed in a filter at read-only
     RefusedByFloor(Menu),
     NotAllowed(Menu),
-    RefusedForLevel(Menu), // a write under a read-only policy
+    RefusedForLevel(Menu, Option<Operation>), // a write (None) or an action under a read-only policy
     TargetMissing(Menu, Operation), // an operation that names a target, requested without one
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
     MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
@@ -1108,7 +1151,7 @@ crate documentation, and a test holds it to the code:
 |---|---|---|
 | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
-| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, and `test` for ping |
+| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, and `write` for actions that change state |
 | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
@@ -1148,7 +1191,7 @@ that the session has ended, or that the command did not complete, and that a new
 needed; `Io` while connecting that the device was not reached and to try again
 later, and otherwise that the connection's state is unknown and a new session is needed; `Device`
 by its kind (`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read`
-policies, and `test` for ping; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
+policies, `test` for ping, and `write` for actions that change state; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
 report it with the device's version, and with the shape when there is one — output past the
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
 `ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached

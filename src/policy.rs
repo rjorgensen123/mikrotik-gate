@@ -5,10 +5,11 @@
 //! to the session when it opens it. It is fixed for the life of the session.
 //!
 //! - **An access level.** [`Access::ReadOnly`] covers configuration, status and
-//!   diagnostics. [`Access::ReadWrite`] is the writing level: a policy builds with it, and
-//!   it leads to [`Session::write`](crate::Session::write), which answers that writing is
-//!   not implemented yet. Reads under it are as under read-only; never a silent downgrade
-//!   to read-only.
+//!   diagnostics. [`Access::ReadWrite`] is the writing level: it covers actions as well —
+//!   an operation of [`Class::ChangesState`] or [`Class::TakesDeviceAway`] —, and it leads to
+//!   [`Session::write`](crate::Session::write), which answers that writing is not
+//!   implemented yet. Reads under it are as under read-only; never a silent downgrade to
+//!   read-only.
 //! - **Default-deny.** Under a filter — a policy built with [`Policy::builder`] — a menu
 //!   is readable only if the filter names it ([`PolicyBuilder::allow`]) or a branch it
 //!   lies in ([`PolicyBuilder::allow_branch`]). [`Policy::deny_all`] reads nothing.
@@ -23,9 +24,11 @@
 //!   Any other operation the catalogue gives the menu — statistics for `/interface` and
 //!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface` and
 //!   `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
-//!   `/ip/firewall/connection`, the diagnostic `ping` for [`Menu::Ping`] — is allowed by
-//!   name, for one menu the filter also allows ([`PolicyBuilder::allow_operation`]); a branch allows listing, nothing more. The open
-//!   policy allows every operation the catalogue gives.
+//!   `/ip/firewall/connection`, the diagnostic `ping` for [`Menu::Ping`], the action
+//!   `reset-counters` for `/interface` — is allowed by name, for one menu the filter also
+//!   allows ([`PolicyBuilder::allow_operation`]), and an action only at the writing level; a
+//!   branch allows listing, nothing more. The open policy allows every operation the
+//!   catalogue gives; at read-only it refuses an action for its level.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
@@ -33,10 +36,11 @@
 //!   A count is of every record the device holds, so no selection applies to it, and a
 //!   filter that selects records in a menu cannot also allow counting it. The open policy
 //!   has none.
-//! - **Named filters.** [`Policy::named`] starts a read-only filter from a group at a
-//!   time — [`Named::Configuration`], listing every allowable menu, [`Named::Status`], that
-//!   and every status operation the catalogue gives an allowable menu, and
-//!   [`Named::Diagnostics`], that and every diagnostic operation. It is filled from the
+//! - **Named filters.** [`Policy::named`] starts a filter from a group at a time —
+//!   [`Named::Configuration`], listing every allowable menu, [`Named::Status`], that and
+//!   every status operation the catalogue gives an allowable menu, [`Named::Diagnostics`],
+//!   that and every diagnostic operation, each read-only, and [`Named::Actions`], that and
+//!   every action that changes state, at the writing level. It is filled from the
 //!   catalogue when it is called, is narrowed or extended like any builder, and is a filter:
 //!   the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
@@ -50,7 +54,7 @@ use crate::catalogue::{Branch, Menu, NoVariant, Platform, Variants};
 use crate::error::PolicyError;
 use crate::parse::RawRecord;
 use crate::reply::{Absence, Reply};
-use crate::session::{Authorized, Operation, Request};
+use crate::session::{Authorized, Class, Operation, Request};
 use crate::transport::Command;
 use crate::wire::printable;
 
@@ -123,7 +127,7 @@ pub(crate) enum Judged {
 pub enum Access {
     /// Read configuration, status and diagnostics.
     ReadOnly,
-    /// The writing level. A policy builds with it, and it leads to
+    /// The writing level. It covers actions as well, and it leads to
     /// [`Session::write`](crate::Session::write), which answers that writing is not
     /// implemented yet. Reads under it are as under [`Access::ReadOnly`].
     ReadWrite,
@@ -138,8 +142,8 @@ impl fmt::Display for Access {
     }
 }
 
-/// A named filter (COMMANDS §7): a group at a time, read-only, started with
-/// [`Policy::named`]. `#[non_exhaustive]`: named filters arrive with their groups.
+/// A named filter (COMMANDS §7): a group at a time, started with [`Policy::named`].
+/// `#[non_exhaustive]`: named filters arrive with their groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Named {
@@ -151,6 +155,11 @@ pub enum Named {
     /// Status, and every diagnostic operation the catalogue gives a menu that is not under
     /// the floor: `ping` on [`Menu::Ping`].
     Diagnostics,
+    /// Diagnostics, and every action that changes state ([`Class::ChangesState`]) the
+    /// catalogue gives a menu that is not under the floor: `reset-counters` on
+    /// [`Menu::Interface`]; at the writing level, [`Access::ReadWrite`]. Never an action
+    /// that takes the device away ([`Class::TakesDeviceAway`]).
+    Actions,
 }
 
 impl fmt::Display for Named {
@@ -159,6 +168,7 @@ impl fmt::Display for Named {
             Named::Configuration => "configuration",
             Named::Status => "status",
             Named::Diagnostics => "diagnostics",
+            Named::Actions => "actions",
         })
     }
 }
@@ -226,20 +236,26 @@ impl Policy {
         }
     }
 
-    /// A builder for the named filter `named`, at [`Access::ReadOnly`], filled from the
-    /// catalogue when it is called, so it grows with the catalogue:
+    /// A builder for the named filter `named`, at [`Access::ReadOnly`] — at
+    /// [`Access::ReadWrite`] for [`Named::Actions`] —, filled from the catalogue when it is
+    /// called, so it grows with the catalogue:
     ///
     /// - [`Named::Configuration`] allows, as [`PolicyBuilder::allow`] does, every catalogued
     ///   menu that is not under the floor and has listing.
     /// - [`Named::Status`] allows the same menus, and every other menu that is not under the
     ///   floor and has a status operation — `/ip/firewall/connection`, which is counted
     ///   only —, and on each, as [`PolicyBuilder::allow_operation`] does, every status
-    ///   operation the catalogue gives it: every operation beyond listing that is not a
-    ///   diagnostic. With it, a record selection in a menu it allows counting fails to build
-    ///   ([`PolicyError::CountUnderRecordSelection`]).
+    ///   operation the catalogue gives it: every operation beyond listing of
+    ///   [`Class::Reads`]. With it, a record selection in a menu it allows counting fails to
+    ///   build ([`PolicyError::CountUnderRecordSelection`]).
     /// - [`Named::Diagnostics`] allows what [`Named::Status`] allows, and every other menu
     ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`] —, with every
-    ///   diagnostic operation the catalogue gives it: [`Operation::Ping`].
+    ///   diagnostic operation the catalogue gives it, of [`Class::SendsTraffic`]:
+    ///   [`Operation::Ping`].
+    /// - [`Named::Actions`] allows what [`Named::Diagnostics`] allows, and every operation of
+    ///   [`Class::ChangesState`] the catalogue gives a menu that is not under the floor:
+    ///   [`Operation::ResetCounters`] on [`Menu::Interface`]. It never allows an operation of
+    ///   [`Class::TakesDeviceAway`].
     ///
     /// The consumer narrows or extends it with the builder's methods. It is a filter: the
     /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
@@ -255,25 +271,22 @@ impl Policy {
     /// assert!(!policy.allows(Menu::User));
     /// ```
     pub fn named(named: Named) -> PolicyBuilder {
-        let (status, diagnostics) = match named {
-            Named::Configuration => (false, false),
-            Named::Status => (true, false),
-            Named::Diagnostics => (true, true),
+        let (classes, access): (&[Class], Access) = match named {
+            Named::Configuration => (&[], Access::ReadOnly),
+            Named::Status => (&[Class::Reads], Access::ReadOnly),
+            Named::Diagnostics => (&[Class::Reads, Class::SendsTraffic], Access::ReadOnly),
+            Named::Actions => (
+                &[Class::Reads, Class::SendsTraffic, Class::ChangesState],
+                Access::ReadWrite,
+            ),
         };
-        let mut builder = Policy::builder(Access::ReadOnly);
+        let mut builder = Policy::builder(access);
         builder.named = Some(named);
         for menu in Menu::ALL.iter().copied().filter(|m| !m.is_floor()) {
             let beyond: Vec<Operation> = menu
                 .operations()
                 .into_iter()
-                .filter(|op| *op != Operation::List)
-                .filter(|op| {
-                    if op.is_diagnostic() {
-                        diagnostics
-                    } else {
-                        status
-                    }
-                })
+                .filter(|op| *op != Operation::List && classes.contains(&op.class()))
                 .collect();
             if !menu.gives(Operation::List) && beyond.is_empty() {
                 continue;
@@ -311,9 +324,11 @@ impl Policy {
     /// device's error stream. It reads back and describes itself as open
     /// ([`is_all_free`](Self::is_all_free), [`describe`](Self::describe)).
     ///
-    /// It builds at [`Access::ReadOnly`] and at [`Access::ReadWrite`]. At the writing level
-    /// it leads to [`Session::write`](crate::Session::write), which answers that writing is
-    /// not implemented yet; its reads are as at read-only.
+    /// It builds at [`Access::ReadOnly`] and at [`Access::ReadWrite`]. At read-only it
+    /// refuses an action for its level, [`PolicyError::RefusedForLevel`] with the
+    /// operation; at the writing level it sends it, and it leads to
+    /// [`Session::write`](crate::Session::write), which answers that writing is not
+    /// implemented yet; its reads are as at read-only.
     ///
     /// ```
     /// use mikrotik_gate::{Access, Menu, Policy};
@@ -398,7 +413,11 @@ impl Policy {
     /// allow the menu.
     pub fn operations(&self, menu: Menu) -> Vec<Operation> {
         if self.open {
-            return menu.operations();
+            return menu
+                .operations()
+                .into_iter()
+                .filter(|op| self.access != Access::ReadOnly || !op.class().is_action())
+                .collect();
         }
         if !self.allows(menu) {
             return Vec::new();
@@ -448,7 +467,8 @@ impl Policy {
     /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
     /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, or for an
     /// operation it does not allow on the menu ([`operations`](Self::operations)),
-    /// [`PolicyError::TargetMissing`] for an operation that names a target when the request
+    /// [`PolicyError::RefusedForLevel`] with the operation for an action under a read-only
+    /// policy, [`PolicyError::TargetMissing`] for an operation that names a target when the request
     /// holds none, logged as `request_refused` — or allowed, as an [`Authorized`] request that
     /// holds the one command the crate builds for the menu, the operation and its target,
     /// whether its secrets are shown, and what the policy selects in it. This is the only way
@@ -499,6 +519,13 @@ impl Policy {
             Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
         };
         let operation = request.operation();
+        if self.open
+            && self.access == Access::ReadOnly
+            && operation.class().is_action()
+            && menu.operations().contains(&operation)
+        {
+            return Err(refused(PolicyError::RefusedForLevel(menu, Some(operation))));
+        }
         if !self.operations(menu).contains(&operation) {
             return Err(refused(PolicyError::NotAllowed(menu)));
         }
@@ -539,8 +566,8 @@ impl Policy {
     /// secrets for, and its selections, menu by menu. One item per line; a selected value is
     /// written in quotes, its control characters escaped. The open policy says
     /// that it is open, that it allows every catalogued menu, the floor menus included,
-    /// and every operation the catalogue gives each menu, and that it shows secrets in every
-    /// menu.
+    /// and every operation the catalogue gives each menu — at read-only, every one but the
+    /// actions —, and that it shows secrets in every menu.
     pub fn describe(&self) -> String {
         let mut out = format!("access: {}\n", self.access);
         if let Some(named) = self.named {
@@ -549,7 +576,11 @@ impl Policy {
         if self.open {
             out.push_str("open policy: all_free\n");
             out.push_str("allows: every catalogued menu, the floor menus included\n");
-            out.push_str("allows operations: every operation the catalogue gives each menu\n");
+            out.push_str(if self.access == Access::ReadOnly {
+                "allows operations: every operation the catalogue gives each menu but the actions\n"
+            } else {
+                "allows operations: every operation the catalogue gives each menu\n"
+            });
             out.push_str("shows secrets: in every menu\n");
             return out;
         }
@@ -644,10 +675,12 @@ impl PolicyBuilder {
     /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], monitoring once:
     /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
     /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], [`Operation::Count`] on
-    /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], or the
-    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`]. `menu` must be one the policy allows, named or in a branch, and
+    /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], the
+    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`], or the action
+    /// [`Operation::ResetCounters`] on [`Menu::Interface`]. `menu` must be one the policy allows, named or in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
-    /// [`PolicyError::OperationNotAllowed`]. Counting a menu the policy selects records in
+    /// [`PolicyError::OperationNotAllowed`]. An action needs the writing level: at
+    /// [`Access::ReadOnly`], `build` fails with [`PolicyError::NeedsWritingLevel`]. Counting a menu the policy selects records in
     /// fails with [`PolicyError::CountUnderRecordSelection`]. Allowing a menu, or a branch,
     /// allows listing, and nothing more.
     pub fn allow_operation(mut self, menu: Menu, operation: Operation) -> Self {
@@ -691,7 +724,9 @@ impl PolicyBuilder {
     /// floor, every menu secrets are shown for against the floor and against what the
     /// policy allows, then every selection: its menu against the floor and against what the policy allows, and its field names
     /// against the catalogue; then every operation: its menu against what the policy allows,
-    /// and against the operations the catalogue gives it; last, every menu the policy allows
+    /// and against the operations the catalogue gives it; then every action against the
+    /// access level: an action at [`Access::ReadOnly`] fails with
+    /// [`PolicyError::NeedsWritingLevel`]; last, every menu the policy allows
     /// counting against its record selections: a filter that selects records in a menu and
     /// allows counting it fails with [`PolicyError::CountUnderRecordSelection`].
     pub fn build(self) -> Result<Policy, PolicyError> {
@@ -778,6 +813,13 @@ impl PolicyBuilder {
             .find(|(menu, operation)| !policy.allows(*menu) || !menu.gives(*operation))
         {
             return Err(PolicyError::OperationNotAllowed(*menu, *operation));
+        }
+        if let Some((menu, operation)) = self
+            .operations
+            .iter()
+            .find(|(_, operation)| operation.class().is_action() && self.access == Access::ReadOnly)
+        {
+            return Err(PolicyError::NeedsWritingLevel(*menu, *operation));
         }
         // A count is of every record the device holds: under a record selection it would
         // tell how many records the selection leaves out.

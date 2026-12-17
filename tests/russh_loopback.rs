@@ -649,13 +649,14 @@ async fn the_write_call_sends_nothing() {
             );
             assert_eq!(
                 error.to_string(),
-                "writing is not implemented yet; nothing was sent for /system/identity"
+                "writing is not implemented yet, and nothing was sent for /system/identity — leave the \
+                 write out until the crate writes"
             );
         } else {
             assert!(
                 matches!(
                     error,
-                    GateError::Policy(PolicyError::RefusedForLevel(Menu::SystemIdentity))
+                    GateError::Policy(PolicyError::RefusedForLevel(Menu::SystemIdentity, None))
                 ),
                 "{error:?}"
             );

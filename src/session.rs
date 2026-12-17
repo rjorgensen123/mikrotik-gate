@@ -91,13 +91,15 @@ impl Facts {
     }
 }
 
-/// A read operation, one the catalogue gives the menu: listing, which every menu has but
+/// An operation, one the catalogue gives the menu: listing, which every menu has but
 /// `/system/backup`, which has none, and `/ip/firewall/connection`, which is counted only,
 /// statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —,
 /// monitoring once, which names its target ([`Target`]): `/interface/ethernet`, `/interface`
 /// and `/interface/bonding`, counting, for `/ip/route`, `/ipv6/route` and
-/// `/ip/firewall/connection`, and the diagnostic `ping`, the one operation of
-/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]). A filter's selections then
+/// `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
+/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]), and the
+/// action `reset-counters`, for `/interface`, which names its target. Each has a [`Class`]
+/// ([`Operation::class`]). A filter's selections then
 /// narrow what is returned, but for a count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but its target and, for `ping`, its
 /// count, and a write goes through [`Session::write`], not an operation:
@@ -134,6 +136,38 @@ pub enum Operation {
     /// the summary ([`Records::summary`]). It names its address and its count;
     /// [`Request::ping`] makes the request.
     Ping,
+    /// Reset an interface's counters, an action: `reset-counters "<name>"`, read in the
+    /// empty form: no output at all on success, a reply with no records. It names its
+    /// target; [`Request::reset_counters`] makes the request. It needs the writing level,
+    /// [`Access::ReadWrite`].
+    ResetCounters,
+}
+
+/// What an operation does to the device (COMMANDS §2), which the policy judges.
+/// `#[non_exhaustive]`: classes can arrive. [`Class::ChangesState`] and
+/// [`Class::TakesDeviceAway`] are actions, and need the writing level,
+/// [`Access::ReadWrite`]; [`Class::Reads`] and [`Class::SendsTraffic`] need read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Class {
+    /// It reads only: listing, statistics, monitoring once, counting.
+    Reads,
+    /// It makes the device send or receive traffic: `ping`.
+    SendsTraffic,
+    /// It changes the device's state, not its configuration: `reset-counters`.
+    ChangesState,
+    /// It takes the device away for a while. No operation has it today.
+    TakesDeviceAway,
+}
+
+impl Class {
+    /// Whether the class is an action's, and so needs the writing level.
+    pub(crate) fn is_action(self) -> bool {
+        match self {
+            Class::Reads | Class::SendsTraffic => false,
+            Class::ChangesState | Class::TakesDeviceAway => true,
+        }
+    }
 }
 
 impl Operation {
@@ -147,31 +181,36 @@ impl Operation {
             Operation::MonitorSlaves => "monitor-slaves",
             Operation::Count => "counting",
             Operation::Ping => "ping",
+            Operation::ResetCounters => "reset-counters",
         }
     }
 
-    /// Whether the operation names a target: an interface or a bond for monitoring, an
-    /// address for `ping`.
+    /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
+    /// monitoring once and counting, [`Class::SendsTraffic`] for `ping`,
+    /// [`Class::ChangesState`] for `reset-counters`.
+    pub fn class(self) -> Class {
+        match self {
+            Operation::List
+            | Operation::Stats
+            | Operation::Monitor
+            | Operation::MonitorTraffic
+            | Operation::MonitorSlaves
+            | Operation::Count => Class::Reads,
+            Operation::Ping => Class::SendsTraffic,
+            Operation::ResetCounters => Class::ChangesState,
+        }
+    }
+
+    /// Whether the operation names a target: an interface or a bond for monitoring and for
+    /// `reset-counters`, an address for `ping`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
             Operation::List | Operation::Stats | Operation::Count => false,
             Operation::Monitor
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
-            | Operation::Ping => true,
-        }
-    }
-
-    /// Whether the operation is a diagnostic (COMMANDS §4): it makes the device send.
-    pub(crate) fn is_diagnostic(self) -> bool {
-        match self {
-            Operation::Ping => true,
-            Operation::List
-            | Operation::Stats
-            | Operation::Monitor
-            | Operation::MonitorTraffic
-            | Operation::MonitorSlaves
-            | Operation::Count => false,
+            | Operation::Ping
+            | Operation::ResetCounters => true,
         }
     }
 }
@@ -319,18 +358,20 @@ impl Default for Count {
 /// defines: a target for monitoring, an address and a count for `ping`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Argument {
-    /// The interface or the bond a monitoring operation reads.
+    /// The interface or the bond a monitoring operation reads, or the interface an action
+    /// acts on.
     Target(Target),
     /// The address a diagnostic acts on, and how many times it sends.
     Address(Address, Count),
 }
 
-/// A request: a menu, a read operation, both typed values from the catalogue, and, for an
+/// A request: a menu, an operation, both typed values from the catalogue, and, for an
 /// operation that names a target, its checked values: the [`Target`] of a monitoring
-/// operation, the [`Address`] and the [`Count`] of `ping`. Nothing else the consumer supplies
-/// goes into the command line. Only [`monitor`](Self::monitor),
-/// [`monitor_traffic`](Self::monitor_traffic), [`monitor_slaves`](Self::monitor_slaves) and
-/// [`ping`](Self::ping) give a request its values, each with its own operation, so an
+/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping`. Nothing
+/// else the consumer supplies goes into the command line. Only [`monitor`](Self::monitor),
+/// [`monitor_traffic`](Self::monitor_traffic), [`monitor_slaves`](Self::monitor_slaves),
+/// [`ping`](Self::ping) and [`reset_counters`](Self::reset_counters) give a request its
+/// values, each with its own operation, so an
 /// operation that names none cannot be given one. A request for an operation that names a
 /// target made with [`new`](Self::new) holds none, and the policy refuses it,
 /// [`PolicyError::TargetMissing`]: nothing is sent.
@@ -381,6 +422,12 @@ impl Request {
             operation: Operation::Ping,
             argument: Some(Argument::Address(address, count)),
         }
+    }
+
+    /// A request to reset the counters of the interface `target`, an action,
+    /// [`Operation::ResetCounters`] on `menu` — [`Menu::Interface`].
+    pub fn reset_counters(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::ResetCounters, target)
     }
 
     /// A request for `operation`, one that names a target, on `menu`, with `target`.
@@ -490,8 +537,9 @@ impl Authorized {
     ///    list form for statistics, the properties form for monitoring once, the count form
     ///    for counting, whose one record is neither selected nor redacted, the table form
     ///    for `ping`, whose rows are the records and whose summary is
-    ///    [`Records::summary`] —, or a `Protocol` error with the records that were complete
-    ///    before the failure.
+    ///    [`Records::summary`], the empty form for `reset-counters`, where no output at all
+    ///    is a reply with no records and any output is a `Protocol` error —, or a `Protocol`
+    ///    error with the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
     /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds
@@ -639,13 +687,13 @@ impl<T: Transport> Session<T> {
     /// change of the device's configuration. It stands until the write path is built
     /// (WRITE.md §0). Actions are operations of their own, not writes.
     ///
-    /// Under a read-only policy it fails with [`PolicyError::RefusedForLevel`]; under a
-    /// policy at the writing level, [`Access::ReadWrite`], with
+    /// Under a read-only policy it fails with [`PolicyError::RefusedForLevel`], without an
+    /// operation; under a policy at the writing level, [`Access::ReadWrite`], with
     /// [`GateError::WriteNotImplemented`]. It sends nothing, and applies no other check: not
     /// the floor, not the filter's menus, not whether the session is closed.
     pub fn write(&self, menu: Menu) -> Result<(), GateError> {
         match self.policy.access() {
-            Access::ReadOnly => Err(GateError::Policy(PolicyError::RefusedForLevel(menu))),
+            Access::ReadOnly => Err(GateError::Policy(PolicyError::RefusedForLevel(menu, None))),
             _ => Err(GateError::WriteNotImplemented(menu)),
         }
     }
@@ -929,6 +977,7 @@ fn interpret(
         Form::Records(Shape::Single) => parse::parse_single(text),
         Form::Count => parse::parse_count(text),
         Form::Table(header) => parse::parse_table(text, header),
+        Form::Empty => parse::parse_empty(text),
     };
     match parsed {
         Ok(parsed) => {

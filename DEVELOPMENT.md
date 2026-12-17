@@ -94,7 +94,7 @@ parser's failure:
 ## The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
-as a stable machine format, and `:serialize` exists only from 7.13. The crate reads four:
+as a stable machine format, and `:serialize` exists only from 7.13. The crate reads five:
 
 | Shape | Command | Form |
 |---|---|---|
@@ -103,6 +103,7 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | version read | `/system resource print` | the properties form |
 | counting | `/<path with spaces> print count-only` | the count form |
 | `ping` | v7 `/tool ping "<address>" count=<n>`; v6 `/ping "<address>" count=<n>` | the table form |
+| `reset-counters` | `/interface reset-counters "<name>"` | the empty form |
 
 Why these:
 
@@ -191,6 +192,11 @@ How the table form is read (`parse::parse_table`), for `ping`:
 - A second header line, a blank line, a run that overlaps no column's name or more than one, two
   runs in one column, and a field twice in the summary fail the reply. Lines end as in the list
   form, and control characters fail it.
+
+How the empty form is read (`parse::parse_empty`), for an action that prints nothing when it
+succeeds, `reset-counters`: no output at all, with exit status 0, is a reply with no records. A
+console error line the crate recognises is a device error, as for every read; any other output,
+a line end alone included, fails the reply.
 
 Reading any form takes time in proportion to the output: each byte is looked at a bounded
 number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned
@@ -352,7 +358,7 @@ against trees saved from it, one file per RouterOS version and platform in `test
 version and platform, as a session would, and checks it: the path is in the tree, or the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
-`without-paging` for a list, `print` with `count-only` for counting, `monitor-slaves` with `bond`
+`without-paging` for a list, `print` with `count-only` for counting, `reset-counters` with its target as `numbers`, `monitor-slaves` with `bond`
 and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7, is the
 command of its own path: its name is the path's last word, and its value in quotes is the
 argument the tree names, so `ping` is checked with `address` and `count`. It fails with every

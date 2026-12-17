@@ -76,15 +76,21 @@ pub enum PolicyError {
     /// count is of every record the device holds, so it would tell how many records the
     /// selection leaves out.
     CountUnderRecordSelection(Menu),
+    /// A filter at read-only allows an action on the menu ([`Operation::class`] is
+    /// [`Class::ChangesState`](crate::Class::ChangesState) or
+    /// [`Class::TakesDeviceAway`](crate::Class::TakesDeviceAway)), and an action needs the
+    /// writing level, [`Access::ReadWrite`](crate::Access::ReadWrite).
+    NeedsWritingLevel(Menu, Operation),
     /// A request for a floor menu under a filter: refused under every filter.
     RefusedByFloor(Menu),
     /// A request for a menu the policy does not allow, or for an operation it does not allow
     /// on the menu.
     NotAllowed(Menu),
-    /// A write to the menu, through [`Session::write`](crate::Session::write), under a
-    /// read-only policy: a write needs the writing level,
-    /// [`Access::ReadWrite`](crate::Access::ReadWrite). Nothing was sent.
-    RefusedForLevel(Menu),
+    /// A request that needs the writing level,
+    /// [`Access::ReadWrite`](crate::Access::ReadWrite), under a read-only policy: with
+    /// `None`, a write to the menu, through [`Session::write`](crate::Session::write); with
+    /// the operation, an action on the menu under the open policy. Nothing was sent.
+    RefusedForLevel(Menu, Option<Operation>),
     /// A request for an operation that names a target — an interface, a bond, an address —,
     /// made without one ([`Request::new`](crate::Request::new)): the command cannot be built.
     /// Nothing was sent.
@@ -166,6 +172,13 @@ impl fmt::Display for PolicyError {
                  selection leaves out; the policy was not built — remove the record \
                  selection, or do not allow counting the menu"
             ),
+            PolicyError::NeedsWritingLevel(menu, operation) => write!(
+                f,
+                "the policy allows {} on {menu}, an action, at read-only, and an action needs \
+                 the writing level; the policy was not built — build the policy with \
+                 Access::ReadWrite, or do not allow the action",
+                operation.name()
+            ),
             PolicyError::RefusedByFloor(menu) => write!(
                 f,
                 "{menu} is under the floor and refused under every filter ({}); nothing was \
@@ -180,16 +193,22 @@ impl fmt::Display for PolicyError {
                      catalogue gives the menu that operation, if the application should read it"
                 )
             }
-            PolicyError::RefusedForLevel(menu) => write!(
+            PolicyError::RefusedForLevel(menu, None) => write!(
                 f,
                 "a write to {menu} needs the writing level, and the policy is read-only; \
                  nothing was sent — build the policy with Access::ReadWrite"
+            ),
+            PolicyError::RefusedForLevel(menu, Some(operation)) => write!(
+                f,
+                "{} on {menu} is an action and needs the writing level, and the policy is \
+                 read-only; nothing was sent — build the policy with Access::ReadWrite",
+                operation.name()
             ),
             PolicyError::TargetMissing(menu, operation) => write!(
                 f,
                 "the request for {} in {menu} holds no target, and the operation names one; \
                  nothing was sent — make the request with its target: `Request::monitor`, \
-                 `monitor_traffic`, `monitor_slaves` or `ping`",
+                 `monitor_traffic`, `monitor_slaves`, `ping` or `reset_counters`",
                 operation.name()
             ),
             PolicyError::OutputOfAnotherCommand(menu) => write!(
@@ -605,12 +624,17 @@ pub struct DeviceError {
 impl fmt::Display for DeviceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.menu {
-            Some(menu) => write!(f, "the device refused the read of {menu}: {}", self.message)?,
+            Some(menu) => write!(
+                f,
+                "the device refused the request for {menu}: {}",
+                self.message
+            )?,
             None => write!(f, "the device refused the version read: {}", self.message)?,
         }
         f.write_str(match self.kind {
             DeviceErrorKind::NotEnoughPermissions => {
-                " — the account's group needs at least the ssh and read policies, and test for ping"
+                " — the account's group needs at least the ssh and read policies, test for ping, \
+                 and write for actions that change state"
             }
             DeviceErrorKind::BadCommand => {
                 " — the device does not know the command's path: report it with the device's version"
@@ -805,8 +829,8 @@ pub enum Recovery {
     /// Fix the stored settings, the device's SSH service or host-key setting, the policy
     /// in code, or the process's locked-memory limit.
     FixConfig,
-    /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`, and
-    /// `test` for ping.
+    /// Fix the device account: user, password, no SSH key, a group with `ssh` and `read`,
+    /// `test` for ping, and `write` for actions that change state.
     FixAccount,
     /// Not the pinned key: re-enroll only after an operator has confirmed the key.
     ReEnroll,
@@ -831,8 +855,8 @@ impl fmt::Display for Recovery {
                  the locked-memory limit"
             }
             Recovery::FixAccount => {
-                "fix the device account: user, password, no SSH key, a group with ssh and read, and \
-                 test for ping"
+                "fix the device account: user, password, no SSH key, a group with ssh and read, \
+                 test for ping, and write for actions that change state"
             }
             Recovery::ReEnroll => {
                 "re-enroll the host key only after an operator has confirmed it on the device"
@@ -981,7 +1005,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs` and `docs/API.md` both hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, and `test` for ping |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, and `write` for actions that change state |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
