@@ -802,13 +802,16 @@ pub struct AddressRange {
 
 impl AddressRange {
     /// An address range from `value`: two IPv4 addresses, as the standard library reads one,
-    /// joined by one `-`, or an IPv4 address, `/` and a prefix length of 0 to 32 written
-    /// without leading zeros. Anything else — a single address, an IPv6 address, spaces — is
-    /// refused, without quoting it.
+    /// joined by one `-`, the first not above the last, or an IPv4 address, `/` and a prefix
+    /// length of 0 to 32 written without leading zeros. Anything else — a single address, an
+    /// IPv6 address, a range that runs backwards, spaces — is refused, without quoting it.
     pub fn new(value: &str) -> Result<AddressRange, ConfigError> {
         let is_v4 = |text: &str| text.parse::<std::net::Ipv4Addr>().is_ok();
         let well_formed = if let Some((first, last)) = value.split_once('-') {
-            is_v4(first) && is_v4(last)
+            matches!(
+                (first.parse::<std::net::Ipv4Addr>(), last.parse::<std::net::Ipv4Addr>()),
+                (Ok(first), Ok(last)) if first <= last
+            )
         } else if let Some((address, length)) = value.split_once('/') {
             is_v4(address)
                 && length
@@ -819,8 +822,9 @@ impl AddressRange {
         };
         if !well_formed {
             return Err(ConfigError::new(
-                "the address range is neither two IPv4 addresses joined by - nor an IPv4 \
-                 address with a prefix length of 0 to 32 after /; no address range was made",
+                "the address range is neither two IPv4 addresses joined by -, the first not \
+                 above the last, nor an IPv4 address with a prefix length of 0 to 32 after /; \
+                 no address range was made",
             ));
         }
         Ok(AddressRange {

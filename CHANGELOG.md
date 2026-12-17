@@ -306,6 +306,7 @@ Every notable change to this crate is recorded here. The format follows
   instead of the bound: an error the device wrote is never dropped.
 - 2026-12-17 — The `menu_absent` log event carries the absence, `absence`, and is logged for a
   menu absent by the catalogue for the device's major version too, in a read and in a stream.
+- 2026-12-17 — `AddressRange::new` refuses a range whose first address is above its last.
 
 ## [0.2.0-rc4]
 

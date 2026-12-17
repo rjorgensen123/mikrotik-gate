@@ -147,8 +147,8 @@ fn each_diagnostic_sends_its_command() {
     }
 }
 
-/// An address range is two IPv4 addresses joined by `-`, or an IPv4 address with a prefix
-/// length of 0 to 32; anything else is refused.
+/// An address range is two IPv4 addresses joined by `-`, the first not above the last, or an
+/// IPv4 address with a prefix length of 0 to 32; anything else is refused.
 #[test]
 fn an_address_range_is_two_addresses_or_a_prefix() {
     for value in ["192.0.2.1-192.0.2.254", "192.0.2.0/24"] {
@@ -159,6 +159,7 @@ fn an_address_range_is_two_addresses_or_a_prefix() {
         "192.0.2.0/33",
         "2001:db8::/32",
         "192.0.2.1 - 192.0.2.9",
+        "192.0.2.9-192.0.2.1",
     ] {
         assert!(AddressRange::new(value).is_err(), "{value:?}");
     }

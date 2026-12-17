@@ -936,8 +936,8 @@ impl fmt::Display for Recovery {
 /// name that does not parse, time limits out of range, a target value outside its set, an
 /// address, an address range, a URL or a MAC address outside its forms, or a count or a
 /// duration outside its range. Its message never echoes a fingerprint, a pin, a password, a
-/// target value, an address, an address range or a URL; it may name a key type, an algorithm
-/// name or a duration that was given. It implements
+/// target value, an address, an address range, a URL or a MAC address; it may name a key
+/// type, an algorithm name or a duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
@@ -952,8 +952,8 @@ impl ConfigError {
     }
 
     /// What is wrong, in words. It never echoes a fingerprint, a pin, a password, a target
-    /// value, an address, an address range or a URL; it may name a key type, an algorithm name
-    /// or a duration that was given.
+    /// value, an address, an address range, a URL or a MAC address; it may name a key type, an
+    /// algorithm name or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
     }
