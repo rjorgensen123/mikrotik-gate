@@ -619,7 +619,7 @@ impl Menu {
         Menu::SystemScheduler,
     ];
 
-    /// The data menus of 0.1.0 — identity, resource, routerboard, licence, the
+    /// The data menus — identity, resource, routerboard, licence, the
     /// interfaces, Ethernet, VLANs, bridges and bridge ports, bonding, and the IPv4 and
     /// IPv6 addresses — for a policy that reads a device's inventory. A fixed list: a
     /// later release does not add to it, so a policy built from it allows the same menus

@@ -111,7 +111,7 @@
 //!
 //! # 5. The policy
 //!
-//! The policy names exactly the menus the application reads. The data menus of 0.1.0
+//! The policy names exactly the menus the application reads. The data menus
 //! are [`Menu::INVENTORY`], a fixed list that no later release changes; name it, or the
 //! exact menus, never [`Menu::ALL`], which holds the floor menus and grows with the
 //! catalogue. Spelled out:

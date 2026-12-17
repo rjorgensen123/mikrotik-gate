@@ -79,7 +79,7 @@ not documented. For versions before 7.25 the manual documents no place that show
 
 ## 4. The policy
 
-The program builds its policy in its own source. The data menus of 0.1.0 are `Menu::INVENTORY`, a
+The program builds its policy in its own source. The data menus are `Menu::INVENTORY`, a
 fixed list that no later release changes: name it, or the exact menus — never `Menu::ALL`, which
 holds the floor menus and grows with the catalogue. The inventory is not free of secrets:
 `/system/license` holds the licence's `password`, a secret field. Three catalogued menus are

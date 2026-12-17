@@ -129,7 +129,7 @@ pub enum Menu {
 
 impl Menu {
     pub const ALL: &'static [Menu];
-    pub const INVENTORY: &'static [Menu];               // the 12 data menus of 0.1.0, fixed
+    pub const INVENTORY: &'static [Menu];               // the 12 data menus, fixed
     pub fn path(self) -> &'static str;                  // "/ip/address"
     pub fn class(self) -> MenuClass;
     pub fn is_floor(self) -> bool;
@@ -190,7 +190,7 @@ impl Display for Branch;
 | `SystemScript`, `SystemScriptEnvironment` | `/system/script`, `/system/script/environment` | floor | `List` | — | `SystemScript` yes (`source`) |
 | `SystemScheduler` | `/system/scheduler` | floor | `List` | — | yes (`on-event`) |
 
-**`INVENTORY`** is the twelve data menus of 0.1.0 — `SystemIdentity`, `SystemResource`,
+**`INVENTORY`** is the twelve data menus — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
 `InterfaceBridge`, `InterfaceBridgePort`, `InterfaceBonding`, `IpAddress`, `Ipv6Address` — a
 fixed list no later release adds to, so a policy built from it allows the same menus in every
