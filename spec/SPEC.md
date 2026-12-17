@@ -5,7 +5,7 @@ devices, v6 and v7, through a policy the consuming program cannot get around. Th
 lives in a small module below the consumer. The consumer states, in its own source, which parts
 of the device it may read, and hands that policy to the session when it opens it. The crate builds
 every command itself from a typed request, refuses anything the policy does not allow, refuses
-outright a floor of menus no policy can open, and takes the device's secrets out of what it
+outright a floor of menus no filter can open, offers one deliberate way out — the open policy —, and takes the device's secrets out of what it
 returns. It returns RouterOS records as the device gives them, with no model layer on top. The
 first release reads over SSH: of the channels MikroTik documents for automation, it is the one
 that does not send the password in clear and needs no certificate on the device [MI §5, §13].
@@ -52,7 +52,9 @@ must establish on v6 and v7.
 | **reply** | The outcome of one request: the records, or the explicit fact that the menu is absent on this device |
 | **catalogue** | The crate's own list of the menus it knows, each one classified |
 | **policy** | The consumer's statement of which menus it may read, and in which menus it may see secrets |
-| **floor** | What the crate refuses under every policy |
+| **floor** | What the crate refuses under every filter |
+| **filter** | A policy the consumer builds: it allows what it names, and refuses the rest |
+| **open policy** | `all_free`: the one way out, chosen on purpose; it allows every catalogued menu and redacts no field |
 | **redaction** | Replacing a secret field's value with a marker before the record leaves the crate |
 | **session** | The crate's dealings with one device under one policy, from open to close |
 | **transport** | The layer that carries commands to the device and output back; SSH in 0.1.0 |
@@ -85,9 +87,11 @@ through input that got too far. The protection sits below the thing that might b
 
 - **Default-deny.** A session cannot be opened without a policy, and an empty policy reads
   nothing. What is not expressly allowed is refused.
-- **An absolute floor.** Some menus are refused under every policy. A consumer can only narrow
-  what it may do inside the floor, never open the floor. The model has no switch that turns the
-  policy off ([FILTER.md](FILTER.md) §7 gives the decision and its reasons).
+- **An absolute floor for every filter.** Some menus are refused under every filter. A filter can
+  only narrow what it may do inside the floor, never open it.
+- **One deliberate way out.** The open policy, `all_free`, allows every catalogued menu and shows
+  secrets; the consumer has it only by naming it ([FILTER.md](FILTER.md) §7 gives the decision and
+  its reasons).
 - **No free text to the device.** The consumer never writes a command. It chooses a menu and a
   read operation from the crate's catalogue, as typed values, and the crate builds the command
   itself. There is no lower-level path around the policy.
@@ -390,7 +394,7 @@ not by a check at run time.
 The crate keeps its own catalogue of menus. Each entry says:
 
 - the menu path, per version where it differs (section 4.1);
-- whether the menu is under the floor (refused under every policy) or may be allowed;
+- whether the menu is under the floor (refused under every filter) or may be allowed;
 - which of its fields carry secrets (FILTER §5);
 - whether the menu carries secrets at all, which changes how unknown fields are treated
   (FILTER §6);
@@ -520,14 +524,15 @@ The full model is in [FILTER.md](FILTER.md). In short:
   read-only, never as a generic refusal. The floor and default-deny apply on top of the level.
 - **Default-deny.** A session is opened with a policy; an empty policy refuses every request. A
   menu is readable only if the policy names it, alone or as part of a subtree the consumer allowed.
-- **The floor is absolute.** The floor refuses, under every policy, the floor menus the catalogue
+- **The floor is absolute for every filter.** The floor refuses, under every filter, the floor menus the catalogue
   lists: the device's accounts and the keys that authenticate them, files and backups, scripts
   and the scheduler (FILTER §4.2). A menu that is not catalogued — a credential store or the
   certificates among them — cannot be named at all (section 6.1). Operations other than the
   read — anything that writes, executes or makes the device act — cannot be expressed in a
   request at all. A policy that names a floor menu fails to build.
-- **No "all free" switch.** The model has no way to turn the policy off. FILTER §7 records this
-  decision and why.
+- **The open policy is the one way out.** `all_free` allows every catalogued menu, the floor menus
+  among them, and redacts no field; the access level, the typed request, the parser, the bounds
+  and the masking of device text still hold. FILTER §7 records this decision and why.
 - **Secrets are redacted unless the policy shows them for that menu.** Showing secrets names
   single menus only — never a subtree, never globally — and only menus the policy also allows.
 - **The policy is fixed for the session.** It is given at open and cannot be widened or replaced
@@ -668,7 +673,7 @@ tests call the crate's own code directly, as production calls it, on constructed
   (DEVELOPMENT.md), output larger than the bound, "bad command" errors for paths other than the
   one the catalogue allows to be missing, and output that matches no known case. Each must give
   an error, never a reply, and no error may carry the unparsed text.
-- **The policy.** No policy the public surface can build opens a floor menu. An empty policy
+- **The policy.** No filter opens a floor menu; the open policy reads one. An empty policy
   authorizes nothing. A refused request gets no command, so it has nothing to send.
 - **Redaction.** Every listed sensitive field is redacted unless shown by the policy for that
   menu; unknown fields follow FILTER §6; the marker keeps the field's name and place;
@@ -782,7 +787,7 @@ or long-term release:
 6. An empty policy authorizes no request, so a session opened with it sends nothing beyond the
    fixed version read at open, whatever is requested.
 7. Every floor menu the catalogue lists (FILTER §4.2, the first table) is refused under every
-   policy the public surface can build, and a policy that names one fails to build; a menu that
+   filter, and a filter that names one fails to build; under the open policy it is read; a menu that
    is not catalogued cannot be named at all. The request type cannot express any
    operation other than the read.
 8. A request for a menu the policy does not allow is refused by the policy, which the session

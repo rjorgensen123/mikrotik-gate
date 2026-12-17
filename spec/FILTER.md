@@ -1,7 +1,7 @@
 # mikrotik-gate — the policy model
 
 This document holds the model of the policy that stands between a consumer and a RouterOS device:
-what it decides, the floor no policy can open, the fields the crate treats as secret, what happens
+what it decides, the floor no filter can open, the open policy that is the one way out, the fields the crate treats as secret, what happens
 to anything the crate cannot place, and why. The crate's specification,
 [SPEC.md](SPEC.md), summarises it in its section 7 and uses the
 same terms. Facts about RouterOS are cited from the surveys as **MI §n**
@@ -15,9 +15,12 @@ first; the crate's documentation describes what the policy does, and this docume
 A request is two typed values from the crate's catalogue: one menu and one read operation
 (SPEC §6.1). For every request, before anything is sent, the policy decides two things:
 
-1. **May it be sent?** Yes only if the menu is not under the floor, and the policy allows it.
-2. **What of the reply may be seen?** Every field the crate classifies as secret is redacted,
-   unless the policy shows secrets for that menu.
+1. **May it be sent?** Under a filter — a policy the consumer builds — yes only if the menu is
+   not under the floor and the filter allows it. Under the open policy, `all_free`, yes for every
+   menu in the catalogue (section 7).
+2. **What of the reply may be seen?** Under a filter, every field the crate classifies as secret
+   is redacted, unless the filter shows secrets for that menu. The open policy shows them in every
+   reply.
 
 **A policy carries an access level.** Read-only is the only level in 0.1.0. Building a policy with
 any other level, read-write included, fails at once with an explicit error saying that the access
@@ -28,7 +31,7 @@ A request ends in one of these ways:
 
 | Outcome | When | What the device sees |
 |---|---|---|
-| Refused by the floor | The menu is under the floor (section 4) | Nothing |
+| Refused by the floor | The policy is a filter, and the menu is under the floor (section 4) | Nothing |
 | Refused by the policy | The policy does not allow the menu | Nothing |
 | Sent | The policy allows it | One read command, built by the crate |
 
@@ -41,6 +44,8 @@ other than the read, cannot be requested at all: the request type cannot express
   empty policy denies everything.
 - **A menu is readable only if the policy names it**, alone or within a subtree the policy allows
   (section 8). Nothing is readable because nobody thought to forbid it.
+- **The open policy is the one exception, and it is chosen by name.** `all_free` allows every
+  catalogued menu; a consumer has it only by asking for it (section 7).
 - **The policy is fixed for the session.** It cannot be replaced or widened after the session is
   opened. A policy that could change mid-session would be a setting, not a boundary.
 - **The consumer hardcodes it.** The crate provides the mechanism. Which menus a program reads is
@@ -70,8 +75,10 @@ reads nothing else on its own.
 
 ## 4. The floor
 
-The floor is what the crate refuses under every policy. No policy entry opens it, and the model
-has no switch that turns it off (section 7). Each entry has a one-line reason.
+The floor is what the crate refuses under every filter. No entry in a filter opens it. The open
+policy, chosen on purpose, lifts it for the menus in section 4.2 (section 7); the operations,
+arguments and channels in sections 4.1, 4.3 and 4.4 cannot be expressed under any policy. Each
+entry has a one-line reason.
 
 ### 4.1 Operations — not expressible
 
@@ -116,6 +123,10 @@ each is then recorded here first, and in the crate after:
 | User Manager | A credential store; its passwords have leaked to a user without `sensitive`, and its database is never exported [MI §6, §8] |
 | The Dude database | Never included even in `/export` [MI §6, §12] |
 | Any other menu whose records are credentials, or that holds or runs scripts | Same reasons as the entries above |
+
+Under the open policy, a catalogued floor menu is read like any other menu; the catalogue holds a
+read for each floor menu it lists for that reason. A floor menu the crate has not catalogued
+cannot be named under any policy (section 10).
 
 ### 4.3 Arguments and forms — not expressible
 
@@ -229,26 +240,48 @@ In doubt, the crate redacts too much rather than too little: a harmless unknown 
 merely contains one of these words is hidden until it is classified. Showing secrets for the menu
 shows unknown fields as well.
 
-## 7. The "all free" question
+## 7. The open policy: `all_free`
 
-**Decision: the model has no "all free" switch.** No policy turns the policy off, and no policy
-opens the floor.
+The model has filters the consumer chooses, and one deliberate way out: the open policy,
+`all_free`. A filter allows or refuses, and refuses what it does not allow. The open policy allows
+everything the crate can read. It is for a consumer that needs everything and chooses it on
+purpose; it is never a shortcut for a filter that was hard to write.
+
+| | Under a filter | Under the open policy |
+|---|---|---|
+| Menus | Those the filter allows; floor menus never | Every catalogued menu, the floor menus included |
+| Secrets | Redacted, unless the filter shows them for that menu | Shown in every reply |
+| Access level | Read-only; any other level fails to build | The same |
+
+**What the open policy lifts:** default-deny, the floor menus of section 4.2, and the redaction
+of fields (sections 5, 6 and 9).
+
+**What still holds, because it is the form and not the access:**
+
+- the access level: read-only; any other level fails to build as not implemented (section 1);
+- the typed request: catalogue menus and the read operation, no arguments, no command text. The
+  operations, arguments and channels of sections 4.1, 4.3 and 4.4 stay inexpressible;
+- the strict parser and the bound on output; a read takes only the output of its own command;
+- the masking of device text in errors and in the device's error stream: unparsed device text
+  never reaches the consumer (section 10);
+- what the device itself withholds: the crate cannot show what the device account may not see
+  (section 9).
+
+What the open policy lets through is the consumer's choice, never a fault of the crate.
 
 The reasons:
 
-- **The crate only reads.** Everything a reading program legitimately needs is reachable inside
-  the floor: allow the menu, and show secrets for that menu where the program truly needs them.
-  What remains outside — account credentials, certificate keys, files, scripts, operations that
-  make the device act — is exactly what a reading program should never obtain through a gate.
-- **A floor that can be opened is a setting.** Consumers, reviewers and operators must be able to
-  rely on one statement without reading the consumer's code: through this crate, these things are
-  never read or done.
-- **A program that needs everything does not need this crate.** A switch that opened the floor
-  would make the crate a remote console with extra steps, and give a false impression of a gate
-  that is not there.
+- **A gate no consumer can step outside makes the crate useless to the program that needs
+  everything**, and that program then reads the device with no gate at all. The open policy
+  keeps the typed request, the parser and the bounds for it.
+- **The choice is explicit and visible.** A consumer has the open policy only by naming it, and
+  the policy reads back and describes itself as open (section 11), so a reviewer sees it in one
+  line.
+- **The filters stay absolute.** No entry in a filter opens the floor, so "under this filter,
+  these things are never read" holds for every filter.
 
-This decision belongs to the read-only crate. A later write path will need its own decision on
-whether any escape exists, made in its own specification (SPEC §12.4).
+This decision is for reading. A later write path makes its own, in its own specification
+(SPEC §12.4).
 
 ## 8. What a consumer can allow
 
@@ -258,6 +291,7 @@ whether any escape exists, made in its own specification (SPEC §12.4).
 | Allow a menu | Requests for that menu are sent |
 | Allow a subtree | Requests for a menu and every catalogued menu below it are sent — except floor menus, which stay refused |
 | Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
+| Choose the open policy, `all_free` | Every catalogued menu is read, the floor menus included, and secrets are shown in every reply (section 7) |
 
 Rules for building a policy:
 
@@ -287,11 +321,11 @@ changelog lists new entries so this is visible (SPEC §15).
 
 There are two layers, and they answer different questions:
 
-1. **The menu gate** — may this menu be read at all? Floor menus never; other menus if the policy
-   allows them.
+1. **The menu gate** — may this menu be read at all? Under a filter, floor menus never, and other
+   menus if the filter allows them. Under the open policy, every catalogued menu.
 2. **Field redaction** — of what is read, what may be seen? Secret fields are replaced by a marker
    that keeps the field's name and place, says that the crate hid it because it is sensitive, and
-   says how to see it.
+   says how to see it. Under the open policy no field is redacted.
 
 Showing secrets for a menu returns its secret fields as the device wrote them. The crate cannot
 show what the device itself withholds: a device account without the `sensitive` policy may get
@@ -321,8 +355,8 @@ at a time; it does not grow by letting unknown ones through.
 
 ## 11. The policy answers for itself
 
-- A policy can be read back: its access level, which menus and subtrees it allows, and in which
-  menus it shows secrets.
+- A policy can be read back: its access level, whether it is the open policy, which menus and
+  subtrees it allows, and in which menus it shows secrets.
 - It can describe itself in plain text for a log or an operator, including the floor menus a
   subtree does not cover.
 - The catalogue, the floor and the sensitive-field list are public and readable from the crate.
@@ -350,7 +384,8 @@ the strength of a document.
 - **Unknown output refused, unknown fields treated with suspicion,** because RouterOS changes
   between releases [DP §7, MI §16], and the crate must not become less safe when the device is
   upgraded.
-- **No escape hatch,** for the reasons in section 7.
+- **One deliberate way out,** the open policy, for the reasons in section 7; every filter stays
+  under the floor.
 
 ## 13. Maintaining the lists
 
