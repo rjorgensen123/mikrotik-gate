@@ -234,6 +234,14 @@ Every notable change to this crate is recorded here. The format follows
   for its major version or by the device's own answer, ends with the reason, as a read's
   `Reply::Absent`. A command counts as sent, for `Transport::command_sent` and
   `Reply::Disconnected`, only once the device has accepted the exec request.
+- 2026-12-17 — `StreamOutput` and `StreamOutputEnd` (`Running`, `Deadline`, `SessionLifetime`,
+  `DeviceEnded { exit_status }`), what `Transport::read_stream` returns: a chunk of standard
+  output or standard error with how the stream stands; `StreamOutput::new` makes one for a
+  consumer's transport.
+- 2026-12-17 — The `Request` constructors of the actions: `Request::cable_test`, `disconnect`,
+  `check_for_updates`, `renew` and `reboot`, and, for the open policy, `release`, `install`,
+  `upgrade`, `shutdown` and `reset_configuration`; and `Request::mac_scan`. Each makes its request
+  with its target where the command takes one.
 
 ### Changed
 
@@ -274,6 +282,25 @@ Every notable change to this crate is recorded here. The format follows
   action.
 - 2026-12-17 — The text of a `DeviceError` says the device refused the request for the menu, where
   it said the read: an action is not a read.
+- 2026-12-17 — `Menu::command` is `None` for every menu without a listing: `/system/backup`,
+  `/ip/firewall/connection`, the menus of the diagnostics (`ping`, `traceroute`, `torch`,
+  `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch`, `wol`), `/system/reboot`, `/system/shutdown`
+  and `/system/reset-configuration`; it is `Some` for every other menu, the floor menus with a
+  listing among them.
+- 2026-12-17 — Under a filter, a request for shutting down or resetting the configuration is
+  refused as `PolicyError::RefusedByFloor`, since their menus are floor menus;
+  `PolicyError::OperationRefusedByFloor` is for the floor operations of allowable menus: releasing
+  a lease, installing updates and upgrading the RouterBOARD firmware.
+- 2026-12-17 — `Named::Configuration` allows listing every catalogue menu that is not under the
+  floor and has a listing; a menu without one is in the named filter of its operations' class, or
+  in none.
+- 2026-12-17 — The text of `PolicyError::FloorMenuNamed` says no filter can name the menu, where
+  it said no policy: the open policy reads it.
+- 2026-12-17 — The text of `DeviceErrorKind::NotEnoughPermissions` and the advice of
+  `Recovery::FixAccount` name the policies the device account needs: `ssh` and `read`, `test` for
+  the diagnostics, `reboot` for rebooting and `write` for the other actions.
+- 2026-12-17 — `GateError::WriteNotImplemented` is recovered by fixing the program: `recovery()`
+  is `FixConfig`.
 
 ## [0.2.0-rc4]
 
