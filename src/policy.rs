@@ -7,11 +7,14 @@
 //! - **An access level.** [`Access::ReadOnly`] is the only level implemented. Building a
 //!   policy with any other level fails at once with
 //!   [`PolicyError::AccessNotImplemented`] — never a silent downgrade to read-only.
-//! - **Default-deny.** A menu is readable only if the policy names it
-//!   ([`PolicyBuilder::allow`]) or a branch it lies in ([`PolicyBuilder::allow_branch`]).
-//!   [`Policy::deny_all`] reads nothing.
-//! - **The floor is absolute.** A policy that names a floor menu fails to build, and a
-//!   branch never covers one. There is no switch that turns the policy off.
+//! - **Default-deny.** Under a filter — a policy built with [`Policy::builder`] — a menu
+//!   is readable only if the filter names it ([`PolicyBuilder::allow`]) or a branch it
+//!   lies in ([`PolicyBuilder::allow_branch`]). [`Policy::deny_all`] reads nothing.
+//! - **The floor is absolute for every filter.** A filter that names a floor menu fails
+//!   to build, and a branch never covers one.
+//! - **One deliberate way out.** [`Policy::all_free`], the open policy, allows every
+//!   catalogued menu, the floor menus included, and redacts no field. A consumer has it
+//!   only by naming it.
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
@@ -55,17 +58,19 @@ pub enum Decision {
         /// Whether the policy shows secrets for the menu.
         show_secrets: bool,
     },
-    /// The menu is under the floor: refused under every policy.
+    /// The menu is under the floor: refused under every filter.
     RefusedByFloor,
     /// The policy does not allow the menu.
     NotAllowed,
 }
 
-/// A policy, built with [`Policy::builder`] or [`Policy::deny_all`]. Every value of
-/// this type has passed the build rules: there is no other way to make one.
+/// A policy: a filter, built with [`Policy::builder`] or [`Policy::deny_all`], or the
+/// open policy, [`Policy::all_free`]. Every value of this type has passed the rules of
+/// the constructor it came from: there is no other way to make one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
     access: Access,
+    open: bool,
     menus: BTreeSet<Menu>,
     branches: BTreeSet<Branch>,
     secrets: BTreeSet<Menu>,
@@ -98,15 +103,55 @@ impl Policy {
     pub fn deny_all() -> Policy {
         Policy {
             access: Access::ReadOnly,
+            open: false,
             menus: BTreeSet::new(),
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
         }
     }
 
+    /// The open policy: the one deliberate way out of the filters. It allows every
+    /// catalogued menu, the floor menus included, and redacts no field. It is for a
+    /// consumer that needs everything and chooses it on purpose.
+    ///
+    /// What is not the policy's holds under it as under every filter: the access level,
+    /// the typed request, the strict parser, the bound on output, a read taking only the
+    /// output of its own command, and the masking of device text in errors and in the
+    /// device's error stream. It reads back and describes itself as open
+    /// ([`is_all_free`](Self::is_all_free), [`describe`](Self::describe)).
+    ///
+    /// [`Access::ReadOnly`] is the only level implemented: any other fails with
+    /// [`PolicyError::AccessNotImplemented`], as [`PolicyBuilder::build`] does.
+    ///
+    /// ```
+    /// use mikrotik_gate::{Access, Menu, Policy};
+    ///
+    /// // The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+    /// let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
+    /// assert!(policy.is_all_free() && policy.allows(Menu::User));
+    /// assert!(Policy::all_free(Access::ReadWrite).is_err());
+    /// ```
+    pub fn all_free(access: Access) -> Result<Policy, PolicyError> {
+        if access != Access::ReadOnly {
+            return Err(PolicyError::AccessNotImplemented(access));
+        }
+        Ok(Policy {
+            access,
+            open: true,
+            menus: BTreeSet::new(),
+            branches: BTreeSet::new(),
+            secrets: BTreeSet::new(),
+        })
+    }
+
     /// The access level.
     pub fn access(&self) -> Access {
         self.access
+    }
+
+    /// Whether the policy is the open policy, [`Policy::all_free`].
+    pub fn is_all_free(&self) -> bool {
+        self.open
     }
 
     /// The menus the policy names one by one, in catalogue order.
@@ -119,8 +164,12 @@ impl Policy {
         self.branches.iter().copied().collect()
     }
 
-    /// The menus the policy shows secrets for.
+    /// The menus the policy shows secrets for: every catalogued menu under the open
+    /// policy.
     pub fn secrets_shown(&self) -> Vec<Menu> {
+        if self.open {
+            return Menu::ALL.to_vec();
+        }
         self.secrets.iter().copied().collect()
     }
 
@@ -133,14 +182,18 @@ impl Policy {
             .collect()
     }
 
-    /// Whether a request for `menu` may be sent: it is not under the floor, and the
-    /// policy names it or a branch it lies in.
+    /// Whether a request for `menu` may be sent: under the open policy, always; under a
+    /// filter, when it is not under the floor and the filter names it or a branch it lies
+    /// in.
     pub fn allows(&self, menu: Menu) -> bool {
         matches!(self.decide(menu), Decision::Send { .. })
     }
 
     /// What the policy says about a request for `menu`.
     pub fn decide(&self, menu: Menu) -> Decision {
+        if self.open {
+            return Decision::Send { show_secrets: true };
+        }
         if menu.is_floor() {
             return Decision::RefusedByFloor;
         }
@@ -155,8 +208,8 @@ impl Policy {
         }
     }
 
-    /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu,
-    /// [`PolicyError::NotAllowed`] for a menu the policy does not allow, logged as
+    /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
+    /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, logged as
     /// `request_refused` — or allowed, as an [`Authorized`] request that holds the one
     /// command the crate builds for the menu and whether its secrets are shown. This is
     /// the only way to obtain a command for a menu: a refused request has none to send.
@@ -166,8 +219,8 @@ impl Policy {
             tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
             e
         };
-        // Only a floor menu has no command, and `decide` refuses every floor menu: the
-        // refusal by the floor is the one arm for both.
+        // Every catalogued menu has a command; under a filter `decide` refuses every floor
+        // menu, and that refusal is the last arm.
         let (show_secrets, text) = match (self.decide(menu), menu.command()) {
             (Decision::Send { show_secrets }, Some(text)) => (show_secrets, text),
             (Decision::NotAllowed, _) => return Err(refused(PolicyError::NotAllowed(menu))),
@@ -181,9 +234,17 @@ impl Policy {
 
     /// The policy in plain text, for a log or an operator: the access level, each menu
     /// and branch it allows — with the menus a branch covers and the floor menus it does
-    /// not — and the menus it shows secrets for. One item per line.
+    /// not — and the menus it shows secrets for. One item per line. The open policy says
+    /// that it is open, that it allows every catalogued menu, the floor menus included,
+    /// and that it shows secrets in every menu.
     pub fn describe(&self) -> String {
         let mut out = format!("access: {}\n", self.access);
+        if self.open {
+            out.push_str("open policy: all_free\n");
+            out.push_str("allows: every catalogued menu, the floor menus included\n");
+            out.push_str("shows secrets: in every menu\n");
+            return out;
+        }
         if self.menus.is_empty() && self.branches.is_empty() {
             out.push_str("allows: nothing\n");
         }
@@ -249,6 +310,7 @@ impl PolicyBuilder {
         }
         let policy = Policy {
             access: self.access,
+            open: false,
             menus: self.menus.into_iter().collect(),
             branches: self.branches.into_iter().collect(),
             secrets: BTreeSet::new(),

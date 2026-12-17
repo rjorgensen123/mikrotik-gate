@@ -74,8 +74,8 @@ It does:
   `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port`, `/radius`, `/snmp/community`,
   `/system/ntp/key`, `/system/license` — through a policy the program builds in its own
   source;
-- refuse the floor under every policy: `/user` and below, `/file`, `/system/backup`,
-  `/system/script` and below, `/system/scheduler`;
+- refuse the floor under every filter — every policy but the open one: `/user` and below,
+  `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`;
 - return each menu's records as the device gave them, or the distinct fact that the menu is
   absent on this device;
 - redact the device's secrets by its own list, unless the policy shows them for that menu;
@@ -84,6 +84,17 @@ It does:
 
 It does not write to the device, send any command it did not build itself, export the
 configuration, log in with SSH keys, pool or retry connections, or interpret what it reads.
+
+The one way out of the filters is the open policy, `all_free`: it reads every catalogued menu,
+the floor menus included, and redacts no field. A program has it only by naming it:
+
+```rust
+use mikrotik_gate::{Access, Policy};
+
+// `all_free` reads everything the crate can read, secrets included. Choose it on purpose.
+let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
+assert!(policy.is_all_free());
+```
 
 ## Getting started
 

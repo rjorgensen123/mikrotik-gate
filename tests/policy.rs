@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The policy: default-deny, the floor no policy opens, read-only as the only access
-//! level, secrets shown per single allowed menu, and its account of itself. A refused
-//! request gets no command, so nothing can be sent for it; the session asks the policy
-//! before it touches the transport.
+//! The policy: default-deny, the floor no filter opens, the open policy that reads it,
+//! read-only as the only access level, secrets shown per single allowed menu, and its
+//! account of itself. A refused request gets no command, so nothing can be sent for it;
+//! the session asks the policy before it touches the transport.
 
-use mikrotik_gate::{Access, Branch, Decision, Menu, Policy, PolicyError, Request};
+use mikrotik_gate::{
+    Access, Branch, Decision, Menu, Output, OutputEnd, Policy, PolicyError, Request,
+};
 
 /// The floor menus FILTER §4.2 lists by path.
 const FLOOR: &[&str] = &[
@@ -52,11 +54,10 @@ fn an_empty_policy_authorizes_nothing() {
 }
 
 #[test]
-fn no_policy_the_surface_can_build_opens_the_floor() {
+fn no_filter_opens_the_floor() {
     let paths: Vec<&str> = floor_menus().iter().map(|m| m.path()).collect();
     assert_eq!(paths, FLOOR);
     for menu in floor_menus() {
-        assert_eq!(menu.command(), None);
         assert_eq!(
             Policy::builder(Access::ReadOnly).allow(menu).build(),
             Err(PolicyError::FloorMenuNamed(menu))
@@ -85,6 +86,56 @@ fn no_policy_the_surface_can_build_opens_the_floor() {
             );
         }
     }
+}
+
+/// CONSTRUCTED `/user print detail without-paging` output: under the open policy the floor
+/// menu is read, and its `password` is returned as the device wrote it.
+#[test]
+fn the_open_policy_reads_a_floor_menu_and_shows_its_secrets() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    assert_eq!(
+        policy.decide(Menu::User),
+        Decision::Send { show_secrets: true }
+    );
+    let authorized = policy.authorize(Request::list(Menu::User)).unwrap();
+    assert_eq!(
+        authorized.command().as_str(),
+        "/user print detail without-paging"
+    );
+    let output = Output::new(
+        authorized.command(),
+        b" 0   name=\"admin\" group=full password=\"example-secret\" \r\n".to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    let reply = authorized.read(output).unwrap();
+    let record = &reply.records().unwrap().records()[0];
+    assert_eq!(record.text("password"), Some("example-secret"));
+    assert_eq!(record.text("name"), Some("admin"));
+}
+
+#[test]
+fn the_open_policy_is_read_only_too() {
+    assert_eq!(
+        Policy::all_free(Access::ReadWrite),
+        Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
+    );
+}
+
+#[test]
+fn the_open_policy_says_it_is_open() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    assert!(policy.is_all_free());
+    assert!(!Policy::deny_all().is_all_free());
+    assert_eq!(policy.allowed(), Menu::ALL);
+    assert_eq!(policy.secrets_shown(), Menu::ALL);
+    assert_eq!(
+        policy.describe(),
+        "access: read-only\nopen policy: all_free\n\
+         allows: every catalogued menu, the floor menus included\n\
+         shows secrets: in every menu\n"
+    );
 }
 
 #[test]

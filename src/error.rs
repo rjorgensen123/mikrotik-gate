@@ -54,11 +54,11 @@ pub enum PolicyError {
     /// The policy names an access level the crate does not implement. Only
     /// [`Access::ReadOnly`] is.
     AccessNotImplemented(Access),
-    /// The policy names a floor menu, to allow it or to show its secrets. No policy can.
+    /// The policy names a floor menu, to allow it or to show its secrets. No filter can.
     FloorMenuNamed(Menu),
     /// The policy shows secrets for a menu it does not allow.
     SecretsForMenuNotAllowed(Menu),
-    /// A request for a floor menu: refused under every policy.
+    /// A request for a floor menu under a filter: refused under every filter.
     RefusedByFloor(Menu),
     /// A request for a menu the policy does not allow.
     NotAllowed(Menu),
@@ -79,7 +79,7 @@ impl fmt::Display for PolicyError {
             ),
             PolicyError::FloorMenuNamed(menu) => write!(
                 f,
-                "{menu} is under the floor and no policy can name it ({}); the policy was \
+                "{menu} is under the floor and no filter can name it ({}); the policy was \
                  not built — remove the menu from the policy",
                 menu.floor_reason().unwrap_or_default()
             ),
@@ -91,8 +91,8 @@ impl fmt::Display for PolicyError {
             ),
             PolicyError::RefusedByFloor(menu) => write!(
                 f,
-                "{menu} is under the floor and refused under every policy ({}); nothing was \
-                 sent — do not request it: no policy can allow it",
+                "{menu} is under the floor and refused under every filter ({}); nothing was \
+                 sent — do not request it: no filter can allow it",
                 menu.floor_reason().unwrap_or_default()
             ),
             PolicyError::NotAllowed(menu) => {

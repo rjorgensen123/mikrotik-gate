@@ -12,18 +12,20 @@
 //!
 //! # What it guarantees
 //!
-//! - **Default-deny.** A menu is read only if the [`Policy`] names it, or a [`Branch`] it
-//!   lies in. [`Policy::deny_all`] reads nothing.
-//! - **An absolute floor.** The device's accounts, files and backups, scripts and the
-//!   scheduler are refused under every policy; a policy that names one fails to build.
+//! - **Default-deny.** Under a filter, a menu is read only if the [`Policy`] names it, or a
+//!   [`Branch`] it lies in. [`Policy::deny_all`] reads nothing.
+//! - **An absolute floor for every filter.** The device's accounts, files and backups,
+//!   scripts and the scheduler are refused under every filter; a filter that names one
+//!   fails to build. The one way out is the open policy, [`Policy::all_free`], chosen by
+//!   name: it reads every catalogued menu and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`] and an [`Operation`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
 //!   carries only the masked shape of what it could not read, which holds no values.
-//! - **Secrets redacted** by the crate's own list, [`SENSITIVE_FIELDS`], unless the policy
-//!   shows them for that one menu.
+//! - **Secrets redacted** by the crate's own list, [`SENSITIVE_FIELDS`], unless a filter
+//!   shows them for that one menu, or the policy is the open policy.
 //! - **No model layer.** A [`Reply`] holds the menu's records as the device gave them.
 //! - **The password is only a [`SecretString`]**, wiped after the login. russh holds its
 //!   own copy while it logs in, outside the crate's reach.

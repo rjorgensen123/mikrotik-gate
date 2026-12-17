@@ -8,9 +8,11 @@ in [`API.md`](API.md).
 
 For every request, before anything is sent:
 
-1. **May it be sent?** Only if the menu is not under the floor, and the policy allows it.
-2. **What of the reply may be seen?** Every secret field is redacted unless the policy shows
-   secrets for that menu.
+1. **May it be sent?** Under a filter — a policy the program builds — only if the menu is not
+   under the floor, and the filter allows it. Under the open policy, `Policy::all_free`, every
+   catalogued menu may be sent.
+2. **What of the reply may be seen?** Under a filter, every secret field is redacted unless the
+   filter shows secrets for that menu. The open policy shows them in every reply.
 
 The session asks `Policy::authorize` before it touches the transport. A refused request returns
 `GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
@@ -50,12 +52,12 @@ receive none from a v7 device.
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
-- **It answers for itself.** `menus()`, `branches()`, `secrets_shown()`, `allowed()`,
-  `decide(menu)` and `describe()` read it back.
+- **It answers for itself.** `is_all_free()`, `menus()`, `branches()`, `secrets_shown()`,
+  `allowed()`, `decide(menu)` and `describe()` read it back.
 
 ## The floor
 
-Refused under every policy; a policy that names one fails to build:
+Refused under every filter; a filter that names one fails to build:
 
 | Menu | Why |
 |---|---|
@@ -65,8 +67,32 @@ Refused under every policy; a policy that names one fails to build:
 | `/system/script`, `/system/script/environment` | Code and stored values that can hold any secret |
 | `/system/scheduler` | Runs scripts, and holds script text |
 
-Anything that writes, executes or makes the device act cannot be expressed at all. There is no
-switch that opens the floor or turns the policy off.
+Anything that writes, executes or makes the device act cannot be expressed at all, under any
+policy. No entry in a filter opens the floor; the one way out is the open policy.
+
+## The open policy: `all_free`
+
+```rust
+use mikrotik_gate::{Access, Policy};
+
+// The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+let policy = Policy::all_free(Access::ReadOnly).unwrap();
+```
+
+The open policy allows every catalogued menu, the floor menus included, and redacts no field.
+It is for a program that needs everything and chooses it on purpose; it is never a shortcut for a
+filter that was hard to write. `is_all_free()` says it is the open policy, and `describe()` writes
+`open policy: all_free`, so a reviewer sees it in one line.
+
+What it lifts: default-deny, the floor menus, and the redaction of fields. What still holds:
+
+- the access level: `Access::ReadOnly`; `all_free(Access::ReadWrite)` fails with
+  `PolicyError::AccessNotImplemented`, as `build` does;
+- the typed request: catalogue menus and the read operation, with no arguments and no command
+  text;
+- the strict parser and the bound on output; a read takes only the output of its own command;
+- the masking of device text in errors and in the device's error stream;
+- what the device itself withholds from the account.
 
 ## Redaction
 

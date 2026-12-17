@@ -38,12 +38,13 @@ where a device's identity, model, interfaces, bonding and addresses are found in
 - **Reads menus through a policy.** The program names the menus it may read — `/system/identity`,
   `/interface`, `/ip/address` and the rest of the crate's catalogue — and the crate refuses
   everything else before anything is sent.
-- **Refuses a floor under every policy:** the device's accounts, files and backups, scripts and
-  the scheduler.
+- **Refuses a floor under every filter:** the device's accounts, files and backups, scripts and
+  the scheduler. The one way out is the open policy, `all_free`, chosen by name: it reads every
+  catalogued menu and hides no secret.
 - **Returns what the device says.** Each menu's records, field by field, as the device gave them,
   with their state flags; or the plain fact that a menu does not exist on this device.
-- **Hides secrets.** The crate's own list of secret fields is applied to every reply, unless the
-  policy shows secrets for that one menu.
+- **Hides secrets.** The crate's own list of secret fields is applied to every reply, unless a
+  filter shows secrets for that one menu, or the policy is the open policy.
 - **Checks who it talks to.** The device's host key is pinned, and checked before the password is
   sent. Learning the key takes no password at all.
 

@@ -88,8 +88,10 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
   touches the transport. A refused request returns `GateError::Policy` and has no command to send.
 - **No free text reaches the device.** `Command` has no public constructor; `Request` holds two
   typed values.
-- **The floor is absolute.** No `Policy` value allows a floor menu; `PolicyBuilder::build` refuses
-  one by name.
+- **The floor is absolute for every filter.** No filter — a policy built with `Policy::builder`,
+  or `Policy::deny_all` — allows a floor menu; `PolicyBuilder::build` refuses one by name. The one
+  way out is the open policy, `Policy::all_free`, chosen by name: it allows every catalogued menu,
+  the floor menus included, and redacts no field.
 - **No device text the parser did not accept leaves the crate**, in a reply, an error or a log
   event — but the masked shape of a protocol error (§7), which holds no values.
 - **The password is only a `krypto::SecretString`**, and is never logged or put in an error.
@@ -139,7 +141,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // None for a floor menu
+    pub fn command(self) -> Option<String>;             // Some for every menu, floor menus included
 }
 impl Display for Menu; // the path
 ```
@@ -202,7 +204,8 @@ secrets, and `SystemNtpKey` are catalogued outside it, for an application that n
 **`command`** is the exact line the crate sends: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
 `/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7.
-A floor menu has none.
+Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
+menu is refused before its command is used; the open policy reads it.
 
 ---
 
@@ -216,10 +219,12 @@ pub struct Policy { /* private */ }
 impl Policy {
     pub fn builder(access: Access) -> PolicyBuilder;
     pub fn deny_all() -> Policy;                 // read-only, allows nothing
+    pub fn all_free(access: Access) -> Result<Policy, PolicyError>; // the open policy
     pub fn access(&self) -> Access;
+    pub fn is_all_free(&self) -> bool;
     pub fn menus(&self) -> Vec<Menu>;            // named one by one
     pub fn branches(&self) -> Vec<Branch>;
-    pub fn secrets_shown(&self) -> Vec<Menu>;
+    pub fn secrets_shown(&self) -> Vec<Menu>;    // every menu under the open policy
     pub fn allowed(&self) -> Vec<Menu>;          // named and covered by branches
     pub fn allows(&self, menu: Menu) -> bool;
     pub fn decide(&self, menu: Menu) -> Decision;
@@ -242,19 +247,29 @@ pub enum Decision { Send { show_secrets: bool }, RefusedByFloor, NotAllowed }
 `build` checks, in order: the access level (anything but `ReadOnly` →
 `PolicyError::AccessNotImplemented`), every allowed menu against the floor
 (`FloorMenuNamed`), every menu secrets are shown for against the floor (`FloorMenuNamed`) and
-against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`). Every `Policy`
-value has passed these rules; there is no other constructor. `decide` refuses a floor menu as
-`RefusedByFloor` under every policy, before anything else.
+against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`). A policy from
+`build` or `deny_all` is a filter: every one has passed these rules. Under a filter `decide`
+refuses a floor menu as `RefusedByFloor`, before anything else.
 
-`authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu,
-`Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
+`all_free` is the open policy, the one way out of the filters. `all_free(Access::ReadOnly)` allows
+every catalogued menu, the floor menus included, and redacts no field: `decide` is
+`Send { show_secrets: true }` for every menu. Any other level is
+`Err(PolicyError::AccessNotImplemented(access))`, as from `build`. Under it the access level, the
+typed request, the strict parser, the bound on output, a read taking only the output of its own
+command, and the masking of device text in errors and in the device's error stream hold as under
+every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
+and `secrets_shown` are every menu.
+
+`authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
+filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
 `request_refused` — and otherwise an `Authorized` (§5) holding the menu's command and whether its
 secrets are shown. It is the only way to obtain a command for a menu.
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `shows secrets: in no menu` or
-`shows secrets: /radius`.
+`shows secrets: /radius`. The open policy writes `access: read-only`, `open policy: all_free`,
+`allows: every catalogued menu, the floor menus included` and `shows secrets: in every menu`.
 
 ---
 
@@ -411,7 +426,7 @@ impl Facts {
 - **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
-  `Policy::authorize` first: a floor menu is `Policy(RefusedByFloor)`, a menu the policy does not
+  `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, and the transport is not touched. Then the transport runs
   `Authorized::command`, and `Authorized::read` reads the output:
   0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`

@@ -38,8 +38,9 @@ spec/                 the specification, the policy model and the surveys (not p
   a `CATALOGUE` entry in the same position, its ordinary fields, its classification in FILTER §5,
   its row in the menu table of `docs/API.md`, and a CHANGELOG line naming it.
 - **`policy`** holds the rules of FILTER §1, §2 and §8. A `Policy` can only come from
-  `PolicyBuilder::build` or `Policy::deny_all`, so every value has passed the rules. The floor is
-  checked in `decide` before anything else, for every policy. `authorize` is the only place a
+  `PolicyBuilder::build`, `Policy::deny_all` or `Policy::all_free`, so every value has passed the
+  rules. The floor is checked in `decide` before anything else, for every filter; the open policy
+  is decided before it. `authorize` is the only place a
   command for a menu is built: it returns an `Authorized` request or a refusal, so a refused
   request has nothing to send, by construction.
 - **`redact`** classifies a field of a menu as secret, ordinary, unknown-and-suspect or
@@ -253,9 +254,9 @@ What each test file covers:
   standard output and standard error, in secret-bearing menus too — that hold that no word of
   the device's own survives in a shape, and an exit status other than 0 as a protocol error;
   through `Policy::authorize` and `Authorized::read`, as the session calls them.
-- `tests/policy.rs` — default-deny, the floor never opens, read-only as the only level (refused
-  before the menus, a floor menu among them, are looked at), secrets
-  per single allowed menu, branches and `describe`.
+- `tests/policy.rs` — default-deny, no filter opens the floor and the open policy reads it,
+  read-only as the only level (refused before the menus, a floor menu among them, are looked
+  at), secrets per single allowed menu, branches and `describe`.
 - `tests/redact.rs` — a listed field, the name rule with every hint word and unknown fields (any
   name in a secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
   and a timeout carry, and a read that refuses the output of another menu's command.

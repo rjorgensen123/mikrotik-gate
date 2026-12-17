@@ -117,6 +117,20 @@ wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sens
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
 receive none from a v7 device.
 
+The one way out of these filters is the open policy, for a program that needs everything and
+chooses it on purpose. It allows every catalogued menu, the floor menus included, and redacts no
+field; `Access::ReadWrite` fails with `PolicyError::AccessNotImplemented`, as from `build`. The
+typed request, the parser, the bound on output and the masking of device text in errors hold
+under it as under every filter, and `describe()` writes `open policy: all_free`:
+
+```rust
+use mikrotik_gate::{Access, Menu, Policy};
+
+// The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
+assert!(policy.is_all_free() && policy.allows(Menu::User));
+```
+
 ## 5. Connecting
 
 ```rust,no_run

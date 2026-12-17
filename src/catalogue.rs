@@ -6,7 +6,7 @@
 //!
 //! - its path, written with slashes (`/ip/address`), and the command the crate sends to
 //!   read it ([`Menu::command`]);
-//! - whether it is under the floor — refused under every policy — and why
+//! - whether it is under the floor — refused under every filter — and why
 //!   ([`Menu::floor_reason`]);
 //! - which of its fields carry secrets ([`Menu::secret_fields`], from
 //!   [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS)), and so whether the menu is
@@ -105,7 +105,7 @@ pub enum Shape {
 pub enum MenuClass {
     /// May be read, if a policy allows it.
     Allowable,
-    /// Under the floor: refused under every policy. The text is the reason.
+    /// Under the floor: refused under every filter. The text is the reason.
     Floor(&'static str),
 }
 
@@ -672,7 +672,7 @@ impl Menu {
         self.entry().class
     }
 
-    /// Whether the menu is under the floor: refused under every policy.
+    /// Whether the menu is under the floor: refused under every filter.
     pub fn is_floor(self) -> bool {
         matches!(self.class(), MenuClass::Floor(_))
     }
@@ -724,16 +724,15 @@ impl Menu {
         self.entry().ordinary
     }
 
-    /// The command the crate sends to read the menu, exactly as it is sent; `None` for a
-    /// floor menu, for which no command is ever built.
+    /// The command the crate sends to read the menu, exactly as it is sent; `Some` for
+    /// every menu, the floor menus included, which the open policy reads
+    /// ([`Policy::all_free`](crate::Policy::all_free)). Under a filter a floor menu is
+    /// refused before its command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
     /// one line, and the same on v6 and v7.
     pub fn command(self) -> Option<String> {
-        if self.is_floor() {
-            return None;
-        }
         let words = self.path().trim_start_matches('/').replace('/', " ");
         Some(match self.shape() {
             Shape::List => format!("/{words} print detail without-paging"),
@@ -837,11 +836,13 @@ mod tests {
             Menu::SystemIdentity.command().as_deref(),
             Some("/system identity print")
         );
-        assert_eq!(Menu::User.command(), None);
+        assert_eq!(
+            Menu::User.command().as_deref(),
+            Some("/user print detail without-paging")
+        );
         for menu in Menu::ALL {
-            if let Some(command) = menu.command() {
-                assert!(!command.contains('\n') && !command.contains('\r'));
-            }
+            let command = menu.command().expect("every menu has a command");
+            assert!(!command.contains('\n') && !command.contains('\r'));
         }
         assert_eq!(Menu::SystemResource.shape(), Shape::Single);
     }

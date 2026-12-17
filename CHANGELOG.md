@@ -8,6 +8,25 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [0.3.0-rc1]
 
+### Added
+
+- `Policy::all_free(access)`, the open policy: the one deliberate way out of the filters, for a
+  program that needs everything and chooses it on purpose. With `Access::ReadOnly` it allows
+  every catalogued menu, the floor menus included, and redacts no field; any other level fails
+  with `PolicyError::AccessNotImplemented`, as `build` does. The access level, the typed request,
+  the parser, the bound on output, a read taking only the output of its own command, and the
+  masking of device text in errors still hold under it. `Policy::is_all_free` and `describe` say
+  that a policy is the open policy, so a reviewer sees it in one line.
+
+### Changed
+
+- **Breaking:** `Menu::command` is `Some` for every menu, where it was `None` for a floor menu;
+  code that read `None` as a floor menu asks `Menu::is_floor` instead. Each floor menu has a read
+  command of the same form as the other menus (`/user print detail without-paging`), which the
+  open policy sends. Under a filter a floor menu is refused before its command is used, as before.
+- The text of `PolicyError::RefusedByFloor` says the menu is refused under every filter and that
+  no filter can allow it, where it said every policy and no policy: the open policy reads it.
+
 ## [0.2.0-rc4]
 
 ### Changed
