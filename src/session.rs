@@ -102,18 +102,21 @@ impl Facts {
 }
 
 /// An operation, one the catalogue gives the menu: listing, which every menu has but
-/// `/system/backup`, which has none, and `/ip/firewall/connection`, which is counted only,
-/// statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —,
-/// monitoring once, which names its target ([`Target`]): `/interface/ethernet`, `/interface`
-/// and `/interface/bonding`, counting, for `/ip/route`, `/ipv6/route` and
-/// `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
+/// `/system/backup`, which has none, `/ip/firewall/connection`, which is counted only, and the
+/// commands without a menu of their own, statistics, for the menus the catalogue names —
+/// `/interface` and `/interface/ethernet` —, monitoring once, which names its target
+/// ([`Target`]): `/interface/ethernet`, `/interface`, `/interface/bonding`, and the Wi-Fi,
+/// wireless, LTE, PPP client and tunnel menus that have a monitor, counting, for `/ip/route`,
+/// `/ipv6/route` and `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
 /// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]), the
-/// action `reset-counters`, for `/interface`, which names its target, and the stream
-/// `follow`, for `/log`, read with [`Session::stream`]. Each has a [`Class`]
-/// ([`Operation::class`]). A filter's selections then
-/// narrow what is returned, but for a count, which they never narrow. These are the
+/// diagnostic `wol`, the one operation of [`Menu::ToolWol`], which names its MAC address
+/// ([`MacAddress`]) and its interface ([`Target`]), the action `reset-counters`, for
+/// `/interface`, which names its target, and the stream `follow`, for `/log`, read with
+/// [`Session::stream`]. Each has a [`Class`] ([`Operation::class`]). A filter's selections
+/// then narrow what is returned, but for a count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but its target and, for `ping`, its
-/// count, and a write goes through [`Session::write`], not an operation:
+/// count, for `wol`, its MAC address, and a write goes through [`Session::write`], not an
+/// operation:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -126,7 +129,8 @@ pub enum Operation {
     /// Read the menu's statistics, with every field the device gives:
     /// `print stats-detail without-paging`, read in the list form.
     Stats,
-    /// Read an Ethernet interface's link state once: `monitor "<name>" once`, read in the
+    /// Read the state of one of the menu's interfaces once — an Ethernet port's link, a
+    /// Wi-Fi, wireless or LTE interface, a PPP client, a tunnel —: `monitor "<name>" once`, read in the
     /// properties form. It names its target; [`Request::monitor`] makes the request.
     Monitor,
     /// Read an interface's traffic once: `monitor-traffic "<name>" once`, read in the
@@ -147,6 +151,12 @@ pub enum Operation {
     /// the summary ([`Records::summary`]). It names its address and its count;
     /// [`Request::ping`] makes the request.
     Ping,
+    /// Send one wake-on-LAN packet, a diagnostic: `/tool wol mac=<MAC> interface="<name>"`,
+    /// sent as an Ethernet frame on the interface, read in the empty form: no output at all
+    /// on success, a reply with no records. It names its MAC address and its interface, which
+    /// is required: without it the device sends the packet as UDP to 255.255.255.255 through
+    /// its default route. [`Request::wol`] makes the request.
+    Wol,
     /// Reset an interface's counters, an action: `reset-counters "<name>"`, read in the
     /// empty form: no output at all on success, a reply with no records. It names its
     /// target; [`Request::reset_counters`] makes the request. It needs the writing level,
@@ -168,7 +178,7 @@ pub enum Operation {
 pub enum Class {
     /// It reads only: listing, statistics, monitoring once, counting, following the log.
     Reads,
-    /// It makes the device send or receive traffic: `ping`.
+    /// It makes the device send or receive traffic: `ping`, `wol`.
     SendsTraffic,
     /// It changes the device's state, not its configuration: `reset-counters`.
     ChangesState,
@@ -197,14 +207,15 @@ impl Operation {
             Operation::MonitorSlaves => "monitor-slaves",
             Operation::Count => "counting",
             Operation::Ping => "ping",
+            Operation::Wol => "wol",
             Operation::ResetCounters => "reset-counters",
             Operation::Follow => "follow",
         }
     }
 
     /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
-    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for `ping`,
-    /// [`Class::ChangesState`] for `reset-counters`.
+    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for `ping`
+    /// and `wol`, [`Class::ChangesState`] for `reset-counters`.
     pub fn class(self) -> Class {
         match self {
             Operation::List
@@ -214,13 +225,13 @@ impl Operation {
             | Operation::MonitorSlaves
             | Operation::Count
             | Operation::Follow => Class::Reads,
-            Operation::Ping => Class::SendsTraffic,
+            Operation::Ping | Operation::Wol => Class::SendsTraffic,
             Operation::ResetCounters => Class::ChangesState,
         }
     }
 
     /// Whether the operation names a target: an interface or a bond for monitoring and for
-    /// `reset-counters`, an address for `ping`.
+    /// `reset-counters`, an address for `ping`, a MAC address and an interface for `wol`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
             Operation::List | Operation::Stats | Operation::Count | Operation::Follow => false,
@@ -228,6 +239,7 @@ impl Operation {
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
             | Operation::Ping
+            | Operation::Wol
             | Operation::ResetCounters => true,
         }
     }
@@ -337,6 +349,41 @@ impl Address {
     }
 
     /// The address, as it is written between the double quotes.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.value
+    }
+}
+
+/// A MAC address a diagnostic acts on: six pairs of hexadecimal digits joined by `:`, in
+/// either case, kept as it was given. [`MacAddress::new`] is the only way to make one, and
+/// refuses anything else. The crate writes it after `mac=`, without quotes: every character
+/// it holds lies inside a [`Target`]'s set, and none is read specially by RouterOS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacAddress {
+    value: String,
+}
+
+impl MacAddress {
+    /// A MAC address from `value`: six pairs of hexadecimal digits, `0–9 A–F a–f`, joined by
+    /// single `:` — `00:00:5E:00:53:01`. Anything else is refused, without quoting it.
+    pub fn new(value: &str) -> Result<MacAddress, ConfigError> {
+        let pairs: Vec<&str> = value.split(':').collect();
+        let well_formed = pairs.len() == 6
+            && pairs
+                .iter()
+                .all(|pair| pair.len() == 2 && pair.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !well_formed {
+            return Err(ConfigError::new(
+                "the MAC address is not six pairs of hexadecimal digits, 0–9 A–F a–f, joined \
+                 by :; no MAC address was made",
+            ));
+        }
+        Ok(MacAddress {
+            value: value.to_string(),
+        })
+    }
+
+    /// The MAC address, as it is written after `mac=`.
     pub(crate) fn as_str(&self) -> &str {
         &self.value
     }
@@ -471,7 +518,8 @@ pub struct StreamLimits {
 }
 
 /// The checked values a request carries for its operation, in the places the catalogue
-/// defines: a target for monitoring, an address and a count for `ping`.
+/// defines: a target for monitoring, an address and a count for `ping`, a MAC address and an
+/// interface for `wol`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Argument {
     /// The interface or the bond a monitoring operation reads, or the interface an action
@@ -479,15 +527,18 @@ pub(crate) enum Argument {
     Target(Target),
     /// The address a diagnostic acts on, and how many times it sends.
     Address(Address, Count),
+    /// The MAC address `wol` wakes, and the interface it sends the packet on.
+    Wol(MacAddress, Target),
 }
 
 /// A request: a menu, an operation, both typed values from the catalogue, and, for an
 /// operation that names a target, its checked values: the [`Target`] of a monitoring
-/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping`. Nothing
+/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping`, the
+/// [`MacAddress`] and the interface, a [`Target`], of `wol`. Nothing
 /// else the consumer supplies goes into the command line. Only [`monitor`](Self::monitor),
 /// [`monitor_traffic`](Self::monitor_traffic), [`monitor_slaves`](Self::monitor_slaves),
-/// [`ping`](Self::ping) and [`reset_counters`](Self::reset_counters) give a request its
-/// values, each with its own operation, so an
+/// [`ping`](Self::ping), [`wol`](Self::wol) and [`reset_counters`](Self::reset_counters) give
+/// a request its values, each with its own operation, so an
 /// operation that names none cannot be given one. A request for an operation that names a
 /// target made with [`new`](Self::new) holds none, and the policy refuses it,
 /// [`PolicyError::TargetMissing`]: nothing is sent.
@@ -513,8 +564,11 @@ impl Request {
         Request::new(menu, Operation::List)
     }
 
-    /// A request to read the link state of the Ethernet interface `target` once,
-    /// [`Operation::Monitor`] on `menu` — [`Menu::InterfaceEthernet`].
+    /// A request to read the state of the interface `target` once, [`Operation::Monitor`] on
+    /// `menu` — [`Menu::InterfaceEthernet`], [`Menu::InterfaceWifi`],
+    /// [`Menu::InterfaceWireless`], [`Menu::InterfaceLte`],
+    /// a PPP client's menu such as [`Menu::InterfacePppoeClient`], or a tunnel's such as
+    /// [`Menu::InterfaceVpls`].
     pub fn monitor(menu: Menu, target: Target) -> Request {
         Request::with_target(menu, Operation::Monitor, target)
     }
@@ -537,6 +591,16 @@ impl Request {
             menu: Menu::Ping,
             operation: Operation::Ping,
             argument: Some(Argument::Address(address, count)),
+        }
+    }
+
+    /// A request to send one wake-on-LAN packet to `mac` on the interface `interface`,
+    /// [`Operation::Wol`] on [`Menu::ToolWol`]. The interface is required.
+    pub fn wol(mac: MacAddress, interface: Target) -> Request {
+        Request {
+            menu: Menu::ToolWol,
+            operation: Operation::Wol,
+            argument: Some(Argument::Wol(mac, interface)),
         }
     }
 
@@ -654,9 +718,9 @@ impl Authorized {
     ///    list form for statistics, the properties form for monitoring once, the count form
     ///    for counting, whose one record is neither selected nor redacted, the table form
     ///    for `ping`, whose rows are the records and whose summary is
-    ///    [`Records::summary`], the empty form for `reset-counters`, where no output at all
-    ///    is a reply with no records and any output is a `Protocol` error —, or a `Protocol`
-    ///    error with the records that were complete before the failure.
+    ///    [`Records::summary`], the empty form for `reset-counters` and `wol`, where no
+    ///    output at all is a reply with no records and any output is a `Protocol` error —,
+    ///    or a `Protocol` error with the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
     /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds

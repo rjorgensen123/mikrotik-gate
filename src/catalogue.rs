@@ -18,13 +18,15 @@
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which operations it has: listing, which every menu has but `/system/backup`, which
 //!   the device cannot print, `/ip/firewall/connection`, which is counted only, and
-//!   [`Menu::Ping`], statistics for `/interface` and `/interface/ethernet`, monitoring once,
-//!   which names its target ([`Target`](crate::Target)), for `/interface/ethernet`,
-//!   `/interface` and `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
-//!   `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
-//!   [`Menu::Ping`], a command without a menu of its own — `/tool/ping` on v7, `/ping` on v6
-//!   —, the action `reset-counters` for `/interface`, which names its target, and the
-//!   stream `follow` for `/log` ([`Operation`]);
+//!   [`Menu::Ping`] and [`Menu::ToolWol`], statistics for `/interface` and
+//!   `/interface/ethernet`, monitoring once, which names its target
+//!   ([`Target`](crate::Target)), for `/interface/ethernet`, `/interface`,
+//!   `/interface/bonding`, and the Wi-Fi, wireless, LTE, PPP client and tunnel menus that have a
+//!   monitor, counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, the
+//!   diagnostic `ping`, the one operation of [`Menu::Ping`], a command without a menu of its
+//!   own — `/tool/ping` on v7, `/ping` on v6 —, the diagnostic `wol`, the one operation of
+//!   [`Menu::ToolWol`], `/tool/wol`, the action `reset-counters` for `/interface`, which names
+//!   its target, and the stream `follow` for `/log` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -151,6 +153,50 @@ pub enum Menu {
     /// [`Operation::Ping`], and it has no listing. Its entry differs by major version:
     /// `/tool/ping` on v7, `/ping` on v6. The methods of [`Menu`] describe the v7 entry.
     Ping,
+    /// `/interface/wifi` — the Wi-Fi interfaces, monitored once ([`Operation::Monitor`]). v7
+    /// only: on v6 it gives the absent outcome without asking the device. May be absent on v7
+    /// (path word `wifi`). Secret-bearing: `passphrase` and `eap-password`; its printed fields
+    /// are dotted (`security.passphrase`), and every field the catalogue does not know is
+    /// redacted.
+    InterfaceWifi,
+    /// `/interface/wireless` — the wireless interfaces of the wireless package, monitored once.
+    /// May be absent (path word `wireless`). Secret-bearing: `nv2-preshared-key`. It lists no
+    /// ordinary fields: the saved 7.25.3 tree, of the base build, does not hold the menu, so
+    /// every field is unknown, and redacted.
+    InterfaceWireless,
+    /// `/interface/lte` — the LTE interfaces, monitored once: the monitor is the LTE
+    /// information — operator, cell, signal, `imei`, `imsi`, `iccid` —, which with
+    /// `pin-status` is ordinary. May be absent (path word `lte`). Secret-bearing: `pin`.
+    InterfaceLte,
+    /// `/interface/pppoe-client` — the PPPoE clients, monitored once. Secret-bearing:
+    /// `password`.
+    InterfacePppoeClient,
+    /// `/interface/l2tp-client` — the L2TP clients, monitored once. Secret-bearing:
+    /// `password` and `ipsec-secret`.
+    InterfaceL2tpClient,
+    /// `/interface/sstp-client` — the SSTP clients, monitored once. Secret-bearing:
+    /// `password`.
+    InterfaceSstpClient,
+    /// `/interface/ovpn-client` — the OpenVPN clients, monitored once. Secret-bearing:
+    /// `password`.
+    InterfaceOvpnClient,
+    /// `/interface/pptp-client` — the PPTP clients, monitored once. Secret-bearing:
+    /// `password`.
+    InterfacePptpClient,
+    /// `/interface/l2tp-ether` — the L2TP Ethernet tunnels, monitored once. v7 only: on v6
+    /// it gives the absent outcome without asking the device. Secret-bearing: `ipsec-secret`.
+    InterfaceL2tpEther,
+    /// `/interface/vpls` — the VPLS tunnels, monitored once.
+    InterfaceVpls,
+    /// `/interface/macsec` — the MACsec interfaces, monitored once. v7 only: on v6 it gives
+    /// the absent outcome without asking the device. Secret-bearing: `cak`; `key-server` is
+    /// ordinary.
+    InterfaceMacsec,
+    /// `/system/resource/irq` — the interrupts, and the CPU each is handled on.
+    SystemResourceIrq,
+    /// `wol` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::Wol`], and it has no listing. `/tool/wol` on v6 and v7.
+    ToolWol,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -251,8 +297,9 @@ impl Variant {
     /// The command line for `operation`: the path with spaces, the fixed words of the
     /// operation and the output form, and, for an operation that names a target, the checked
     /// values of `argument` where the operation puts them: a monitoring operation's target,
-    /// `reset-counters`' target and `ping`'s address, each in double quotes, and `ping`'s
-    /// count; `follow` adds `follow` to the list form's words. `None` for an
+    /// `reset-counters`' target, `ping`'s address and `wol`'s interface, each in double
+    /// quotes, `ping`'s count and `wol`'s MAC address; `follow` adds `follow` to the list
+    /// form's words. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
     pub(crate) fn command_for(
@@ -283,6 +330,14 @@ impl Variant {
                 }
                 _ => return None,
             },
+            (Operation::Wol, _) => match argument {
+                Some(Argument::Wol(mac, interface)) => format!(
+                    "/{words} mac={} interface=\"{}\"",
+                    mac.as_str(),
+                    interface.as_str()
+                ),
+                _ => return None,
+            },
             (Operation::ResetCounters, _) => format!("/{words} reset-counters {}", quoted()?),
             (Operation::Follow, _) => format!("/{words} print detail follow without-paging"),
         })
@@ -290,8 +345,8 @@ impl Variant {
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
     /// for statistics, the properties form for monitoring once, the count form for counting,
-    /// the table form with `ping`'s header for `ping`, the empty form for `reset-counters`,
-    /// the list form for `follow`, each record as it comes.
+    /// the table form with `ping`'s header for `ping`, the empty form for `wol` and
+    /// `reset-counters`, the list form for `follow`, each record as it comes.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -301,7 +356,7 @@ impl Variant {
             }
             Operation::Count => Form::Count,
             Operation::Ping => Form::Table(PING_HEADER),
-            Operation::ResetCounters => Form::Empty,
+            Operation::Wol | Operation::ResetCounters => Form::Empty,
         }
     }
 }
@@ -1236,6 +1291,415 @@ const WIFI_REGISTRATION_FIELDS: &[&str] = &[
     "vlan-id",
 ];
 
+/// The ordinary fields of `/interface/wifi`, from the saved 7.25.3 tree. `passphrase` and
+/// `eap-password` are on the sensitive list; the device prints them dotted
+/// (`security.passphrase`), and those names, like every name that suggests a secret, are not
+/// listed: they are unknown, and redacted, since the menu is secret-bearing.
+const WIFI_FIELDS: &[&str] = &[
+    "aaa",
+    "aaa.called-format",
+    "aaa.calling-format",
+    "aaa.interim-update",
+    "aaa.mac-caching",
+    "aaa.nas-identifier",
+    "aaa.username-format",
+    "arp",
+    "arp-timeout",
+    "bound",
+    "cap",
+    "channel",
+    "channel.afc",
+    "channel.band",
+    "channel.deprioritize-unii-3-4",
+    "channel.frequency",
+    "channel.preamble-puncturing",
+    "channel.reselect-interval",
+    "channel.reselect-time",
+    "channel.secondary-frequency",
+    "channel.skip-dfs-channels",
+    "channel.width",
+    "configuration",
+    "configuration.antenna-gain",
+    "configuration.beacon-interval",
+    "configuration.chains",
+    "configuration.country",
+    "configuration.distance",
+    "configuration.dtim-period",
+    "configuration.hide-ssid",
+    "configuration.hw-protection-mode",
+    "configuration.installation",
+    "configuration.manager",
+    "configuration.max-clients",
+    "configuration.mode",
+    "configuration.multicast-enhance",
+    "configuration.qos-classifier",
+    "configuration.ssid",
+    "configuration.station-roaming",
+    "configuration.tx-chains",
+    "configuration.tx-power",
+    "datapath",
+    "datapath.bridge",
+    "datapath.bridge-cost",
+    "datapath.bridge-horizon",
+    "datapath.client-isolation",
+    "datapath.interface-list",
+    "datapath.traffic-processing",
+    "datapath.vlan-id",
+    "default-name",
+    "disable-running-check",
+    "disabled",
+    "dynamic",
+    "inactive",
+    "interworking",
+    "interworking.3gpp-info",
+    "interworking.3gpp-info-raw",
+    "interworking.authentication-types",
+    "interworking.connection-capabilities",
+    "interworking.domain-names",
+    "interworking.esr",
+    "interworking.hessid",
+    "interworking.hotspot20",
+    "interworking.hotspot20-dgaf",
+    "interworking.internet",
+    "interworking.ipv4-availability",
+    "interworking.ipv6-availability",
+    "interworking.network-type",
+    "interworking.operational-classes",
+    "interworking.operator-names",
+    "interworking.realms",
+    "interworking.realms-raw",
+    "interworking.roaming-ois",
+    "interworking.uesa",
+    "interworking.venue",
+    "interworking.venue-names",
+    "interworking.wan-at-capacity",
+    "interworking.wan-downlink",
+    "interworking.wan-downlink-load",
+    "interworking.wan-measurement-duration",
+    "interworking.wan-status",
+    "interworking.wan-symmetric",
+    "interworking.wan-uplink",
+    "interworking.wan-uplink-load",
+    "l2mtu",
+    "mac-address",
+    "master",
+    "master-interface",
+    "mld-interface",
+    "mld-name",
+    "mtu",
+    "name",
+    "network",
+    "radio-mac",
+    "running",
+    "security",
+    "security.authentication-types",
+    "security.beacon-protection",
+    "security.connect-group",
+    "security.connect-priority",
+    "security.dh-groups",
+    "security.disable-pmkid",
+    "security.eap-accounting",
+    "security.eap-anonymous-identity",
+    "security.eap-certificate-mode",
+    "security.eap-methods",
+    "security.eap-tls-certificate",
+    "security.eap-username",
+    "security.encryption",
+    "security.ft",
+    "security.ft-mobility-domain",
+    "security.ft-nas-identifier",
+    "security.ft-over-ds",
+    "security.ft-preserve-vlanid",
+    "security.ft-reassociation-deadline",
+    "security.group-encryption",
+    "security.management-encryption",
+    "security.management-protection",
+    "security.owe-transition-interface",
+    "security.sae-anti-clogging-threshold",
+    "security.sae-max-failure-rate",
+    "security.sae-pwe",
+    "security.wps",
+    "steering",
+    "steering.2g-probe-delay",
+    "steering.neighbor-group",
+    "steering.rrm",
+    "steering.transition-request-count",
+    "steering.transition-request-period",
+    "steering.transition-threshold",
+    "steering.transition-threshold-time",
+    "steering.transition-time",
+    "steering.wnm",
+];
+
+/// The ordinary fields of `/interface/lte`: those of the saved 7.25.3 tree, then the monitor's
+/// `pin-status`, `imei`, `imsi` and `iccid` (FILTER §5). `pin` is on the sensitive list.
+/// `modem-init` is not listed: it holds AT commands, which can set the PIN, so it is unknown,
+/// and redacted, since the menu is secret-bearing.
+const LTE_FIELDS: &[&str] = &[
+    "advertised-mtu",
+    "allow-roaming",
+    "apn-profiles",
+    "band",
+    "default-name",
+    "disabled",
+    "inactive",
+    "master",
+    "mtu",
+    "name",
+    "network-mode",
+    "nr-band",
+    "operator",
+    "running",
+    "sms-protocol",
+    "sms-read",
+    "pin-status",
+    "imei",
+    "imsi",
+    "iccid",
+];
+
+/// The ordinary fields of `/interface/pppoe-client`, from the saved 7.25.3 tree. `password`
+/// is on the sensitive list.
+const PPPOE_CLIENT_FIELDS: &[&str] = &[
+    "ac-name",
+    "add-default-route",
+    "allow",
+    "default-route-distance",
+    "dial-on-demand",
+    "disabled",
+    "host-uniq",
+    "interface",
+    "invalid",
+    "keepalive-timeout",
+    "max-mru",
+    "max-mtu",
+    "mrru",
+    "name",
+    "profile",
+    "running",
+    "service-name",
+    "use-peer-dns",
+    "user",
+];
+
+/// The ordinary fields of `/interface/l2tp-client`, from the saved 7.25.3 tree. `password`
+/// and `ipsec-secret` are on the sensitive list.
+const L2TP_CLIENT_FIELDS: &[&str] = &[
+    "add-default-route",
+    "allow",
+    "allow-fast-path",
+    "connect-to",
+    "default-route-distance",
+    "dial-on-demand",
+    "disabled",
+    "keepalive-timeout",
+    "l2tp-proto-version",
+    "l2tpv3-circuit-id",
+    "l2tpv3-cookie-length",
+    "l2tpv3-digest-hash",
+    "max-mru",
+    "max-mtu",
+    "mrru",
+    "name",
+    "profile",
+    "random-source-port",
+    "running",
+    "src-address",
+    "use-ipsec",
+    "use-peer-dns",
+    "user",
+];
+
+/// The ordinary fields of `/interface/sstp-client`, from the saved 7.25.3 tree. `password`
+/// is on the sensitive list.
+const SSTP_CLIENT_FIELDS: &[&str] = &[
+    "add-default-route",
+    "add-sni",
+    "authentication",
+    "certificate",
+    "ciphers",
+    "connect-to",
+    "default-route-distance",
+    "dial-on-demand",
+    "disabled",
+    "http-proxy",
+    "hw-crypto",
+    "keepalive-timeout",
+    "max-mru",
+    "max-mtu",
+    "mrru",
+    "name",
+    "pfs",
+    "port",
+    "profile",
+    "proxy-port",
+    "running",
+    "tls-version",
+    "user",
+    "verify-server-address-from-certificate",
+    "verify-server-certificate",
+];
+
+/// The ordinary fields of `/interface/ovpn-client`, from the saved 7.25.3 tree. `password`
+/// is on the sensitive list. `tls-auth` and `tls-crypt` are not listed: whether they hold a
+/// key is not established, so they are unknown, and redacted, since the menu is
+/// secret-bearing.
+const OVPN_CLIENT_FIELDS: &[&str] = &[
+    "add-default-route",
+    "auth",
+    "certificate",
+    "cipher",
+    "connect-to",
+    "disabled",
+    "disconnect-notify",
+    "hw-crypto",
+    "mac-address",
+    "max-mtu",
+    "mode",
+    "name",
+    "port",
+    "profile",
+    "protocol",
+    "route-nopull",
+    "running",
+    "tls-version",
+    "use-peer-dns",
+    "user",
+    "verify-server-certificate",
+];
+
+/// The ordinary fields of `/interface/pptp-client`, from the saved 7.25.3 tree. `password`
+/// is on the sensitive list.
+const PPTP_CLIENT_FIELDS: &[&str] = &[
+    "add-default-route",
+    "allow",
+    "connect-to",
+    "default-route-distance",
+    "dial-on-demand",
+    "disabled",
+    "keepalive-timeout",
+    "max-mru",
+    "max-mtu",
+    "mrru",
+    "name",
+    "profile",
+    "running",
+    "use-peer-dns",
+    "user",
+];
+
+/// The ordinary fields of `/interface/l2tp-ether`, from the saved 7.25.3 tree.
+/// `ipsec-secret` is on the sensitive list.
+const L2TP_ETHER_FIELDS: &[&str] = &[
+    "actual-mtu",
+    "allow-fast-path",
+    "circuit-id",
+    "connect-to",
+    "cookie-length",
+    "digest-hash",
+    "disabled",
+    "dynamic",
+    "l2tp-proto-version",
+    "local-address",
+    "local-session-id",
+    "local-tunnel-id",
+    "mac-address",
+    "mtu",
+    "name",
+    "peer-cookie",
+    "remote-session-id",
+    "remote-tunnel-id",
+    "running",
+    "send-cookie",
+    "unmanaged",
+    "unmanaged-mode",
+    "use-ipsec",
+    "use-l2-specific-sublayer",
+];
+
+/// The fields of `/interface/vpls`, from the saved 7.25.3 tree, all ordinary.
+const VPLS_FIELDS: &[&str] = &[
+    "arp",
+    "arp-timeout",
+    "bgp-signaled",
+    "bgp-vpls",
+    "bgp-vpls-prfx",
+    "bridge",
+    "bridge-cost",
+    "bridge-horizon",
+    "bridge-pvid",
+    "cisco-bgp-signaled",
+    "cisco-static-id",
+    "disable-running-check",
+    "disabled",
+    "dynamic",
+    "mac-address",
+    "mtu",
+    "name",
+    "peer",
+    "pw-control-word",
+    "pw-l2mtu",
+    "pw-type",
+    "running",
+    "vpls-id",
+];
+
+/// The ordinary fields of `/interface/macsec`: those of the saved 7.25.3 tree, then the
+/// monitor's `key-server` (FILTER §5). `cak` is on the sensitive list.
+const MACSEC_FIELDS: &[&str] = &[
+    "ckn",
+    "disabled",
+    "hw-offloaded",
+    "inactive",
+    "interface",
+    "mtu",
+    "name",
+    "profile",
+    "running",
+    "rx-bad-tag",
+    "rx-no-sci",
+    "rx-no-tag",
+    "rx-overrun",
+    "rx-sa-invalid",
+    "rx-sa-not-using-sa",
+    "rx-sa-not-valid",
+    "rx-sa-ok",
+    "rx-sa-unused-sa",
+    "rx-sc-decrypted-byte",
+    "rx-sc-delayed",
+    "rx-sc-invalid",
+    "rx-sc-late",
+    "rx-sc-not-using-sa",
+    "rx-sc-not-valid",
+    "rx-sc-ok",
+    "rx-sc-unchecked",
+    "rx-sc-unused-sa",
+    "rx-sc-validated-byte",
+    "rx-unknown-sci",
+    "rx-untagged",
+    "status",
+    "tx-sa-encrypted",
+    "tx-sa-protected",
+    "tx-sc-encrypted-byte",
+    "tx-sc-encrypted-packet",
+    "tx-sc-protected-byte",
+    "tx-sc-protected-packet",
+    "tx-too-long",
+    "tx-untagged",
+    "key-server",
+];
+
+/// The fields of `/system/resource/irq`, from the saved 7.25.3 tree, all ordinary.
+const IRQ_FIELDS: &[&str] = &[
+    "active-cpu",
+    "count",
+    "cpu",
+    "irq",
+    "per-cpu-count",
+    "read-only",
+    "users",
+];
+
 pub(crate) const fn variant(
     path: &'static str,
     shape: Shape,
@@ -1559,6 +2023,144 @@ const CATALOGUE: &[Entry] = &[
             Some(variant("/tool/ping", Shape::List, &[], PING_FIELDS)),
         )
     },
+    // `/interface/wifi` is v7 only; it is monitored once.
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable_per_major(
+            Menu::InterfaceWifi,
+            None,
+            Some(variant(
+                "/interface/wifi",
+                Shape::List,
+                &["wifi"],
+                WIFI_FIELDS,
+            )),
+        )
+    },
+    // `/interface/wireless` comes with the wireless package; the saved tree, of the base build,
+    // does not hold it, so it lists no ordinary fields.
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceWireless,
+            "/interface/wireless",
+            Shape::List,
+            &["wireless"],
+            &[],
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceLte,
+            "/interface/lte",
+            Shape::List,
+            &["lte"],
+            LTE_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfacePppoeClient,
+            "/interface/pppoe-client",
+            Shape::List,
+            &[],
+            PPPOE_CLIENT_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceL2tpClient,
+            "/interface/l2tp-client",
+            Shape::List,
+            &[],
+            L2TP_CLIENT_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceSstpClient,
+            "/interface/sstp-client",
+            Shape::List,
+            &[],
+            SSTP_CLIENT_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceOvpnClient,
+            "/interface/ovpn-client",
+            Shape::List,
+            &[],
+            OVPN_CLIENT_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfacePptpClient,
+            "/interface/pptp-client",
+            Shape::List,
+            &[],
+            PPTP_CLIENT_FIELDS,
+        )
+    },
+    // `/interface/l2tp-ether` is v7 only; it is monitored once.
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable_per_major(
+            Menu::InterfaceL2tpEther,
+            None,
+            Some(variant(
+                "/interface/l2tp-ether",
+                Shape::List,
+                &[],
+                L2TP_ETHER_FIELDS,
+            )),
+        )
+    },
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceVpls,
+            "/interface/vpls",
+            Shape::List,
+            &[],
+            VPLS_FIELDS,
+        )
+    },
+    // `/interface/macsec` is v7 only; it is monitored once.
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable_per_major(
+            Menu::InterfaceMacsec,
+            None,
+            Some(variant(
+                "/interface/macsec",
+                Shape::List,
+                &[],
+                MACSEC_FIELDS,
+            )),
+        )
+    },
+    allowable(
+        Menu::SystemResourceIrq,
+        "/system/resource/irq",
+        Shape::List,
+        &[],
+        IRQ_FIELDS,
+    ),
+    // `wol` is a command without a menu of its own: its one operation is `wol`. Its output is
+    // empty, so it has no fields.
+    Entry {
+        lists: false,
+        operations: &[Operation::Wol],
+        ..allowable(Menu::ToolWol, "/tool/wol", Shape::List, &[], &[])
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -1641,6 +2243,19 @@ impl Menu {
         Menu::InterfaceWifiRegistrationTable,
         Menu::IpFirewallConnection,
         Menu::Ping,
+        Menu::InterfaceWifi,
+        Menu::InterfaceWireless,
+        Menu::InterfaceLte,
+        Menu::InterfacePppoeClient,
+        Menu::InterfaceL2tpClient,
+        Menu::InterfaceSstpClient,
+        Menu::InterfaceOvpnClient,
+        Menu::InterfacePptpClient,
+        Menu::InterfaceL2tpEther,
+        Menu::InterfaceVpls,
+        Menu::InterfaceMacsec,
+        Menu::SystemResourceIrq,
+        Menu::ToolWol,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -1768,8 +2383,10 @@ impl Menu {
     /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
     /// `key` for `/system/ntp/key`; `device-mode` for `/system/device-mode`; `ipv6` for
     /// `/ipv6/route`; `wireless` for `/interface/wireless/registration-table`; `wifi` for
-    /// `/interface/wifi/registration-table`; `zerotier` for `/zerotier`. Empty for every other
-    /// menu: no other menu can give the absent outcome from the device's error.
+    /// `/interface/wifi/registration-table` and `/interface/wifi`; `wireless` for
+    /// `/interface/wireless`; `lte` for `/interface/lte`;
+    /// `zerotier` for `/zerotier`. Empty for every other menu: no other menu can give the
+    /// absent outcome from the device's error.
     pub fn may_be_absent(self) -> &'static [&'static str] {
         self.described().may_be_absent()
     }
@@ -1797,8 +2414,9 @@ impl Menu {
     /// every menu, the floor menus included, which the open policy reads
     /// ([`Policy::all_free`](crate::Policy::all_free)), but `None` for `/system/backup`,
     /// which the device cannot print, and which has no read under any policy, for
-    /// `/ip/firewall/connection`, which is counted only, and for `ping`, a command whose one
-    /// operation is `ping`. Under a filter a floor menu is refused before its command is used.
+    /// `/ip/firewall/connection`, which is counted only, and for `ping` and `wol`, commands
+    /// whose one operation is the command. Under a filter a floor menu is refused before its
+    /// command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
@@ -1923,8 +2541,15 @@ mod tests {
             match menu.command() {
                 Some(command) => assert!(!command.contains('\n') && !command.contains('\r')),
                 None => assert!(
-                    [Menu::SystemBackup, Menu::IpFirewallConnection, Menu::Ping].contains(menu),
-                    "only /system/backup, /ip/firewall/connection and ping have no listing command"
+                    [
+                        Menu::SystemBackup,
+                        Menu::IpFirewallConnection,
+                        Menu::Ping,
+                        Menu::ToolWol
+                    ]
+                    .contains(menu),
+                    "only /system/backup, /ip/firewall/connection, ping and wol have no listing \
+                     command"
                 ),
             }
         }
@@ -1942,7 +2567,7 @@ mod inspect_trees {
     use std::path::Path;
 
     use super::{CATALOGUE, Platform, Variants};
-    use crate::session::{Address, Argument, Count, Operation, Target};
+    use crate::session::{Address, Argument, Count, MacAddress, Operation, Target};
 
     /// The list of every catalogue path per major version, which the tool reads.
     const PATHS_FILE: &str = "paths.txt";
@@ -2074,10 +2699,15 @@ mod inspect_trees {
         }
     }
 
+    /// Whether `operation` is the operation of a command without a menu of its own: the
+    /// path's last word is then the command — `ping` and `wol`.
+    fn is_command_entry(operation: Operation) -> bool {
+        matches!(operation, Operation::Ping | Operation::Wol)
+    }
+
     /// The name the tree gives the value in quotes of `operation`, when it is the operation of a
-    /// command without a menu of its own: the path's last word is then the command, and the
-    /// value in quotes is an argument of it. `None` for an operation of a menu, whose target in
-    /// quotes is left out.
+    /// command without a menu of its own and the value in quotes is an argument of it.
+    /// `None` for any other operation.
     fn command_entry_argument(operation: Operation) -> Option<&'static str> {
         match operation {
             Operation::Ping => Some("address"),
@@ -2086,11 +2716,11 @@ mod inspect_trees {
     }
 
     /// The name the tree gives the target in quotes of `operation`, an operation of a menu,
-    /// where the check holds it to that argument: `numbers` for `reset-counters`. `None` for
-    /// an operation whose target in quotes is left out.
+    /// where the check holds it to that argument: `numbers` for `monitor` and for
+    /// `reset-counters`. `None` for an operation whose target in quotes is left out.
     fn target_argument(operation: Operation) -> Option<&'static str> {
         match operation {
-            Operation::ResetCounters => Some("numbers"),
+            Operation::Monitor | Operation::ResetCounters => Some("numbers"),
             _ => None,
         }
     }
@@ -2098,11 +2728,12 @@ mod inspect_trees {
     /// The command and the argument names of `line`, a command line the catalogue builds
     /// for `path`: the word after the path's words, then each further word, the target in
     /// quotes left out unless `target` names it, and an argument's value after `=` left off.
-    /// For the operation of a command entry, `entry_argument` names the value in quotes, and
-    /// the command is the path's last word.
+    /// For the operation of a command entry, `command_entry` holds, the command is the path's
+    /// last word, and `entry_argument` names the value in quotes.
     fn command_words(
         path: &str,
         line: &str,
+        command_entry: bool,
         entry_argument: Option<&str>,
         target: Option<&str>,
     ) -> (String, BTreeSet<String>) {
@@ -2111,9 +2742,10 @@ mod inspect_trees {
             .trim_start_matches('/')
             .split(' ')
             .skip(path_words.len());
-        let command = match entry_argument {
-            Some(_) => (*path_words.last().expect("a path word")).to_string(),
-            None => words.next().expect("a command word").to_string(),
+        let command = if command_entry {
+            (*path_words.last().expect("a path word")).to_string()
+        } else {
+            words.next().expect("a command word").to_string()
         };
         let args = words
             .filter_map(|w| match (w.starts_with('"'), entry_argument) {
@@ -2139,6 +2771,10 @@ mod inspect_trees {
             Address::new("192.0.2.1").expect("a valid address"),
             Count::default(),
         );
+        let wol = Argument::Wol(
+            MacAddress::new("00:00:5E:00:53:01").expect("a valid MAC address"),
+            Target::new("example").expect("a valid target"),
+        );
         let mut found = Vec::new();
         let mut fields_missing = Vec::new();
         for entry in CATALOGUE {
@@ -2160,10 +2796,10 @@ mod inspect_trees {
                 continue;
             };
             for operation in entry.menu.operations() {
-                let argument = if operation == Operation::Ping {
-                    &address
-                } else {
-                    &target
+                let argument = match operation {
+                    Operation::Ping => &address,
+                    Operation::Wol => &wol,
+                    _ => &target,
                 };
                 let line = variant
                     .command_for(operation, Some(argument))
@@ -2171,6 +2807,7 @@ mod inspect_trees {
                 let (command, args) = command_words(
                     path,
                     &line,
+                    is_command_entry(operation),
                     command_entry_argument(operation),
                     target_argument(operation),
                 );
@@ -2326,6 +2963,58 @@ mod inspect_trees {
             found,
             ["/interface: no command reset-counters (/interface reset-counters \"example\")"]
         );
+    }
+
+    /// `monitor` is checked with `numbers`, the argument its target in quotes is, and `once`:
+    /// a saved tree whose `/interface/lte` `monitor` lacks either fails the check.
+    #[test]
+    fn the_check_holds_monitor_to_its_numbers_and_once() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        let monitor = "command /interface/lte monitor ";
+        let without = |argument: &str| -> String {
+            text.lines()
+                .map(|line| {
+                    if line.starts_with(monitor) {
+                        line.replace(argument, "")
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (found, _) = differences(&Tree::parse(name, &without(" numbers")));
+        assert_eq!(found, ["/interface/lte: monitor has no argument numbers"]);
+        let (found, _) = differences(&Tree::parse(name, &without(" once")));
+        assert_eq!(found, ["/interface/lte: monitor has no argument once"]);
+    }
+
+    /// `wol` is checked as the command of its own path, `/tool/wol`, with `mac` and
+    /// `interface`: a saved tree whose `wol` lacks either fails the check.
+    #[test]
+    fn the_check_holds_wol_to_its_mac_and_interface() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        let wol = "command /tool/wol wol ";
+        let without = |argument: &str| -> String {
+            text.lines()
+                .map(|line| {
+                    if line.starts_with(wol) {
+                        line.replace(argument, "")
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (found, _) = differences(&Tree::parse(name, &without(" mac")));
+        assert_eq!(found, ["/tool/wol: wol has no argument mac"]);
+        let (found, _) = differences(&Tree::parse(name, &without(" interface")));
+        assert_eq!(found, ["/tool/wol: wol has no argument interface"]);
     }
 
     /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue

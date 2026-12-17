@@ -9,8 +9,8 @@ use common::*;
 use std::time::Duration;
 
 use mikrotik_gate::{
-    Access, GateError, Menu, Output, OutputEnd, Policy, PolicyError, REDACTED, Request,
-    SECRET_HINTS, Value, is_sensitive,
+    Access, GateError, Menu, Operation, Output, OutputEnd, Policy, PolicyError, REDACTED, Request,
+    SECRET_HINTS, Target, Value, is_sensitive,
 };
 
 fn radius(show: bool) -> Policy {
@@ -226,4 +226,38 @@ fn the_log_message_is_redacted_unless_shown() {
 fn the_ldp_tcp_md5_key_is_sensitive() {
     assert!(is_sensitive("/mpls/ldp", "tcp-md5-key"));
     assert!(is_sensitive("/mpls/ldp/neighbor", "tcp-md5-key"));
+}
+
+/// CONSTRUCTED `/interface lte monitor "lte1" once`: `/interface/lte` is secret-bearing, so a
+/// field the catalogue does not know is redacted; `pin-status` and `imei` are ordinary
+/// (FILTER §5), and shown.
+#[test]
+fn an_lte_monitor_reply_redacts_unknown_fields_and_keeps_pin_status() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::InterfaceLte)
+        .allow_operation(Menu::InterfaceLte, Operation::Monitor)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::monitor(
+            Menu::InterfaceLte,
+            Target::new("lte1").unwrap(),
+        ))
+        .unwrap();
+    let text = "    status: connected\r\npin-status: ok\r\n      imei: 000000000000000\r\n      \
+                rssi: -70dBm\r\n";
+    let output = Output::new(
+        authorized.command(),
+        text.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    let reply = authorized.read(output).unwrap();
+    let record = &reply.rows()[0];
+    assert_eq!(record.text("pin-status"), Some("ok"));
+    assert_eq!(record.text("imei"), Some("000000000000000"));
+    let rssi = record.field("rssi").unwrap();
+    assert!(!rssi.is_known() && rssi.value().is_redacted());
+    assert!(!format!("{reply:?}").contains("-70dBm"));
 }

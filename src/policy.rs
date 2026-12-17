@@ -22,9 +22,10 @@
 //!   the policy must also allow; never a branch, never globally.
 //! - **Operations per menu.** Allowing a menu allows listing it, where the menu has listing.
 //!   Any other operation the catalogue gives the menu — statistics for `/interface` and
-//!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface` and
-//!   `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
-//!   `/ip/firewall/connection`, the diagnostic `ping` for [`Menu::Ping`], the action
+//!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface`,
+//!   `/interface/bonding`, and the Wi-Fi, wireless, LTE, PPP client and tunnel menus that have a
+//!   monitor, counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, the
+//!   diagnostics `ping` for [`Menu::Ping`] and `wol` for [`Menu::ToolWol`], the action
 //!   `reset-counters` for `/interface`, the stream `follow` for `/log` — is allowed by name,
 //!   for one menu the filter also allows ([`PolicyBuilder::allow_operation`]), and an action
 //!   only at the writing level; a branch allows listing, nothing more. The open policy allows
@@ -154,7 +155,7 @@ pub enum Named {
     /// ([`Operation::Follow`]).
     Status,
     /// Status, and every diagnostic operation the catalogue gives a menu that is not under
-    /// the floor: `ping` on [`Menu::Ping`].
+    /// the floor: `ping` on [`Menu::Ping`], `wol` on [`Menu::ToolWol`].
     Diagnostics,
     /// Diagnostics, and every action that changes state ([`Class::ChangesState`]) the
     /// catalogue gives a menu that is not under the floor: `reset-counters` on
@@ -250,9 +251,9 @@ impl Policy {
     ///   [`Class::Reads`] but a stream. With it, a record selection in a menu it allows
     ///   counting fails to build ([`PolicyError::CountUnderRecordSelection`]).
     /// - [`Named::Diagnostics`] allows what [`Named::Status`] allows, and every other menu
-    ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`] —, with every
-    ///   diagnostic operation the catalogue gives it, of [`Class::SendsTraffic`]:
-    ///   [`Operation::Ping`].
+    ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`],
+    ///   [`Menu::ToolWol`] —, with every diagnostic operation the catalogue gives it, of
+    ///   [`Class::SendsTraffic`]: [`Operation::Ping`], [`Operation::Wol`].
     /// - [`Named::Actions`] allows what [`Named::Diagnostics`] allows, and every operation of
     ///   [`Class::ChangesState`] the catalogue gives a menu that is not under the floor:
     ///   [`Operation::ResetCounters`] on [`Menu::Interface`]. It never allows an operation of
@@ -684,10 +685,12 @@ impl PolicyBuilder {
 
     /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
     /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], monitoring once:
-    /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
+    /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`] and on the Wi-Fi, wireless, LTE, PPP client
+    /// and tunnel menus that have a monitor, [`Operation::MonitorTraffic`] on [`Menu::Interface`],
     /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], [`Operation::Count`] on
     /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], the
-    /// diagnostic [`Operation::Ping`] on [`Menu::Ping`], the action
+    /// diagnostics [`Operation::Ping`] on [`Menu::Ping`] and [`Operation::Wol`] on
+    /// [`Menu::ToolWol`], the action
     /// [`Operation::ResetCounters`] on [`Menu::Interface`], or the stream
     /// [`Operation::Follow`] on [`Menu::Log`]. `menu` must be one the policy allows, named or
     /// in a branch, and
@@ -871,7 +874,7 @@ mod tests {
     use crate::catalogue::{Menu, Platform};
     use crate::error::PolicyError;
     use crate::reply::{Absence, Reply};
-    use crate::session::{Address, Count, Operation, Request};
+    use crate::session::{Address, Count, Operation, Request, Target};
 
     fn allowing(menus: &[Menu]) -> Policy {
         menus
@@ -897,6 +900,21 @@ mod tests {
             policy.authorize_on(Request::list(menu), Some(7), None),
             Ok(Judged::Send(_))
         ));
+    }
+
+    /// `/interface/wifi` holds no v6 variant: monitoring it on a v6 device gives the absent
+    /// outcome with the version as its reason, and nothing is sent.
+    #[test]
+    fn monitoring_wifi_on_v6_is_absent_and_nothing_is_sent() {
+        let menu = Menu::InterfaceWifi;
+        let policy = Policy::all_free(Access::ReadOnly).unwrap();
+        let request = Request::monitor(menu, Target::new("wifi1").unwrap());
+        match policy.authorize_on(request, Some(6), None) {
+            Ok(Judged::Absent(reply)) => {
+                assert_eq!(reply, Reply::Absent(menu, Absence::Version(6)));
+            }
+            other => panic!("expected the absent outcome, got {other:?}"),
+        }
     }
 
     /// The path of a menu whose entry differs by major version is the one for the version;

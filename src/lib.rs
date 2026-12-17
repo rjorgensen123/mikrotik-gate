@@ -28,8 +28,9 @@
 //!   has a read and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`], an [`Operation`] and, for a monitor, a checked
-//!   [`Target`], for `ping` a checked [`Address`] and [`Count`], for `reset-counters` a
-//!   checked [`Target`], and the crate builds the command.
+//!   [`Target`], for `ping` a checked [`Address`] and [`Count`], for `wol` a checked
+//!   [`MacAddress`] and [`Target`], for `reset-counters` a checked [`Target`], and the crate
+//!   builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
@@ -484,8 +485,8 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Stream, StreamDuration,
-    StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
+    Address, Authorized, Class, Count, Facts, MacAddress, Operation, Request, Session, Stream,
+    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,

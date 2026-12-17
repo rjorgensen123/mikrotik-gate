@@ -135,9 +135,11 @@ spec/                 the specification, the policy model and the surveys; READM
   when `Target::new` takes `"`, `\`, `$`, `;`, a line feed or an empty value, or its error quotes
   the value, and `an_address_is_an_ip_address_or_a_dns_name` there, which fails when
   `Address::new` takes a quote, a space, `$`, a label of 64 characters, an empty value, `1.2.3`
-  or `999.1.1.1`; and `a_refused_value_is_not_quoted` in `tests/error_text.rs`, which fails when
-  the error of `Target::new`, `Address::new`, `Count::new`, `StreamDuration::new` or
-  `StreamRecords::new` quotes the value it refused. That there is no other path has no guard: it
+  or `999.1.1.1`, and `a_mac_address_is_six_hexadecimal_pairs` there, which fails when
+  `MacAddress::new` takes five pairs, `-` between them, a digit outside hexadecimal or a pair of
+  three; and `a_refused_value_is_not_quoted` in `tests/error_text.rs`, which fails when
+  the error of `Target::new`, `Address::new`, `MacAddress::new`, `Count::new`,
+  `StreamDuration::new` or `StreamRecords::new` quotes the value it refused. That there is no other path has no guard: it
   is read against the code.
 - **Fail-closed: device output the crate cannot read with certainty is an error, never a partial
   or guessed result,** within the limits of the output forms it reads (`docs/API.md`, "What the
@@ -272,6 +274,7 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | version read | `/system resource print` | the properties form |
 | counting | `/<path with spaces> print count-only` | the count form |
 | `ping` | v7 `/tool ping "<address>" count=<n>`; v6 `/ping "<address>" count=<n>` | the table form |
+| `wol` | `/tool wol mac=<MAC> interface="<name>"` | the empty form |
 | `reset-counters` | `/interface reset-counters "<name>"` | the empty form |
 | `follow` | `/log print detail follow without-paging` | the list form, record by record |
 
@@ -365,8 +368,8 @@ How the table form is read (`parse::parse_table`), for `ping`:
   runs in one column, and a field twice in the summary fail the reply. Lines end as in the list
   form, and control characters fail it.
 
-How the empty form is read (`parse::parse_empty`), for an action that prints nothing when it
-succeeds, `reset-counters`: no output at all, with exit status 0, is a reply with no records. A
+How the empty form is read (`parse::parse_empty`), for an operation that prints nothing when it
+succeeds, the action `reset-counters` and the diagnostic `wol`: no output at all, with exit status 0, is a reply with no records. A
 console error line the crate recognises is a device error, as for every read; any other output,
 a line end alone included, fails the reply.
 
@@ -438,10 +441,11 @@ against trees saved from it, one file per RouterOS version and platform in `test
 version and platform, as a session would, and checks it: the path is in the tree, or the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
-`without-paging` for a list, `print` with `count-only` for counting, `reset-counters` with its target as `numbers`, `monitor-slaves` with `bond`
-and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7, is the
-command of its own path: its name is the path's last word, and its value in quotes is the
-argument the tree names, so `ping` is checked with `address` and `count`. It fails with every
+`without-paging` for a list, `print` with `count-only` for counting, `monitor` and `reset-counters` with the target as `numbers`, `monitor` with `once`, `monitor-slaves` with `bond`
+and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7 and `wol` at
+`/tool/wol`, is the command of its own path: its name is the path's last word, and a value in
+quotes is the argument the tree names, so `ping` is checked with `address` and `count`, and
+`wol` with `mac` and `interface`. It fails with every
 such difference it finds. The fields the catalogue knows are the union over versions and
 platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
 test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;

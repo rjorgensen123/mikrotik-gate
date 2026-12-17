@@ -85,12 +85,16 @@ It does:
   `/routing/ospf/neighbor`, the BGP sessions (`/routing/bgp/session` on v7,
   `/routing/bgp/peer` on v6, chosen by the device's major version), `/system/health` (on v7
   chosen by the device's platform: a list on hardware, one record on x86), `/system/resource/cpu`,
-  `/ip/dhcp-server/lease`, `/interface/wireless/registration-table` and
-  `/interface/wifi/registration-table` (v7) — through a policy the program builds in its own
-  source;
+  `/ip/dhcp-server/lease`, `/interface/wireless/registration-table`,
+  `/interface/wifi/registration-table` (v7), `/system/resource/irq`, and the menus monitored
+  once, `/interface/wifi` (v7), `/interface/wireless`, `/interface/lte`, the PPP clients `/interface/pppoe-client`,
+  `/interface/l2tp-client`, `/interface/sstp-client`, `/interface/ovpn-client` and
+  `/interface/pptp-client`, and the tunnels `/interface/l2tp-ether` (v7), `/interface/vpls` and
+  `/interface/macsec` (v7) — through a policy the program builds in its own source;
 - read the statistics of `/interface` and `/interface/ethernet`, an operation the policy allows by
   name for each menu;
-- monitor once an Ethernet interface's link state, an interface's traffic or a bond's members,
+- monitor once an Ethernet interface's link state, an interface's traffic, a bond's members, or
+  the state of a Wi-Fi, wireless, LTE, PPP client or tunnel interface — for LTE the LTE information —,
   named by a target value checked when it is made and written in double quotes, operations the
   policy allows by name;
 - count the records of `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, which is
@@ -99,6 +103,9 @@ It does:
   double quotes, 1 to 100 times (4 unless the program says otherwise), the diagnostic `ping`
   (`/tool/ping` on v7, `/ping` on v6), which the policy allows by name; each reply row is a
   record, and the summary line a record of its own;
+- send one wake-on-LAN packet, the diagnostic `wol` (`/tool/wol`), to a MAC address checked when
+  it is made, on an interface the program must name, which the policy allows by name; the
+  device's success, no output at all, is a reply with no records;
 - reset an interface's counters, the action `reset-counters` on `/interface`, named by a target
   value checked when it is made and written in double quotes, which the policy allows by name,
   and only at the writing level; the device's success, no output at all, is a reply with no

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use common::*;
 use mikrotik_gate::{
-    Access, Address, Count, DeviceErrorKind, GateError, HostKey, HostKeyType, Menu,
+    Access, Address, Count, DeviceErrorKind, GateError, HostKey, HostKeyType, MacAddress, Menu,
     NegotiationKind, Operation, Output, OutputEnd, Policy, PolicyError, Reply, Request,
     StreamDuration, StreamRecords, Target, TimeoutError, TransportError,
 };
@@ -316,6 +316,9 @@ fn a_refused_value_is_not_quoted() {
     }
     for value in [101, 777] {
         refused(Count::new(value).unwrap_err().message(), &value.to_string());
+    }
+    for value in ["00:00:5E:00:53:0G", "00:00:5E:00:53"] {
+        refused(MacAddress::new(value).unwrap_err().message(), "5E:00:53");
     }
     for (value, shown) in [
         (Duration::from_secs(3601), "3601"),

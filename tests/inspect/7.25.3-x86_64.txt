@@ -1222,6 +1222,564 @@ field /ip/firewall/connection timeout
 field /ip/firewall/connection uses-helper
 path /tool/ping
 command /tool/ping ping address arp-ping as-value count do-not-fragment dscp interface interval nd-ping proplist size src-address ttl vrf without-paging
+path /interface/wifi
+command /interface/wifi add aaa aaa.called-format aaa.calling-format aaa.interim-update aaa.mac-caching aaa.nas-identifier aaa.password-format aaa.username-format arp arp-timeout channel channel.afc channel.band channel.deprioritize-unii-3-4 channel.frequency channel.preamble-puncturing channel.reselect-interval channel.reselect-time channel.secondary-frequency channel.skip-dfs-channels channel.width comment configuration configuration.antenna-gain configuration.beacon-interval configuration.chains configuration.country configuration.distance configuration.dtim-period configuration.hide-ssid configuration.hw-protection-mode configuration.installation configuration.manager configuration.max-clients configuration.mode configuration.multicast-enhance configuration.qos-classifier configuration.ssid configuration.station-roaming configuration.tx-chains configuration.tx-power copy-from datapath datapath.bridge datapath.bridge-cost datapath.bridge-horizon datapath.client-isolation datapath.interface-list datapath.traffic-processing datapath.vlan-id disable-running-check disabled interworking interworking.3gpp-info interworking.3gpp-info-raw interworking.authentication-types interworking.connection-capabilities interworking.domain-names interworking.esr interworking.hessid interworking.hotspot20 interworking.hotspot20-dgaf interworking.internet interworking.ipv4-availability interworking.ipv6-availability interworking.network-type interworking.operational-classes interworking.operator-names interworking.realms interworking.realms-raw interworking.roaming-ois interworking.uesa interworking.venue interworking.venue-names interworking.wan-at-capacity interworking.wan-downlink interworking.wan-downlink-load interworking.wan-measurement-duration interworking.wan-status interworking.wan-symmetric interworking.wan-uplink interworking.wan-uplink-load l2mtu mac-address master-interface mld-interface mld-name mtu name radio-mac security security.authentication-types security.beacon-protection security.connect-group security.connect-priority security.dh-groups security.disable-pmkid security.eap-accounting security.eap-anonymous-identity security.eap-certificate-mode security.eap-methods security.eap-password security.eap-tls-certificate security.eap-username security.encryption security.ft security.ft-mobility-domain security.ft-nas-identifier security.ft-over-ds security.ft-preserve-vlanid security.ft-r0-key-lifetime security.ft-reassociation-deadline security.group-encryption security.group-key-update security.management-encryption security.management-protection security.multi-passphrase-group security.owe-transition-interface security.passphrase security.sae-anti-clogging-threshold security.sae-max-failure-rate security.sae-pwe security.wps steering steering.2g-probe-delay steering.neighbor-group steering.rrm steering.transition-request-count steering.transition-request-period steering.transition-threshold steering.transition-threshold-time steering.transition-time steering.wnm
+command /interface/wifi comment comment numbers
+command /interface/wifi devel as-value duration freeze-frame-interval mode number without-paging
+command /interface/wifi disable numbers
+command /interface/wifi edit number value-name
+command /interface/wifi enable numbers
+command /interface/wifi export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/wifi find values where
+command /interface/wifi flat-snoop as-value duration filter-type freeze-frame-interval number proplist without-paging
+command /interface/wifi frequency-scan as-value duration freeze-frame-interval frequency number proplist rounds save-file without-paging
+command /interface/wifi get as-string as-string-value number value-name values
+command /interface/wifi liberate numbers
+command /interface/wifi monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/wifi print append as-value brief comments config count-only detail file follow follow-only from group-by interval oid on-event order-by proplist show-ids show-sensitive terse timestamp where without-paging
+command /interface/wifi remove numbers
+command /interface/wifi reset aaa aaa.called-format aaa.calling-format aaa.interim-update aaa.mac-caching aaa.nas-identifier aaa.password-format aaa.username-format arp arp-timeout channel channel.afc channel.band channel.deprioritize-unii-3-4 channel.frequency channel.preamble-puncturing channel.reselect-interval channel.reselect-time channel.secondary-frequency channel.skip-dfs-channels channel.width comment configuration configuration.antenna-gain configuration.beacon-interval configuration.chains configuration.country configuration.distance configuration.dtim-period configuration.hide-ssid configuration.hw-protection-mode configuration.installation configuration.manager configuration.max-clients configuration.mode configuration.multicast-enhance configuration.qos-classifier configuration.ssid configuration.station-roaming configuration.tx-chains configuration.tx-power datapath datapath.bridge datapath.bridge-cost datapath.bridge-horizon datapath.client-isolation datapath.interface-list datapath.traffic-processing datapath.vlan-id disable-running-check disabled interworking interworking.3gpp-info interworking.3gpp-info-raw interworking.authentication-types interworking.connection-capabilities interworking.domain-names interworking.esr interworking.hessid interworking.hotspot20 interworking.hotspot20-dgaf interworking.internet interworking.ipv4-availability interworking.ipv6-availability interworking.network-type interworking.operational-classes interworking.operator-names interworking.realms interworking.realms-raw interworking.roaming-ois interworking.uesa interworking.venue interworking.venue-names interworking.wan-at-capacity interworking.wan-downlink interworking.wan-downlink-load interworking.wan-measurement-duration interworking.wan-status interworking.wan-symmetric interworking.wan-uplink interworking.wan-uplink-load l2mtu mac-address master-interface mld-interface mld-name mtu name numbers radio-mac security security.authentication-types security.beacon-protection security.connect-group security.connect-priority security.dh-groups security.disable-pmkid security.eap-accounting security.eap-anonymous-identity security.eap-certificate-mode security.eap-methods security.eap-password security.eap-tls-certificate security.eap-username security.encryption security.ft security.ft-mobility-domain security.ft-nas-identifier security.ft-over-ds security.ft-preserve-vlanid security.ft-r0-key-lifetime security.ft-reassociation-deadline security.group-encryption security.group-key-update security.management-encryption security.management-protection security.multi-passphrase-group security.owe-transition-interface security.passphrase security.sae-anti-clogging-threshold security.sae-max-failure-rate security.sae-pwe security.wps steering steering.2g-probe-delay steering.neighbor-group steering.rrm steering.transition-request-count steering.transition-request-period steering.transition-threshold steering.transition-threshold-time steering.transition-time steering.wnm
+command /interface/wifi reset-mac-address numbers
+command /interface/wifi roam addr as-value number
+command /interface/wifi scan as-value duration freeze-frame-interval frequency number proplist rounds save-file without-paging
+command /interface/wifi set aaa aaa.called-format aaa.calling-format aaa.interim-update aaa.mac-caching aaa.nas-identifier aaa.password-format aaa.username-format arp arp-timeout channel channel.afc channel.band channel.deprioritize-unii-3-4 channel.frequency channel.preamble-puncturing channel.reselect-interval channel.reselect-time channel.secondary-frequency channel.skip-dfs-channels channel.width comment configuration configuration.antenna-gain configuration.beacon-interval configuration.chains configuration.country configuration.distance configuration.dtim-period configuration.hide-ssid configuration.hw-protection-mode configuration.installation configuration.manager configuration.max-clients configuration.mode configuration.multicast-enhance configuration.qos-classifier configuration.ssid configuration.station-roaming configuration.tx-chains configuration.tx-power datapath datapath.bridge datapath.bridge-cost datapath.bridge-horizon datapath.client-isolation datapath.interface-list datapath.traffic-processing datapath.vlan-id disable-running-check disabled interworking interworking.3gpp-info interworking.3gpp-info-raw interworking.authentication-types interworking.connection-capabilities interworking.domain-names interworking.esr interworking.hessid interworking.hotspot20 interworking.hotspot20-dgaf interworking.internet interworking.ipv4-availability interworking.ipv6-availability interworking.network-type interworking.operational-classes interworking.operator-names interworking.realms interworking.realms-raw interworking.roaming-ois interworking.uesa interworking.venue interworking.venue-names interworking.wan-at-capacity interworking.wan-downlink interworking.wan-downlink-load interworking.wan-measurement-duration interworking.wan-status interworking.wan-symmetric interworking.wan-uplink interworking.wan-uplink-load l2mtu mac-address master-interface mld-interface mld-name mtu name numbers radio-mac security security.authentication-types security.beacon-protection security.connect-group security.connect-priority security.dh-groups security.disable-pmkid security.eap-accounting security.eap-anonymous-identity security.eap-certificate-mode security.eap-methods security.eap-password security.eap-tls-certificate security.eap-username security.encryption security.ft security.ft-mobility-domain security.ft-nas-identifier security.ft-over-ds security.ft-preserve-vlanid security.ft-r0-key-lifetime security.ft-reassociation-deadline security.group-encryption security.group-key-update security.management-encryption security.management-protection security.multi-passphrase-group security.owe-transition-interface security.passphrase security.sae-anti-clogging-threshold security.sae-max-failure-rate security.sae-pwe security.wps steering steering.2g-probe-delay steering.neighbor-group steering.rrm steering.transition-request-count steering.transition-request-period steering.transition-threshold steering.transition-threshold-time steering.transition-time steering.wnm
+command /interface/wifi sniffer as-value duration filter freeze-frame-interval number pcap-file pcap-size-limit proplist show-frame stream-address stream-port stream-rate without-paging
+command /interface/wifi spectral-history data duration freeze-frame-interval interval number proplist range resolution show-interference
+command /interface/wifi spectral-scan as-value data duration freeze-frame-interval number peak-hold-duration peak-mode proplist range resolution show-interference without-paging
+command /interface/wifi unset numbers value-name
+command /interface/wifi wps-client as-value create-profile dpp-uri duration file freeze-frame-interval interval mac-address number proplist ssid without-paging
+command /interface/wifi wps-push-button numbers
+field /interface/wifi aaa
+field /interface/wifi aaa.called-format
+field /interface/wifi aaa.calling-format
+field /interface/wifi aaa.interim-update
+field /interface/wifi aaa.mac-caching
+field /interface/wifi aaa.nas-identifier
+field /interface/wifi aaa.password-format
+field /interface/wifi aaa.username-format
+field /interface/wifi about
+field /interface/wifi arp
+field /interface/wifi arp-timeout
+field /interface/wifi bound
+field /interface/wifi cap
+field /interface/wifi channel
+field /interface/wifi channel.afc
+field /interface/wifi channel.band
+field /interface/wifi channel.deprioritize-unii-3-4
+field /interface/wifi channel.frequency
+field /interface/wifi channel.preamble-puncturing
+field /interface/wifi channel.reselect-interval
+field /interface/wifi channel.reselect-time
+field /interface/wifi channel.secondary-frequency
+field /interface/wifi channel.skip-dfs-channels
+field /interface/wifi channel.width
+field /interface/wifi comment
+field /interface/wifi configuration
+field /interface/wifi configuration.antenna-gain
+field /interface/wifi configuration.beacon-interval
+field /interface/wifi configuration.chains
+field /interface/wifi configuration.country
+field /interface/wifi configuration.distance
+field /interface/wifi configuration.dtim-period
+field /interface/wifi configuration.hide-ssid
+field /interface/wifi configuration.hw-protection-mode
+field /interface/wifi configuration.installation
+field /interface/wifi configuration.manager
+field /interface/wifi configuration.max-clients
+field /interface/wifi configuration.mode
+field /interface/wifi configuration.multicast-enhance
+field /interface/wifi configuration.qos-classifier
+field /interface/wifi configuration.ssid
+field /interface/wifi configuration.station-roaming
+field /interface/wifi configuration.tx-chains
+field /interface/wifi configuration.tx-power
+field /interface/wifi datapath
+field /interface/wifi datapath.bridge
+field /interface/wifi datapath.bridge-cost
+field /interface/wifi datapath.bridge-horizon
+field /interface/wifi datapath.client-isolation
+field /interface/wifi datapath.interface-list
+field /interface/wifi datapath.traffic-processing
+field /interface/wifi datapath.vlan-id
+field /interface/wifi default-name
+field /interface/wifi disable-running-check
+field /interface/wifi disabled
+field /interface/wifi dynamic
+field /interface/wifi inactive
+field /interface/wifi interworking
+field /interface/wifi interworking.3gpp-info
+field /interface/wifi interworking.3gpp-info-raw
+field /interface/wifi interworking.authentication-types
+field /interface/wifi interworking.connection-capabilities
+field /interface/wifi interworking.domain-names
+field /interface/wifi interworking.esr
+field /interface/wifi interworking.hessid
+field /interface/wifi interworking.hotspot20
+field /interface/wifi interworking.hotspot20-dgaf
+field /interface/wifi interworking.internet
+field /interface/wifi interworking.ipv4-availability
+field /interface/wifi interworking.ipv6-availability
+field /interface/wifi interworking.network-type
+field /interface/wifi interworking.operational-classes
+field /interface/wifi interworking.operator-names
+field /interface/wifi interworking.realms
+field /interface/wifi interworking.realms-raw
+field /interface/wifi interworking.roaming-ois
+field /interface/wifi interworking.uesa
+field /interface/wifi interworking.venue
+field /interface/wifi interworking.venue-names
+field /interface/wifi interworking.wan-at-capacity
+field /interface/wifi interworking.wan-downlink
+field /interface/wifi interworking.wan-downlink-load
+field /interface/wifi interworking.wan-measurement-duration
+field /interface/wifi interworking.wan-status
+field /interface/wifi interworking.wan-symmetric
+field /interface/wifi interworking.wan-uplink
+field /interface/wifi interworking.wan-uplink-load
+field /interface/wifi l2mtu
+field /interface/wifi mac-address
+field /interface/wifi master
+field /interface/wifi master-interface
+field /interface/wifi mld-interface
+field /interface/wifi mld-name
+field /interface/wifi mtu
+field /interface/wifi name
+field /interface/wifi network
+field /interface/wifi radio-mac
+field /interface/wifi running
+field /interface/wifi security
+field /interface/wifi security.authentication-types
+field /interface/wifi security.beacon-protection
+field /interface/wifi security.connect-group
+field /interface/wifi security.connect-priority
+field /interface/wifi security.dh-groups
+field /interface/wifi security.disable-pmkid
+field /interface/wifi security.eap-accounting
+field /interface/wifi security.eap-anonymous-identity
+field /interface/wifi security.eap-certificate-mode
+field /interface/wifi security.eap-methods
+field /interface/wifi security.eap-password
+field /interface/wifi security.eap-tls-certificate
+field /interface/wifi security.eap-username
+field /interface/wifi security.encryption
+field /interface/wifi security.ft
+field /interface/wifi security.ft-mobility-domain
+field /interface/wifi security.ft-nas-identifier
+field /interface/wifi security.ft-over-ds
+field /interface/wifi security.ft-preserve-vlanid
+field /interface/wifi security.ft-r0-key-lifetime
+field /interface/wifi security.ft-reassociation-deadline
+field /interface/wifi security.group-encryption
+field /interface/wifi security.group-key-update
+field /interface/wifi security.management-encryption
+field /interface/wifi security.management-protection
+field /interface/wifi security.multi-passphrase-group
+field /interface/wifi security.owe-transition-interface
+field /interface/wifi security.passphrase
+field /interface/wifi security.sae-anti-clogging-threshold
+field /interface/wifi security.sae-max-failure-rate
+field /interface/wifi security.sae-pwe
+field /interface/wifi security.wps
+field /interface/wifi steering
+field /interface/wifi steering.2g-probe-delay
+field /interface/wifi steering.neighbor-group
+field /interface/wifi steering.rrm
+field /interface/wifi steering.transition-request-count
+field /interface/wifi steering.transition-request-period
+field /interface/wifi steering.transition-threshold
+field /interface/wifi steering.transition-threshold-time
+field /interface/wifi steering.transition-time
+field /interface/wifi steering.wnm
+absent /interface/wireless
+path /interface/lte
+command /interface/lte at-chat as-value input number wait
+command /interface/lte cell-monitor as-value duration freeze-frame-interval max-age number proplist without-paging
+command /interface/lte comment comment numbers
+command /interface/lte disable numbers
+command /interface/lte edit number value-name
+command /interface/lte enable numbers
+command /interface/lte export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/lte find where
+command /interface/lte firmware-upgrade append as-value do duration file firmware-file freeze-frame-interval interval number once proplist update-channel upgrade without-paging
+command /interface/lte get as-string as-string-value number value-name
+command /interface/lte monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/lte print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/lte remove numbers
+command /interface/lte reset allow-roaming apn-profiles band comment disabled modem-init mtu name network-mode nr-band numbers operator pin sms-protocol sms-read
+command /interface/lte scan as-value duration freeze-frame-interval number proplist without-paging
+command /interface/lte set allow-roaming apn-profiles band comment disabled modem-init mtu name network-mode nr-band numbers operator pin sms-protocol sms-read
+command /interface/lte show-capabilities as-value number
+command /interface/lte unset numbers value-name
+field /interface/lte about
+field /interface/lte advertised-mtu
+field /interface/lte allow-roaming
+field /interface/lte apn-profiles
+field /interface/lte band
+field /interface/lte comment
+field /interface/lte default-name
+field /interface/lte disabled
+field /interface/lte inactive
+field /interface/lte master
+field /interface/lte modem-init
+field /interface/lte mtu
+field /interface/lte name
+field /interface/lte network-mode
+field /interface/lte nr-band
+field /interface/lte operator
+field /interface/lte pin
+field /interface/lte running
+field /interface/lte sms-protocol
+field /interface/lte sms-read
+path /interface/pppoe-client
+command /interface/pppoe-client add ac-name add-default-route allow comment copy-from default-route-distance dial-on-demand disabled host-uniq interface keepalive-timeout max-mru max-mtu mrru name password profile service-name use-peer-dns user
+command /interface/pppoe-client comment comment numbers
+command /interface/pppoe-client disable numbers
+command /interface/pppoe-client edit number value-name
+command /interface/pppoe-client enable numbers
+command /interface/pppoe-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/pppoe-client find where
+command /interface/pppoe-client get as-string as-string-value number value-name
+command /interface/pppoe-client monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/pppoe-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/pppoe-client remove numbers
+command /interface/pppoe-client reset ac-name add-default-route allow comment default-route-distance dial-on-demand disabled host-uniq interface keepalive-timeout max-mru max-mtu mrru name numbers password profile service-name use-peer-dns user
+command /interface/pppoe-client scan as-value duration freeze-frame-interval interface proplist without-paging
+command /interface/pppoe-client set ac-name add-default-route allow comment default-route-distance dial-on-demand disabled host-uniq interface keepalive-timeout max-mru max-mtu mrru name numbers password profile service-name use-peer-dns user
+command /interface/pppoe-client unset numbers value-name
+field /interface/pppoe-client about
+field /interface/pppoe-client ac-name
+field /interface/pppoe-client add-default-route
+field /interface/pppoe-client allow
+field /interface/pppoe-client comment
+field /interface/pppoe-client default-route-distance
+field /interface/pppoe-client dial-on-demand
+field /interface/pppoe-client disabled
+field /interface/pppoe-client host-uniq
+field /interface/pppoe-client interface
+field /interface/pppoe-client invalid
+field /interface/pppoe-client keepalive-timeout
+field /interface/pppoe-client max-mru
+field /interface/pppoe-client max-mtu
+field /interface/pppoe-client mrru
+field /interface/pppoe-client name
+field /interface/pppoe-client password
+field /interface/pppoe-client profile
+field /interface/pppoe-client running
+field /interface/pppoe-client service-name
+field /interface/pppoe-client use-peer-dns
+field /interface/pppoe-client user
+path /interface/l2tp-client
+command /interface/l2tp-client add add-default-route allow allow-fast-path comment connect-to copy-from default-route-distance dial-on-demand disabled ipsec-secret keepalive-timeout l2tp-proto-version l2tpv3-circuit-id l2tpv3-cookie-length l2tpv3-digest-hash max-mru max-mtu mrru name password profile random-source-port src-address use-ipsec use-peer-dns user
+command /interface/l2tp-client comment comment numbers
+command /interface/l2tp-client disable numbers
+command /interface/l2tp-client edit number value-name
+command /interface/l2tp-client enable numbers
+command /interface/l2tp-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/l2tp-client find where
+command /interface/l2tp-client get as-string as-string-value number value-name
+command /interface/l2tp-client monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/l2tp-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/l2tp-client remove numbers
+command /interface/l2tp-client reset add-default-route allow allow-fast-path comment connect-to default-route-distance dial-on-demand disabled ipsec-secret keepalive-timeout l2tp-proto-version l2tpv3-circuit-id l2tpv3-cookie-length l2tpv3-digest-hash max-mru max-mtu mrru name numbers password profile random-source-port src-address use-ipsec use-peer-dns user
+command /interface/l2tp-client set add-default-route allow allow-fast-path comment connect-to default-route-distance dial-on-demand disabled ipsec-secret keepalive-timeout l2tp-proto-version l2tpv3-circuit-id l2tpv3-cookie-length l2tpv3-digest-hash max-mru max-mtu mrru name numbers password profile random-source-port src-address use-ipsec use-peer-dns user
+field /interface/l2tp-client about
+field /interface/l2tp-client add-default-route
+field /interface/l2tp-client allow
+field /interface/l2tp-client allow-fast-path
+field /interface/l2tp-client comment
+field /interface/l2tp-client connect-to
+field /interface/l2tp-client default-route-distance
+field /interface/l2tp-client dial-on-demand
+field /interface/l2tp-client disabled
+field /interface/l2tp-client ipsec-secret
+field /interface/l2tp-client keepalive-timeout
+field /interface/l2tp-client l2tp-proto-version
+field /interface/l2tp-client l2tpv3-circuit-id
+field /interface/l2tp-client l2tpv3-cookie-length
+field /interface/l2tp-client l2tpv3-digest-hash
+field /interface/l2tp-client max-mru
+field /interface/l2tp-client max-mtu
+field /interface/l2tp-client mrru
+field /interface/l2tp-client name
+field /interface/l2tp-client password
+field /interface/l2tp-client profile
+field /interface/l2tp-client random-source-port
+field /interface/l2tp-client running
+field /interface/l2tp-client src-address
+field /interface/l2tp-client use-ipsec
+field /interface/l2tp-client use-peer-dns
+field /interface/l2tp-client user
+path /interface/sstp-client
+command /interface/sstp-client add add-default-route add-sni authentication certificate ciphers comment connect-to copy-from default-route-distance dial-on-demand disabled http-proxy keepalive-timeout max-mru max-mtu mrru name password pfs port profile proxy-port tls-version user verify-server-address-from-certificate verify-server-certificate
+command /interface/sstp-client comment comment numbers
+command /interface/sstp-client disable numbers
+command /interface/sstp-client edit number value-name
+command /interface/sstp-client enable numbers
+command /interface/sstp-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/sstp-client find where
+command /interface/sstp-client get as-string as-string-value number value-name
+command /interface/sstp-client monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/sstp-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/sstp-client remove numbers
+command /interface/sstp-client reset add-default-route add-sni authentication certificate ciphers comment connect-to default-route-distance dial-on-demand disabled http-proxy keepalive-timeout max-mru max-mtu mrru name numbers password pfs port profile proxy-port tls-version user verify-server-address-from-certificate verify-server-certificate
+command /interface/sstp-client set add-default-route add-sni authentication certificate ciphers comment connect-to default-route-distance dial-on-demand disabled http-proxy keepalive-timeout max-mru max-mtu mrru name numbers password pfs port profile proxy-port tls-version user verify-server-address-from-certificate verify-server-certificate
+field /interface/sstp-client about
+field /interface/sstp-client add-default-route
+field /interface/sstp-client add-sni
+field /interface/sstp-client authentication
+field /interface/sstp-client certificate
+field /interface/sstp-client ciphers
+field /interface/sstp-client comment
+field /interface/sstp-client connect-to
+field /interface/sstp-client default-route-distance
+field /interface/sstp-client dial-on-demand
+field /interface/sstp-client disabled
+field /interface/sstp-client http-proxy
+field /interface/sstp-client hw-crypto
+field /interface/sstp-client keepalive-timeout
+field /interface/sstp-client max-mru
+field /interface/sstp-client max-mtu
+field /interface/sstp-client mrru
+field /interface/sstp-client name
+field /interface/sstp-client password
+field /interface/sstp-client pfs
+field /interface/sstp-client port
+field /interface/sstp-client profile
+field /interface/sstp-client proxy-port
+field /interface/sstp-client running
+field /interface/sstp-client tls-version
+field /interface/sstp-client user
+field /interface/sstp-client verify-server-address-from-certificate
+field /interface/sstp-client verify-server-certificate
+path /interface/ovpn-client
+command /interface/ovpn-client add add-default-route auth certificate cipher comment connect-to copy-from disabled disconnect-notify mac-address max-mtu mode name password port profile protocol route-nopull tls-version use-peer-dns user verify-server-certificate
+command /interface/ovpn-client comment comment numbers
+command /interface/ovpn-client disable numbers
+command /interface/ovpn-client edit number value-name
+command /interface/ovpn-client enable numbers
+command /interface/ovpn-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/ovpn-client find where
+command /interface/ovpn-client get as-string as-string-value number value-name
+command /interface/ovpn-client import-ovpn-configuration append as-value do duration file file-name freeze-frame-interval interval key-passphrase once ovpn-password ovpn-user skip-cert-import without-paging
+command /interface/ovpn-client monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/ovpn-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/ovpn-client remove numbers
+command /interface/ovpn-client reset add-default-route auth certificate cipher comment connect-to disabled disconnect-notify mac-address max-mtu mode name numbers password port profile protocol route-nopull tls-version use-peer-dns user verify-server-certificate
+command /interface/ovpn-client set add-default-route auth certificate cipher comment connect-to disabled disconnect-notify mac-address max-mtu mode name numbers password port profile protocol route-nopull tls-version use-peer-dns user verify-server-certificate
+field /interface/ovpn-client about
+field /interface/ovpn-client add-default-route
+field /interface/ovpn-client auth
+field /interface/ovpn-client certificate
+field /interface/ovpn-client cipher
+field /interface/ovpn-client comment
+field /interface/ovpn-client connect-to
+field /interface/ovpn-client disabled
+field /interface/ovpn-client disconnect-notify
+field /interface/ovpn-client hw-crypto
+field /interface/ovpn-client mac-address
+field /interface/ovpn-client max-mtu
+field /interface/ovpn-client mode
+field /interface/ovpn-client name
+field /interface/ovpn-client password
+field /interface/ovpn-client port
+field /interface/ovpn-client profile
+field /interface/ovpn-client protocol
+field /interface/ovpn-client route-nopull
+field /interface/ovpn-client running
+field /interface/ovpn-client tls-auth
+field /interface/ovpn-client tls-crypt
+field /interface/ovpn-client tls-version
+field /interface/ovpn-client use-peer-dns
+field /interface/ovpn-client user
+field /interface/ovpn-client verify-server-certificate
+path /interface/pptp-client
+command /interface/pptp-client add add-default-route allow comment connect-to copy-from default-route-distance dial-on-demand disabled keepalive-timeout max-mru max-mtu mrru name password profile use-peer-dns user
+command /interface/pptp-client comment comment numbers
+command /interface/pptp-client disable numbers
+command /interface/pptp-client edit number value-name
+command /interface/pptp-client enable numbers
+command /interface/pptp-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/pptp-client find where
+command /interface/pptp-client get as-string as-string-value number value-name
+command /interface/pptp-client monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/pptp-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/pptp-client remove numbers
+command /interface/pptp-client reset add-default-route allow comment connect-to default-route-distance dial-on-demand disabled keepalive-timeout max-mru max-mtu mrru name numbers password profile use-peer-dns user
+command /interface/pptp-client set add-default-route allow comment connect-to default-route-distance dial-on-demand disabled keepalive-timeout max-mru max-mtu mrru name numbers password profile use-peer-dns user
+field /interface/pptp-client about
+field /interface/pptp-client add-default-route
+field /interface/pptp-client allow
+field /interface/pptp-client comment
+field /interface/pptp-client connect-to
+field /interface/pptp-client default-route-distance
+field /interface/pptp-client dial-on-demand
+field /interface/pptp-client disabled
+field /interface/pptp-client keepalive-timeout
+field /interface/pptp-client max-mru
+field /interface/pptp-client max-mtu
+field /interface/pptp-client mrru
+field /interface/pptp-client name
+field /interface/pptp-client password
+field /interface/pptp-client profile
+field /interface/pptp-client running
+field /interface/pptp-client use-peer-dns
+field /interface/pptp-client user
+path /interface/l2tp-ether
+command /interface/l2tp-ether add allow-fast-path circuit-id comment connect-to cookie-length copy-from digest-hash disabled ipsec-secret l2tp-proto-version local-address local-session-id local-tunnel-id mac-address mtu name peer-cookie remote-session-id remote-tunnel-id send-cookie unmanaged-mode use-ipsec use-l2-specific-sublayer
+command /interface/l2tp-ether comment comment numbers
+command /interface/l2tp-ether disable numbers
+command /interface/l2tp-ether edit number value-name
+command /interface/l2tp-ether enable numbers
+command /interface/l2tp-ether export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/l2tp-ether find where
+command /interface/l2tp-ether get as-string as-string-value number value-name
+command /interface/l2tp-ether monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/l2tp-ether print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /interface/l2tp-ether remove numbers
+command /interface/l2tp-ether reset allow-fast-path circuit-id comment connect-to cookie-length digest-hash disabled ipsec-secret l2tp-proto-version local-address local-session-id local-tunnel-id mac-address mtu name numbers peer-cookie remote-session-id remote-tunnel-id send-cookie unmanaged-mode use-ipsec use-l2-specific-sublayer
+command /interface/l2tp-ether set allow-fast-path circuit-id comment connect-to cookie-length digest-hash disabled ipsec-secret l2tp-proto-version local-address local-session-id local-tunnel-id mac-address mtu name numbers peer-cookie remote-session-id remote-tunnel-id send-cookie unmanaged-mode use-ipsec use-l2-specific-sublayer
+command /interface/l2tp-ether unset numbers value-name
+field /interface/l2tp-ether about
+field /interface/l2tp-ether actual-mtu
+field /interface/l2tp-ether allow-fast-path
+field /interface/l2tp-ether circuit-id
+field /interface/l2tp-ether comment
+field /interface/l2tp-ether connect-to
+field /interface/l2tp-ether cookie-length
+field /interface/l2tp-ether digest-hash
+field /interface/l2tp-ether disabled
+field /interface/l2tp-ether dynamic
+field /interface/l2tp-ether ipsec-secret
+field /interface/l2tp-ether l2tp-proto-version
+field /interface/l2tp-ether local-address
+field /interface/l2tp-ether local-session-id
+field /interface/l2tp-ether local-tunnel-id
+field /interface/l2tp-ether mac-address
+field /interface/l2tp-ether mtu
+field /interface/l2tp-ether name
+field /interface/l2tp-ether peer-cookie
+field /interface/l2tp-ether remote-session-id
+field /interface/l2tp-ether remote-tunnel-id
+field /interface/l2tp-ether running
+field /interface/l2tp-ether send-cookie
+field /interface/l2tp-ether unmanaged
+field /interface/l2tp-ether unmanaged-mode
+field /interface/l2tp-ether use-ipsec
+field /interface/l2tp-ether use-l2-specific-sublayer
+path /interface/vpls
+command /interface/vpls add arp arp-timeout bridge bridge-cost bridge-horizon bridge-pvid cisco-static-id comment copy-from disable-running-check disabled mac-address mtu name peer pw-control-word pw-l2mtu pw-type vpls-id
+command /interface/vpls comment comment numbers
+command /interface/vpls disable numbers
+command /interface/vpls edit number value-name
+command /interface/vpls enable numbers
+command /interface/vpls export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/vpls find where
+command /interface/vpls get as-string as-string-value number value-name
+command /interface/vpls monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/vpls print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/vpls remove numbers
+command /interface/vpls reset arp arp-timeout bridge bridge-cost bridge-horizon bridge-pvid cisco-static-id comment disable-running-check disabled mac-address mtu name numbers peer pw-control-word pw-l2mtu pw-type vpls-id
+command /interface/vpls set arp arp-timeout bridge bridge-cost bridge-horizon bridge-pvid cisco-static-id comment disable-running-check disabled mac-address mtu name numbers peer pw-control-word pw-l2mtu pw-type vpls-id
+command /interface/vpls unset numbers value-name
+field /interface/vpls about
+field /interface/vpls arp
+field /interface/vpls arp-timeout
+field /interface/vpls bgp-signaled
+field /interface/vpls bgp-vpls
+field /interface/vpls bgp-vpls-prfx
+field /interface/vpls bridge
+field /interface/vpls bridge-cost
+field /interface/vpls bridge-horizon
+field /interface/vpls bridge-pvid
+field /interface/vpls cisco-bgp-signaled
+field /interface/vpls cisco-static-id
+field /interface/vpls comment
+field /interface/vpls disable-running-check
+field /interface/vpls disabled
+field /interface/vpls dynamic
+field /interface/vpls mac-address
+field /interface/vpls mtu
+field /interface/vpls name
+field /interface/vpls peer
+field /interface/vpls pw-control-word
+field /interface/vpls pw-l2mtu
+field /interface/vpls pw-type
+field /interface/vpls running
+field /interface/vpls vpls-id
+path /interface/macsec
+command /interface/macsec add cak ckn comment copy-from disabled interface mtu name profile
+command /interface/macsec comment comment numbers
+command /interface/macsec disable numbers
+command /interface/macsec edit number value-name
+command /interface/macsec enable numbers
+command /interface/macsec export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/macsec find where
+command /interface/macsec get as-string as-string-value number value-name
+command /interface/macsec monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/macsec print append as-value comments count-only debug detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive stats terse timestamp value-list where without-paging
+command /interface/macsec remove numbers
+command /interface/macsec reset cak ckn comment disabled interface mtu name numbers profile
+command /interface/macsec set cak ckn comment disabled interface mtu name numbers profile
+field /interface/macsec about
+field /interface/macsec cak
+field /interface/macsec ckn
+field /interface/macsec comment
+field /interface/macsec disabled
+field /interface/macsec hw-offloaded
+field /interface/macsec inactive
+field /interface/macsec interface
+field /interface/macsec mtu
+field /interface/macsec name
+field /interface/macsec profile
+field /interface/macsec running
+field /interface/macsec rx-bad-tag
+field /interface/macsec rx-no-sci
+field /interface/macsec rx-no-tag
+field /interface/macsec rx-overrun
+field /interface/macsec rx-sa-invalid
+field /interface/macsec rx-sa-not-using-sa
+field /interface/macsec rx-sa-not-valid
+field /interface/macsec rx-sa-ok
+field /interface/macsec rx-sa-unused-sa
+field /interface/macsec rx-sc-decrypted-byte
+field /interface/macsec rx-sc-delayed
+field /interface/macsec rx-sc-invalid
+field /interface/macsec rx-sc-late
+field /interface/macsec rx-sc-not-using-sa
+field /interface/macsec rx-sc-not-valid
+field /interface/macsec rx-sc-ok
+field /interface/macsec rx-sc-unchecked
+field /interface/macsec rx-sc-unused-sa
+field /interface/macsec rx-sc-validated-byte
+field /interface/macsec rx-unknown-sci
+field /interface/macsec rx-untagged
+field /interface/macsec status
+field /interface/macsec tx-sa-encrypted
+field /interface/macsec tx-sa-protected
+field /interface/macsec tx-sc-encrypted-byte
+field /interface/macsec tx-sc-encrypted-packet
+field /interface/macsec tx-sc-protected-byte
+field /interface/macsec tx-sc-protected-packet
+field /interface/macsec tx-too-long
+field /interface/macsec tx-untagged
+path /system/resource/irq
+command /system/resource/irq edit number value-name
+command /system/resource/irq export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/resource/irq find where
+command /system/resource/irq get as-string as-string-value number value-name
+command /system/resource/irq print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by per-cpu-count proplist show-ids terse timestamp value-list where without-paging
+command /system/resource/irq reset cpu numbers
+command /system/resource/irq set cpu numbers
+field /system/resource/irq about
+field /system/resource/irq active-cpu
+field /system/resource/irq count
+field /system/resource/irq cpu
+field /system/resource/irq irq
+field /system/resource/irq per-cpu-count
+field /system/resource/irq read-only
+field /system/resource/irq users
+path /tool/wol
+command /tool/wol wol as-value interface mac
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers

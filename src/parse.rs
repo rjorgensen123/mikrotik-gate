@@ -40,8 +40,8 @@
 //!   column takes the rest of the row. Each row is one record, its fields named by the
 //!   header; the summary is a record of its own. Another header, a second header line, a
 //!   blank line, a run that overlaps no name or two, or two runs in one column fail.
-//! - **The empty form**, an action's success: no output at all, read as no records. Any
-//!   output fails, a line end alone included.
+//! - **The empty form**, an action's success, and `wol`'s: no output at all, read as no
+//!   records. Any output fails, a line end alone included.
 //!
 //! And it recognises a small set of the console's own error lines
 //! ([`device_message`]).
@@ -1226,8 +1226,8 @@ pub(crate) fn parse_count(out: &[u8]) -> Result<Parsed, Failure> {
     })
 }
 
-/// Read the empty form: an action's success, no output at all. It gives no records; any
-/// output, a line end alone included, fails.
+/// Read the empty form: an action's success, and `wol`'s, no output at all. It gives no
+/// records; any output, a line end alone included, fails.
 pub(crate) fn parse_empty(out: &[u8]) -> Result<Parsed, Failure> {
     if out.is_empty() {
         return Ok(Parsed::default());

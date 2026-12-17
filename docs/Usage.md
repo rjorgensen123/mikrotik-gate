@@ -91,14 +91,24 @@ configuration; and the status and configuration menus `/system/package`, `/syste
 `/system/history`, `/log`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`,
 `/ip/route`, `/ipv6/route`, `/ip/neighbor`, `/routing/ospf/neighbor`, `/system/resource/cpu`,
 `/ip/dhcp-server/lease`, the wireless registration table (`wireless`, which may be absent) and
-the Wi-Fi registration table (`wifi`, v7 only, which may be absent), `/ip/firewall/connection`,
+the Wi-Fi registration table (`wifi`, v7 only, which may be absent), `/system/resource/irq`, the
+menus monitored once — `/interface/wifi` (`wifi`, v7 only, which may be absent),
+`/interface/wireless` (`wireless`, which may be absent), `/interface/lte`
+(`lte`, which may be absent), the PPP clients `/interface/pppoe-client`,
+`/interface/l2tp-client`, `/interface/sstp-client`, `/interface/ovpn-client` and
+`/interface/pptp-client`, and the tunnels `/interface/l2tp-ether` (v7 only), `/interface/vpls`
+and `/interface/macsec` (v7 only) —, `/ip/firewall/connection`,
 which is counted only and never listed, `Menu::Ping` (`/tool/ping` on v7, `/ping` on v6), a
-command whose one operation is the diagnostic `ping`, and the BGP sessions
+command whose one operation is the diagnostic `ping`, `Menu::ToolWol` (`/tool/wol`), a command
+whose one operation is the diagnostic `wol`, and the BGP sessions
 (`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
 sending the one for the device's major version), and `/system/health` (`Menu::SystemHealth`: on
 v7 a list of `name`, `value` and `type` on hardware and one record on x86, CHR among them, the
 session choosing by the device's `architecture-name`; one record on v6), of which `/system/history` (`action`, `undo`,
-`redo`), `/log` (`message`, free text) and `/routing/bgp/peer` (`tcp-md5-key`) hold secrets. The
+`redo`), `/log` (`message`, free text), `/routing/bgp/peer` (`tcp-md5-key`), `/interface/wifi`
+(`passphrase`, `eap-password`), `/interface/wireless` (`nv2-preshared-key`), `/interface/lte` (`pin`), the PPP clients (`password`, and
+`ipsec-secret` for L2TP), `/interface/l2tp-ether` (`ipsec-secret`) and `/interface/macsec`
+(`cak`) hold secrets. The
 inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
 and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
 
@@ -153,9 +163,10 @@ assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main
 
 Allowing a menu allows listing it, where the menu has listing. Any other operation the catalogue gives the menu —
 statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
-`/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
+`/interface/ethernet` and the Wi-Fi, wireless, LTE, PPP client and tunnel menus above, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
 for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
-`/ip/firewall/connection`, the diagnostic `Operation::Ping` for `Menu::Ping`, the action
+`/ip/firewall/connection`, the diagnostics `Operation::Ping` for `Menu::Ping` and
+`Operation::Wol` for `Menu::ToolWol`, the action
 `Operation::ResetCounters` for `/interface`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
@@ -311,11 +322,16 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 - **Monitoring once** names its target, a `Target`, made with `Target::new("ether1")`, which
   refuses an empty value or any character outside `A–Z a–z 0–9`, the space and
   `- _ . , : / @ + =` with a `ConfigError` that does not quote it. The request is
-  `Request::monitor(Menu::InterfaceEthernet, target)`, `Request::monitor_traffic(Menu::Interface,
-  target)` or `Request::monitor_slaves(Menu::InterfaceBonding, target)`, which the policy must
+  `Request::monitor(Menu::InterfaceEthernet, target)` — or the same with `Menu::InterfaceWifi`,
+  `Menu::InterfaceWireless`,
+  `Menu::InterfaceLte`, a PPP client's or a tunnel's menu —,
+  `Request::monitor_traffic(Menu::Interface, target)` or
+  `Request::monitor_slaves(Menu::InterfaceBonding, target)`, which the policy must
   allow (§4). The crate writes the target in double quotes —
   `/interface ethernet monitor "ether1" once` — and reads the output in the properties form, one
-  record, with the policy's selections and redaction.
+  record, with the policy's selections and redaction. In a secret-bearing menu, such as
+  `/interface/lte`, a field of the monitor's output the catalogue does not know is redacted;
+  the LTE monitor's `pin-status`, `imei`, `imsi` and `iccid` are ordinary, and returned.
 - **Ping** names an `Address`, made with `Address::new("192.0.2.1")` — an IPv4 or IPv6 address,
   or a DNS name; anything else is refused with a `ConfigError` that does not quote it — and a
   `Count`, 1 to 100, made with `Count::new(3)` or `Count::default()`, 5; a number outside the range
@@ -329,6 +345,16 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   summary, `records.summary()`, a record of its own. The policy's selections and redaction apply to
   the rows and to the summary. Any other header, a second header line, or a value the crate cannot
   place under one column is a `Protocol` error.
+- **Wake-on-LAN** names a `MacAddress`, made with `MacAddress::new("00:00:5E:00:53:01")` — six
+  pairs of hexadecimal digits joined by `:`, in either case; anything else is refused with a
+  `ConfigError` that does not quote it — and the interface to send on, a `Target`, which is
+  required: without it the device would send the packet as UDP to 255.255.255.255 through its
+  default route. The request is `Request::wol(mac, interface)`, which the policy must allow (§4):
+  `allow(Menu::ToolWol)` and `allow_operation(Menu::ToolWol, Operation::Wol)`, or
+  `Policy::named(Named::Diagnostics)`. The crate sends
+  `/tool wol mac=00:00:5E:00:53:01 interface="ether1"`. The device prints nothing when it
+  succeeds: no output, with exit status 0, is a reply with no records. A console error the crate
+  recognises is a `Device` error; any other output is a `Protocol` error.
 - **Resetting counters** is an action: it changes the device's state, not its configuration. It
   names its target, a `Target`; the request is
   `Request::reset_counters(Menu::Interface, target)`, which the policy must allow at

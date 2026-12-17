@@ -63,8 +63,8 @@ receive none from a v7 device.
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
   `/system/routerboard`, `/system/ntp/key`, `/system/license`, `/system/package`,
-  `/system/device-mode`, `/system/history`, `/system/health` and `/system/resource/cpu`, and
-  never `/system/backup`, `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
+  `/system/device-mode`, `/system/history`, `/system/health`, `/system/resource/cpu` and
+  `/system/resource/irq`, and never `/system/backup`, `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
@@ -88,7 +88,8 @@ menu that is not under the floor; `Named::Status` allows the same, and every sta
 catalogue gives a menu that is not under the floor, so it also allows `/ip/firewall/connection`,
 which is counted only. A record selection in a menu `Named::Status` counts, `/ip/route` or
 `/ipv6/route`, fails to build. `Named::Diagnostics` allows what `Named::Status` allows, and every
-diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`. These three are
+diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping` and `Operation::Wol`
+on `Menu::ToolWol`. These three are
 read-only. `Named::Actions` allows what `Named::Diagnostics` allows, and every action that changes
 state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Access::ReadWrite`; it
 never allows an action that takes the device away. None of the four allows a stream,
@@ -117,7 +118,10 @@ The catalogue says which operations each menu has: listing, which every menu has
 `/system/backup`, which the device cannot print and which has no read under any policy, and
 `/ip/firewall/connection`, which is counted only, statistics for `/interface` and
 `/interface/ethernet` (`print stats-detail without-paging`), monitoring once, which
-names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<name>" once`),
+names its target: `Operation::Monitor` for `/interface/ethernet`, `/interface/wifi` (v7),
+`/interface/wireless`, `/interface/lte`, the PPP clients `/interface/pppoe-client`, `/interface/l2tp-client`,
+`/interface/sstp-client`, `/interface/ovpn-client` and `/interface/pptp-client`, and the tunnels
+`/interface/l2tp-ether` (v7), `/interface/vpls` and `/interface/macsec` (v7) (`monitor "<name>" once`),
 `Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
 `Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`), and
 counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`
@@ -125,7 +129,11 @@ counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/c
 `/ping` on v6: its one operation is the diagnostic `Operation::Ping`
 (`/tool ping "<address>" count=<n>` on v7), which names an address and a count, and it has no
 listing. A filter allows it by name, `allow(Menu::Ping)` and
-`allow_operation(Menu::Ping, Operation::Ping)`. The action `Operation::ResetCounters` for
+`allow_operation(Menu::Ping, Operation::Ping)`. `Menu::ToolWol`, `/tool/wol`, is another: its
+one operation is the diagnostic `Operation::Wol` (`/tool wol mac=<MAC> interface="<name>"`),
+which names a MAC address and the interface, and a filter allows it by name,
+`allow(Menu::ToolWol)` and `allow_operation(Menu::ToolWol, Operation::Wol)`. The action
+`Operation::ResetCounters` for
 `/interface` (`reset-counters "<name>"`) names its target, and a filter allows it by name only at
 `Access::ReadWrite`; at `Access::ReadOnly` the filter fails to build,
 `PolicyError::NeedsWritingLevel`. The stream `Operation::Follow` for `/log`
@@ -233,13 +241,17 @@ to every reply, whatever the device did.
   a marker saying the crate hid it and how to see it.
 - **Unknown fields** — not in the catalogue for that menu — are redacted in a secret-bearing menu
   (`/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`,
-  `/routing/bgp/peer` on v6), and elsewhere when the name holds `password`, `pass`, `secret`,
+  `/routing/bgp/peer` on v6, `/interface/wifi`, `/interface/wireless`, `/interface/lte`, the PPP clients,
+  `/interface/l2tp-ether`, `/interface/macsec`), and elsewhere when the name holds `password`, `pass`, `secret`,
   `key`, `passphrase`, `psk`, `pin`, `token` or `credential`. `Records::unknown_fields()` lists
   them.
 - **Shown by decision:** the SNMP community `name` and the NTP key `key-val` in `/system/ntp/key`
   are returned in clear. An operator needs them to troubleshoot and to set up devices, and anyone
   who can log in to the device can almost always see them. The SNMP v3 `authentication-password`
   and `encryption-password` are redacted.
+- **Ordinary although they sound secret:** `pin-status`, `imei`, `imsi` and `iccid` of
+  `/interface/lte`'s monitor, which identify the modem and the subscription, and `key-server` of
+  `/interface/macsec`. The LTE `pin` and the MACsec `cak` are redacted.
 - **Showing secrets** for a menu returns its secret and unknown fields as the device wrote them.
   The crate cannot show what the device itself withholds from an account without the `sensitive`
   policy.

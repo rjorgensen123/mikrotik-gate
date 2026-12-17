@@ -54,8 +54,8 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, Operation, Request, Session, Stream, StreamDuration,
-    StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
+    Address, Authorized, Class, Count, Facts, MacAddress, Operation, Request, Session, Stream,
+    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
@@ -136,6 +136,11 @@ pub enum Menu {
     InterfaceWirelessRegistrationTable, InterfaceWifiRegistrationTable,
     IpFirewallConnection,
     Ping, // a command without a menu of its own
+    InterfaceWifi, InterfaceWireless, InterfaceLte,
+    InterfacePppoeClient, InterfaceL2tpClient, InterfaceSstpClient, InterfaceOvpnClient,
+    InterfacePptpClient, InterfaceL2tpEther, InterfaceVpls, InterfaceMacsec,
+    SystemResourceIrq,
+    ToolWol, // a command without a menu of its own
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -154,7 +159,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection and Ping
+    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection, Ping and ToolWol
 }
 impl Display for Menu; // the path
 ```
@@ -218,6 +223,19 @@ impl Display for Branch;
 | `InterfaceWifiRegistrationTable` | v7 `/interface/wifi/registration-table`; none on v6 | allowable | `List` | `wifi` | no |
 | `IpFirewallConnection` | `/ip/firewall/connection` | allowable | `List` | — | no |
 | `Ping` | v7 `/tool/ping`; v6 `/ping` | allowable | `List` | — | no |
+| `InterfaceWifi` | v7 `/interface/wifi`; none on v6 | allowable | `List` | `wifi` | yes (`passphrase`, `eap-password`) |
+| `InterfaceWireless` | `/interface/wireless` | allowable | `List` | `wireless` | yes (`nv2-preshared-key`) |
+| `InterfaceLte` | `/interface/lte` | allowable | `List` | `lte` | yes (`pin`) |
+| `InterfacePppoeClient` | `/interface/pppoe-client` | allowable | `List` | — | yes (`password`) |
+| `InterfaceL2tpClient` | `/interface/l2tp-client` | allowable | `List` | — | yes (`password`, `ipsec-secret`) |
+| `InterfaceSstpClient` | `/interface/sstp-client` | allowable | `List` | — | yes (`password`) |
+| `InterfaceOvpnClient` | `/interface/ovpn-client` | allowable | `List` | — | yes (`password`) |
+| `InterfacePptpClient` | `/interface/pptp-client` | allowable | `List` | — | yes (`password`) |
+| `InterfaceL2tpEther` | v7 `/interface/l2tp-ether`; none on v6 | allowable | `List` | — | yes (`ipsec-secret`) |
+| `InterfaceVpls` | `/interface/vpls` | allowable | `List` | — | no |
+| `InterfaceMacsec` | v7 `/interface/macsec`; none on v6 | allowable | `List` | — | yes (`cak`) |
+| `SystemResourceIrq` | `/system/resource/irq` | allowable | `List` | — | no |
+| `ToolWol` | `/tool/wol` | allowable | `List` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -234,13 +252,26 @@ release. A policy names it or the exact menus, never `ALL`, which holds the floo
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
 secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
-so are the status and configuration menus from `SystemPackage` to `IpFirewallConnection`;
-`SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
+so are the status and configuration menus from `SystemPackage` to `IpFirewallConnection`, and
+from `InterfaceWifi` to `SystemResourceIrq`; `SystemHistory`, `Log` and the Wi-Fi, wireless,
+LTE, PPP client, L2TP Ethernet and MACsec menus among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table; both can be counted instead (§5).
 `IpFirewallConnection` is counted only, never listed: it has no listing, and no fields the
 catalogue knows. `IpNeighbor`'s values come from other devices. `Ping` is a command without a menu
 of its own, a diagnostic, `/tool/ping` on v7 and `/ping` on v6: its one operation is
 `Operation::Ping` (§5), it has no listing, and its known fields are the columns and the summary of its output.
+`ToolWol` is another, a diagnostic, `/tool/wol` on v6 and v7: its one operation is
+`Operation::Wol` (§5), it has no listing, and no known fields, since its output is empty.
+`InterfaceWifi`, `InterfaceWireless`, `InterfaceLte`, the PPP clients — `InterfacePppoeClient`, `InterfaceL2tpClient`,
+`InterfaceSstpClient`, `InterfaceOvpnClient`, `InterfacePptpClient` — and the tunnels that have a
+monitor — `InterfaceL2tpEther`, `InterfaceVpls`, `InterfaceMacsec` — are listed and monitored once
+(§5). Their known fields are the printed fields of the RouterOS 7.25.3 command tree, and for
+`InterfaceLte` the monitor's `pin-status`, `imei`, `imsi` and `iccid`, for `InterfaceMacsec` its
+`key-server`, all ordinary (FILTER §5); a printed field whose name suggests a secret is not
+listed, and is unknown. `InterfaceWifi` prints its fields dotted (`security.passphrase`): the
+dotted names are unknown, and redacted, since the menu is secret-bearing. `InterfaceWireless`
+comes with the wireless package, which the tree's base build lacks: it lists no ordinary fields,
+so every field is unknown, and redacted, since the menu is secret-bearing.
 
 **`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -250,8 +281,8 @@ menu is refused before its command is used; the open policy reads it. `SystemBac
 the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
 `IpFirewallConnection` has none either: it is counted only, and a request to list it is refused
-as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor has `Ping`, whose
-one operation is `ping`: a request to list it is refused the same way.
+as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor have `Ping` and
+`ToolWol`, whose one operation is the command: a request to list either is refused the same way.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
@@ -261,8 +292,9 @@ A session sends the command of the entry for the major version it read at open (
 `shape`, `may_be_absent`, `secret_fields`, `is_secret_bearing`, `ordinary_fields`, `command` and
 `Display` describe the v7 entry. The v6 entry's secret field is on `SENSITIVE_FIELDS` under its
 own path (`/routing/bgp/peer` `tcp-md5-key`), and it lists no ordinary fields, so every other
-field there is unknown, and redacted. `InterfaceWifiRegistrationTable` holds a v7 entry only: on
-v6 a session gives `Reply::Absent` with `Absence::Version(6)` and sends nothing.
+field there is unknown, and redacted. `InterfaceWifiRegistrationTable`, `InterfaceWifi`,
+`InterfaceL2tpEther` and `InterfaceMacsec` hold a
+v7 entry only: on v6 a session gives `Reply::Absent` with `Absence::Version(6)` and sends nothing.
 
 **An entry per platform on v7.** Where a menu's output form differs between platforms within v7,
 its entry holds one for v6, on every platform, and on v7 one for x86 and one for hardware, every
@@ -367,8 +399,8 @@ the floor and has a status operation — `IpFirewallConnection`, counted only �
 beyond listing of `Class::Reads` but a stream. A record selection in a menu `Named::Status` allows
 counting, `IpRoute` or `Ipv6Route`, fails to build with `CountUnderRecordSelection`.
 `Named::Diagnostics` allows what `Named::Status` allows, and every other menu that is not under
-the floor and has a diagnostic operation — `Ping` — with every diagnostic operation the catalogue
-gives it, of `Class::SendsTraffic`: `Operation::Ping`. `Named::Actions` allows what
+the floor and has a diagnostic operation — `Ping`, `ToolWol` — with every diagnostic operation
+the catalogue gives it, of `Class::SendsTraffic`: `Operation::Ping`, `Operation::Wol`. `Named::Actions` allows what
 `Named::Diagnostics` allows, and every operation of `Class::ChangesState` the catalogue gives a
 menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`; never an
 operation of `Class::TakesDeviceAway`. No named filter allows a stream, `Operation::Follow`
@@ -383,10 +415,12 @@ the menu has listing; a branch allows listing its menus, nothing more, so `Branc
 `allow_operation`, for one menu the policy also allows, named or by branch, and only where the
 catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` and
 `Menu::InterfaceEthernet`, `Operation::MonitorTraffic` on `Menu::Interface`, `Operation::Monitor`
-on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
+on `Menu::InterfaceEthernet`, `Menu::InterfaceWifi`, `Menu::InterfaceWireless`, `Menu::InterfaceLte`, the PPP clients'
+and the tunnels' menus (§1), `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
 `Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`, and
 the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter allows it with
-`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, the action
+`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, the diagnostic
+`Operation::Wol` on `Menu::ToolWol`, allowed the same way, the action
 `Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`, and the
 stream `Operation::Follow` on `Menu::Log`, read with `Session::stream` (§5). `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
@@ -420,7 +454,7 @@ it does not allow on the menu, `Err(PolicyError::RefusedForLevel(menu, Some(oper
 action under a read-only policy, `Err(PolicyError::TargetMissing(menu, operation))` for an
 operation that names a target when the request holds none — each logged as `request_refused` —
 and otherwise an `Authorized` (§5) holding the command for the menu, the operation and its
-target, or `ping`'s address and count, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
+target, or `ping`'s address and count, or `wol`'s MAC address and interface, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
 command for a menu; the session asks the policy the same way, with the device's major version.
 It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
 once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
@@ -560,7 +594,7 @@ pub const VERSION_COMMAND: &str = "/system resource print";
 
 #[non_exhaustive]
 pub enum Operation {
-    List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, ResetCounters, Follow,
+    List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, Wol, ResetCounters, Follow,
 }
 impl Operation {
     pub fn class(self) -> Class;
@@ -576,6 +610,11 @@ impl Target {
 pub struct Address { /* private; made only by Address::new */ }
 impl Address {
     pub fn new(value: &str) -> Result<Address, ConfigError>; // an IPv4 or IPv6 address, or a DNS name
+}
+
+pub struct MacAddress { /* private; made only by MacAddress::new */ }
+impl MacAddress {
+    pub fn new(value: &str) -> Result<MacAddress, ConfigError>; // six hexadecimal pairs joined by :
 }
 
 pub struct Count { /* private; made only by Count::new and Count::default */ }
@@ -615,6 +654,7 @@ impl Request {
     pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
     pub fn ping(address: Address, count: Count) -> Request;        // Operation::Ping on Menu::Ping
+    pub fn wol(mac: MacAddress, interface: Target) -> Request;     // Operation::Wol on Menu::ToolWol
     pub fn reset_counters(menu: Menu, target: Target) -> Request;  // Operation::ResetCounters
     pub fn menu(&self) -> Menu;
     pub fn operation(&self) -> Operation;
@@ -678,8 +718,8 @@ impl Facts {
   stream, `Operation::Follow`, as `Policy(WrongCall)`, before the policy is asked; then it calls
   `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
-  operation, an operation that names a target without one — a target, or `ping`'s
-  address and count — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
+  operation, an operation that names a target without one — a target, `ping`'s
+  address and count, or `wol`'s MAC address and interface — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
   `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
   when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
@@ -704,8 +744,8 @@ impl Facts {
      are read in the list form, whatever the menu's shape, monitoring once in the
      properties form, counting in the count form, whose one record is neither selected nor
      redacted, `ping` in the table form, whose rows are the records and whose summary line is
-     `Records::summary` (§4), and `reset-counters` in the empty form: no output at all is
-     `Reply::Records` with no records, and any output is `Protocol`.
+     `Records::summary` (§4), and `wol` and `reset-counters` in the empty form: no output at
+     all is `Reply::Records` with no records, and any output is `Protocol`.
 - **A stream.** `stream(request, limits)` reads an operation that does not end on its own
   (COMMANDS §6), `Operation::Follow` on `Menu::Log`. An operation that is not a stream is
   `Policy(WrongCall)`, before the policy is asked, and nothing is sent. Then the policy and the
@@ -772,7 +812,8 @@ the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
 gives; every menu has it but `SystemBackup`, which has no read operation, and
-`IpFirewallConnection`, which is counted only, and `Ping`, whose one operation is `ping`. `Operation::Stats` reads the menu's statistics, for the menus the
+`IpFirewallConnection`, which is counted only, and `Ping` and `ToolWol`, whose one operation is
+the command. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
 `print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
 `/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
@@ -791,7 +832,11 @@ Operation::Count)` names it; the policy must allow it (§2).
 
 **Monitoring once** names its target, a `Target`, which the crate writes in double quotes where
 the catalogue puts it: `Operation::Monitor` on `Menu::InterfaceEthernet`, an Ethernet
-interface's link state, `/interface ethernet monitor "<name>" once`; `Operation::MonitorTraffic`
+interface's link state, `/interface ethernet monitor "<name>" once`, and on `Menu::InterfaceWifi`,
+`Menu::InterfaceWireless`,
+`Menu::InterfaceLte`, the PPP clients' and the tunnels' menus (§1), the interface's state,
+`/interface lte monitor "<name>" once` — for LTE the LTE information, operator, cell, signal,
+`imei`, `imsi`, `iccid`; `Operation::MonitorTraffic`
 on `Menu::Interface`, an interface's traffic, `/interface monitor-traffic "<name>" once`;
 `Operation::MonitorSlaves` on `Menu::InterfaceBonding`, a bond's members,
 `/interface bonding monitor-slaves bond="<name>" once`. Its output is read in the properties
@@ -834,6 +879,19 @@ any other number with a `ConfigError`, never clamping it; `Count::default()` is 
 about a second per count, so a count raised beyond what `Timeouts::per_request` covers needs that
 limit raised too.
 
+**Wake-on-LAN**, `Operation::Wol`, is the one operation of `Menu::ToolWol`, a command without a
+menu of its own, and a diagnostic (COMMANDS §4): `/tool wol mac=<MAC> interface="<name>"`, the
+MAC address after `mac=`, the interface a `Target` in double quotes. It sends one wake-on-LAN
+packet as an Ethernet frame on the interface. The interface is required: without it the device
+sends the packet as UDP to 255.255.255.255 through its default route, usually out to the
+internet ([wol](https://manual.mikrotik.com/docs/cli-reference/tool/wol/)).
+`Request::wol(mac, interface)` makes the request; a request made with
+`Request::new(Menu::ToolWol, Operation::Wol)` holds neither, and is refused as
+`Policy(TargetMissing)`, nothing sent. The policy must allow the operation (§2). Its output is
+read in the empty form, as `reset-counters`' is (below). `MacAddress::new` is the only way to
+make a `MacAddress`. It takes six pairs of hexadecimal digits, `0–9 A–F a–f`, joined by `:`, kept
+as given; anything else is refused with a `ConfigError` (§7) that does not quote the value.
+
 **Resetting counters**, `Operation::ResetCounters`, is an action (COMMANDS §5) on
 `Menu::Interface`: it resets an interface's counters, `/interface reset-counters "<name>"`, the
 name a `Target` in double quotes. `Request::reset_counters(menu, target)` makes the request; a
@@ -853,13 +911,13 @@ only, at read-only; the policy must allow it by name (§2), and no named filter 
 is a secret field of `/log`, redacted unless the policy shows the menu's secrets.
 
 **`class`** says what an operation does to the device (COMMANDS §2): `Class::Reads` for
-listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic` for `ping`;
+listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic` for `ping` and `wol`;
 `Class::ChangesState` for `reset-counters`. `Class::TakesDeviceAway` has no operation today.
 `ChangesState` and `TakesDeviceAway` are actions, and need the writing level; `Reads` and
 `SendsTraffic` need read-only.
 
 `Operation` holds these operations today, none with an argument but its target and, for
-`ping`, its count; a write goes
+`ping`, its count, for `wol`, its MAC address; a write goes
 through `Session::write` (§5), not an operation:
 
 ```rust,compile_fail,E0599
@@ -1108,7 +1166,8 @@ The parser is crate-internal. It reads:
   last column takes the rest of the row, spaces included, trailing spaces removed. Another
   header, a second header line, a blank line, a run that overlaps no column's name or more than
   one, two runs in one column, or a field twice in the summary fails the reply;
-- **the empty form** — an action's success: no output at all, read as a reply with no records.
+- **the empty form** — an action's success, and `wol`'s: no output at all, read as a reply with
+  no records.
   Any output, a line end alone included, fails the reply;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
@@ -1345,11 +1404,11 @@ no value is ever in it.
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
-`HostKey::fingerprint_only`, `Target::new`, `Address::new`, `Count::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
+`HostKey::fingerprint_only`, `Target::new`, `Address::new`, `MacAddress::new`, `Count::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
 It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
 parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
-echoes a fingerprint, a pin, a password, a target value or an address; it may name a key type, an algorithm name or a
+echoes a fingerprint, a pin, a password, a target value, an address or a MAC address; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s

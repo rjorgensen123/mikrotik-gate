@@ -175,6 +175,20 @@ Every notable change to this crate is recorded here. The format follows
 - A ping count is 5 by default, where it was 4; a count raised beyond what
   `Timeouts::per_request` covers needs that limit raised too, since a ping takes about a second
   per count.
+- Monitoring once on more status menus, each allowable, outside the inventory set, listed and
+  monitored with `Operation::Monitor` and a `Target`: `/interface/wifi` (`Menu::InterfaceWifi`,
+  v7, may be absent: `wifi`), `/interface/wireless` (`InterfaceWireless`, may be absent:
+  `wireless`), `/interface/lte` (`InterfaceLte`, may be absent: `lte`; its monitor is the LTE
+  information), the PPP clients `/interface/pppoe-client`, `l2tp-client`, `sstp-client`,
+  `ovpn-client` and `pptp-client`, and the tunnels `/interface/l2tp-ether` (v7),
+  `/interface/vpls` and `/interface/macsec` (v7). All but `/interface/vpls` are secret-bearing,
+  so every field the catalogue does not know is redacted in their replies.
+- `/system/resource/irq` (`Menu::SystemResourceIrq`), a status table in the list form.
+- `wol`: `Menu::ToolWol` with `Operation::Wol`, made with `Request::wol(mac, interface)`, sent as
+  `/tool wol mac=<mac> interface="<name>"` and read in the empty form; the interface is required,
+  so the packet goes out on it and not through the default route. `MacAddress::new` makes the
+  MAC address, six pairs of hexadecimal digits joined by `:`, and refuses anything else with a
+  `ConfigError` that does not quote the value. `Named::Diagnostics` covers it.
 
 ### Changed
 

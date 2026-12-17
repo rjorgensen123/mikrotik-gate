@@ -10,8 +10,9 @@ mod common;
 use common::*;
 
 use mikrotik_gate::{
-    Access, Address, Branch, Count, Decision, GateError, Menu, Named, Operation, Output, OutputEnd,
-    Policy, PolicyError, Request, StreamDuration, StreamLimits, StreamRecords, Target,
+    Access, Address, Branch, Count, Decision, GateError, MacAddress, Menu, Named, Operation,
+    Output, OutputEnd, Policy, PolicyError, Request, StreamDuration, StreamLimits, StreamRecords,
+    Target,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -203,7 +204,8 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemDeviceMode,
             Menu::SystemHistory,
             Menu::SystemHealth,
-            Menu::SystemResourceCpu
+            Menu::SystemResourceCpu,
+            Menu::SystemResourceIrq
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.
@@ -634,6 +636,10 @@ fn monitoring_once_writes_the_target_in_double_quotes() {
             Request::monitor_slaves(Menu::InterfaceBonding, target()),
             "/interface bonding monitor-slaves bond=\"bond 1\" once",
         ),
+        (
+            Request::monitor(Menu::InterfacePppoeClient, target()),
+            "/interface pppoe-client monitor \"bond 1\" once",
+        ),
     ] {
         assert_eq!(
             policy.authorize(request).unwrap().command().as_str(),
@@ -675,6 +681,37 @@ fn an_address_is_an_ip_address_or_a_dns_name() {
     }
 }
 
+/// A MAC address is six pairs of hexadecimal digits joined by `:`, in either case; anything
+/// else is refused.
+#[test]
+fn a_mac_address_is_six_hexadecimal_pairs() {
+    for value in ["00:00:5E:00:53:01", "00:00:5e:00:53:af"] {
+        assert!(MacAddress::new(value).is_ok(), "{value:?}");
+    }
+    for value in [
+        "00:00:5E:00:53",
+        "00-00-5E-00-53-01",
+        "00:00:5E:00:53:0G",
+        "00:00:5E:00:53:001",
+    ] {
+        assert!(MacAddress::new(value).is_err(), "{value:?}");
+    }
+}
+
+/// `wol` is `/tool wol`, the MAC address after `mac=`, the interface in double quotes.
+#[test]
+fn wol_writes_the_mac_address_and_the_interface() {
+    let policy = Policy::named(Named::Diagnostics).build().unwrap();
+    let request = Request::wol(
+        MacAddress::new("00:00:5E:00:53:01").unwrap(),
+        Target::new("ether1").unwrap(),
+    );
+    assert_eq!(
+        policy.authorize(request).unwrap().command().as_str(),
+        "/tool wol mac=00:00:5E:00:53:01 interface=\"ether1\""
+    );
+}
+
 /// A count is 1 to 100, refused outside, never clamped; the default is 5.
 #[test]
 fn a_count_is_one_to_a_hundred() {
@@ -683,14 +720,17 @@ fn a_count_is_one_to_a_hundred() {
     assert_eq!(Count::default(), Count::new(5).unwrap());
 }
 
-/// The diagnostics named filter allows `ping` on `/ping`; the status named filter does not.
+/// The diagnostics named filter allows `ping` on `/ping` and `wol` on `/tool/wol`; the
+/// status named filter does not.
 #[test]
 fn the_diagnostics_filter_allows_ping() {
     let policy = Policy::named(Named::Diagnostics).build().unwrap();
     assert_eq!(policy.named_filter(), Some(Named::Diagnostics));
     assert_eq!(policy.operations(Menu::Ping), [Operation::Ping]);
+    assert_eq!(policy.operations(Menu::ToolWol), [Operation::Wol]);
     let status = Policy::named(Named::Status).build().unwrap();
     assert!(!status.allows(Menu::Ping));
+    assert!(!status.allows(Menu::ToolWol));
 }
 
 /// `reset-counters` is an action: a filter at read-only that allows it fails to build.

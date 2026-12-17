@@ -213,7 +213,7 @@ impl fmt::Display for PolicyError {
                 f,
                 "the request for {} in {menu} holds no target, and the operation names one; \
                  nothing was sent — make the request with its target: `Request::monitor`, \
-                 `monitor_traffic`, `monitor_slaves`, `ping` or `reset_counters`",
+                 `monitor_traffic`, `monitor_slaves`, `ping`, `wol` or `reset_counters`",
                 operation.name()
             ),
             PolicyError::OutputOfAnotherCommand(menu) => write!(
@@ -902,8 +902,8 @@ impl fmt::Display for Recovery {
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
 /// name that does not parse, time limits out of range, a target value outside its set, an
-/// address outside its forms, or a count outside its range. Its message never echoes a
-/// fingerprint, a pin, a password, a target value or an address; it may name
+/// address or a MAC address outside its forms, or a count outside its range. Its message
+/// never echoes a fingerprint, a pin, a password, a target value or an address; it may name
 /// a key type, an algorithm name or a duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
