@@ -280,6 +280,17 @@ in (section 13):
 | `/interface/vpls` | no | no | Status: monitored once |
 | `/interface/macsec` (v7) | yes: `cak` | not on v6 | Status: monitored once. `key-server` is ordinary |
 | `/system/resource/irq` | no | no | Status |
+| `/ppp/active` | no | no | Status; disconnecting a session is an action on it (COMMANDS §5) |
+| `/ip/dhcp-client` | yes: `script` | no | Renewing a lease is an action on it; releasing one is an operation under the floor |
+| `/system/package/update` | no | no | One record; checking for updates is an action on it, installing what it found an operation under the floor |
+| `/system/reboot` | no | no | A command entry: rebooting, an action at the writing level, allowed only by name |
+| `/interface/ethernet` `cable-test` | – | – | An action on `/interface/ethernet` (COMMANDS §4) |
+
+The command entries `/system/shutdown` and `/system/reset-configuration` are floor menus, and
+releasing a DHCP lease, installing the packages an update check found and upgrading the RouterBOARD
+firmware (`/system/routerboard upgrade`) are floor operations of allowable menus: a filter that
+names one fails to build, a request for one under a filter is refused by the floor, and only the
+open policy, at the writing level, runs them (section 4.1, COMMANDS §5).
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
