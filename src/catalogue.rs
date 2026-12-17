@@ -17,9 +17,8 @@
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which read operations it has: listing, which every menu has, statistics for
-//!   `/interface`, and monitoring once, which names its target ([`Target`](crate::Target)),
-//!   for `/interface/ethernet`, `/interface` and `/interface/bonding`
-//!   ([`Operation`](crate::Operation)).
+//!   `/interface`, and monitoring once, which names its target ([`Target`]), for
+//!   `/interface/ethernet`, `/interface` and `/interface/bonding` ([`Operation`]).
 //!
 //! Where a menu's path or output form differs between v6 and v7, its entry holds one for
 //! each major version, and the menu is the same typed value to the consumer. A session
