@@ -1,7 +1,9 @@
 # mikrotik-gate — specification
 
 `mikrotik-gate` is a Rust library that reads configuration and state from MikroTik RouterOS
-devices, v6 and v7, through a policy the consuming program cannot get around. The connection
+devices, v6 and v7, through a policy the consuming program cannot get around, and grows towards
+doing everything an operator does on the device: status, diagnostics, actions and writing
+([COMMANDS.md](COMMANDS.md), [WRITE.md](WRITE.md)). The connection
 lives in a small module below the consumer. The consumer states, in its own source, which parts
 of the device it may read, and hands that policy to the session when it opens it. The crate builds
 every command itself from a typed request, refuses anything the policy does not allow, refuses
@@ -9,8 +11,8 @@ outright a floor of menus no filter can open, offers one deliberate way out — 
 returns. It returns RouterOS records as the device gives them, with no model layer on top. The
 first release reads over SSH: of the channels MikroTik documents for automation, it is the one
 that does not send the password in clear and needs no certificate on the device [MI §5, §13].
-Writing is out of scope for the first release; the reasons are given here, together with what a
-later write path would have to satisfy.
+Writing was out of scope for the first release; section 12.4 gives the reasons, and
+[WRITE.md](WRITE.md) the write path.
 
 ## 1. About this document
 
@@ -49,12 +51,16 @@ must establish on v6 and v7.
 | **menu** | A RouterOS command path such as `/ip/address` — the unit RouterOS organises its configuration and state in |
 | **request** | What the consumer asks for: one menu and one operation the catalogue gives it, both typed values from the crate's catalogue, with a checked target where the operation has one |
 | **record** | One item the device returns from a menu: an ordered set of named fields with values |
-| **reply** | The outcome of one request: the records, or the explicit fact that the menu is absent on this device |
-| **catalogue** | The crate's own list of the menus it knows, each one classified |
-| **policy** | The consumer's statement of which menus it may read, and in which menus it may see secrets |
-| **floor** | What the crate refuses under every filter |
+| **reply** | The outcome of one request: the records, the explicit fact that the menu is absent on this device, or, for an action, what the device did (COMMANDS §2) |
+| **catalogue** | The crate's own list of the menus it knows, each one classified, with the operations each has |
+| **operation** | What a request does with a menu: listing, a status operation, a diagnostic, an action, or a change (COMMANDS §1); each has a class |
+| **target** | A checked value from the consumer in a place the catalogue defines for an operation: a name, an address, a MAC address, a URL, a record's identity (section 6.1) |
+| **policy** | The consumer's statement of what it may do: its access level, the menus and operations it allows, what it selects, and where it may see secrets |
+| **floor** | What the crate refuses under every filter: menus, operations, arguments and channels (FILTER §4), and for writing its own floor (WRITE.md §10.3) |
 | **filter** | A policy the consumer builds: it allows what it names, and refuses the rest |
-| **open policy** | `all_free`: the one way out, chosen on purpose; it allows every catalogued menu and redacts no field |
+| **open policy** | `all_free`: the one way out, chosen on purpose; it allows everything the catalogue offers at its access level, redacts no field, and does not hold the consumer's hand |
+| **named filter** | A filter offered by name for a group: configuration, status, diagnostics, operations, writing (COMMANDS §7) |
+| **writing level** | The access level that allows actions and writes, beside read-only (FILTER §1) |
 | **redaction** | Replacing a secret field's value with a marker before the record leaves the crate |
 | **session** | The crate's dealings with one device under one policy, from open to close |
 | **transport** | The layer that carries commands to the device and output back; SSH in 0.1.0 |
@@ -111,7 +117,8 @@ through input that got too far. The protection sits below the thing that might b
 ### 3.1 In scope
 
 - MikroTik RouterOS v6 and v7, on routers and on CRS switches running RouterOS (section 4).
-- Reading: configuration and state, menu by menu, through the policy.
+- Reading: configuration and state, menu by menu, through the policy; and, as set out in
+  COMMANDS.md and WRITE.md, status, diagnostics, actions and writing.
 - One transport, SSH, for real devices (section 5).
 - Host-key verification, with an enrollment path that takes no credential (section 5.4).
 - Redaction of device secrets in every reply, error and log event (section 8).
@@ -125,9 +132,9 @@ This section records the first release. What has come since is named at its end.
   would have to satisfy.
 - **Any transport other than SSH.** The binary API is named as a later transport (section 5.8).
 - **Read operations other than listing a menu's records** — monitoring, statistics, export
-  (section 12).
-- **Menus beyond those section 11.2 names**: the menus of the five data points, and the three
-  catalogued outside them. The long-term direction is to read everything (section 12.1).
+  (section 12; statistics and monitoring have since come, sections 6.3 and 12.2).
+- **Menus beyond those section 11.2 names**: the menus of the five data points, the four read
+  beside them, and the three catalogued outside them. The long-term direction is to read everything (section 12.1).
 
 What is out of scope altogether is listed in section 13. What came after 0.1.0, and the direction
 from here, is in sections 6.9 and 12, in [WRITE.md](WRITE.md) for writing, and in
@@ -189,8 +196,9 @@ The crate logs in as a RouterOS user, and the device enforces that user's group 
 second boundary under the crate's own [MI §8]. The policies `ssh` (login over SSH) and `read`
 (read the configuration) describe what the crate does when it reads [MI §8]; the implementation
 must establish on v6 and v7 that an account with only these two reads every menu in the
-catalogue. Diagnostics, actions and writing need more of the device account (`test`, `reboot`,
-`write`), and their documentation names what (COMMANDS.md, WRITE.md §9). The default
+catalogue. Diagnostics, actions and writing need more of the device account — `test` for `ping`
+and `traceroute`, `sniff` for `torch` [MI §8], `reboot`, `write` — and COMMANDS §2 and WRITE.md §9
+name what each needs. The default
 group `read` also carries `sensitive` and `reboot` [MI §8]; MikroTik's manual recommends custom
 groups [MI §8].
 
@@ -390,19 +398,29 @@ crate's catalogue:
 
 - **a menu**, and
 - **an operation** the catalogue gives the menu: listing every record with every field, which
-  every menu has but `/system/backup`, and, for the menus the catalogue names, statistics and
-  monitoring (section 6.3), and the status operations, diagnostics and actions of
-  [COMMANDS.md](COMMANDS.md).
+  every configuration menu has but `/system/backup`; for the menus the catalogue names,
+  statistics (section 6.3) and monitoring (section 12.2); and the status operations, diagnostics
+  and actions of [COMMANDS.md](COMMANDS.md). A command such as `ping` or `reboot` is a catalogue
+  entry of its own, whose only operations are its command (section 6.2).
 
 The crate builds the command from these values alone. A consumer cannot name a menu the catalogue
 lacks, an operation the catalogue does not give the menu, or an argument of any kind: the request
 type cannot express them. How the values are typed is the developer's choice; the requirement is
 that this holds by construction, not by a check at run time.
 
-**One exception: a target value, where the catalogue gives an operation a target.** Monitoring
-once names what it monitors — an interface, a bond (section 12.2) — and a diagnostic names an
-address, a MAC address or a URL (COMMANDS §2); the request then carries one value from the
-consumer, in the one place the catalogue defines for it:
+**The exceptions: checked values in the places the catalogue defines.** A request carries a value
+from the consumer only where the catalogue gives the operation a place for one, one value per
+place, and never as text the crate copies without checking:
+
+- **A target**: what an operation acts on — an interface or a bond to monitor (section 12.2); an
+  address, an address range, a MAC address or a URL for a diagnostic (COMMANDS §2); a record's
+  identity for a change (WRITE.md §6). An operation may have more than one place (`wol` takes a
+  MAC address and an interface).
+- **A bound**: a count or a duration, a number the consumer chooses within the crate's range
+  (COMMANDS §2). It is a number, checked when it is made; it carries no text.
+- **A field value of a change**, held to the form of WRITE.md §7.2.
+
+A target is held to these rules:
 
 - **The value is a type of its own, checked when it is made.** It holds only the characters
   `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, and is not empty; anything else is refused
@@ -413,8 +431,9 @@ consumer, in the one place the catalogue defines for it:
 - **It goes only where the catalogue puts it.** An operation without a target takes none, and
   the request type cannot give it one.
 
-Each kind of target has its own form inside this set (COMMANDS §2). A record's internal id is not
-needed for reading, and comes with writing (WRITE.md §6).
+Each kind of target has its own form inside this set (COMMANDS §2). A record's identity is the
+one target outside it: an asterisk followed by hexadecimal digits (`*1A`), checked as that form
+alone (WRITE.md §6). Reading does not need it; it comes with writing.
 
 ### 6.2 The catalogue
 
@@ -426,7 +445,10 @@ The crate keeps its own catalogue of menus. Each entry says:
 - whether the menu carries secrets at all, which changes how unknown fields are treated
   (FILTER §6);
 - whether the menu may be absent on some versions or platforms, and if so, which path word is the
-  one that may be missing (section 6.6).
+  one that may be missing (section 6.6);
+- which operations it has, each with its class (COMMANDS §2) and the places it has for values
+  (section 6.1). A configuration menu has listing; a command (`ping`, `reboot`) has only its own
+  operation.
 
 **An entry per major version where the device differs.** Where a menu's path or output form
 differs between v6 and v7, the entry holds one for each major version, and the menu is the same
@@ -457,11 +479,14 @@ menu's classification, from the crate.
 - **One request, one command, one line.** The command contains no line break. From 7.25,
   multi-line commands sent over SSH are executed [MI §5], and the device must run exactly the one
   command the policy judged.
-- **Built only from the crate's own text**: the menu path from the catalogue, and the fixed words
-  of the operation and output form, and a checked target where the operation has one.
+- **Built only from the crate's own text and checked values**: the menu path from the catalogue,
+  the fixed words of the operation and output form, and the checked values of section 6.1 in the
+  places the catalogue defines. The dead-man restore of WRITE.md §11 is the one command built
+  from values the device gave: the inverse of a change, each value held to WRITE.md §7.2.
 - **Does what its class says, and no more.** The implementation must establish, on v6 and v7, that
   each command it builds does what its operation's class says — a read reads and nothing else; a
-  diagnostic sends what it is meant to and ends; no command writes a file (COMMANDS §2).
+  diagnostic sends what it is meant to and ends; no command writes a file on the device
+  (FILTER §4.1).
 - **Output complete and unpaged, independent of the terminal.** Output must not depend on terminal
   width, wrapping, colours or paging. RouterOS wraps long lines in some outputs, colours output by
   default, and has options to disable paging [MI §5]. How this is achieved — command options,
@@ -531,7 +556,7 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   absent names the path word that may be missing: for example `/system/routerboard`
   (`routerboard`), `/ipv6/address` (`ipv6`, or `address`, which output published from a v6
   device without the IPv6 package names) and `/system/ntp/key` (`key`, which v6 may lack); the
-  full list is FILTER §5. No other menu can give the absent outcome.
+  full list is FILTER §5. No other menu can give the absent outcome from the device's error.
 - **It is given only when the device's error names exactly that path word**, in the error form
   the implementation has established. The implementation must establish the exact error text on
   v6 and v7.
@@ -920,7 +945,8 @@ or long-term release:
 6. An empty policy authorizes no request, so a session opened with it sends nothing beyond the
    fixed version read at open, whatever is requested.
 7. Every floor menu the catalogue lists (FILTER §4.2, the first table) is refused under every
-   filter, and a filter that names one fails to build; under the open policy it is read; a menu that
+   filter, and a filter that names one fails to build; under the open policy it is read where it
+   has a read; a menu that
    is not catalogued cannot be named at all. The request type cannot express an operation the
    catalogue does not give the menu.
 8. A request for a menu the policy does not allow is refused by the policy, which the session
@@ -994,7 +1020,8 @@ from reading.
 - No reliance on a safety mechanism the surveys show to be unavailable over the transport in use.
   Whether Safe Mode can be held over an SSH command channel is something an implementation would
   have to establish. Scheduled self-restore has known pitfalls [MI §10].
-- A decision, stated in its own specification, on whether writing needs any escape from the floor.
+- A decision, stated in its own specification, on whether writing needs any escape from the floor
+  — taken in WRITE.md §10.4.
 
 The write path is specified in [WRITE.md](WRITE.md): compare before write, a drift check and
 verification, one change at a time; the open policy as the way out, as for reading; and a dead-man
@@ -1030,8 +1057,7 @@ These are not gaps. They keep the crate small enough to reason about.
 - **crates.io only.** No git or path dependencies in a published release.
 - **`krypto`** for the password's secret type.
 - **`russh`** for real SSH, behind a cargo feature.
-- **TLS**, for the later API transport (section 5.8), with a client chosen when that transport is
-  built.
+- **TLS**, for the later API transport (section 5.8): `rustls` (WRITE.md §12).
 - **Asynchronous.** The public surface is async.
 - **No unsafe code.**
 - Other dependencies are the developer's choice, under the repository's dependency policy.

@@ -14,8 +14,8 @@ v6 until a v6 source or a v6 device shows it.
 
 ## 1. The groups
 
-Everything the crate does falls into one of five groups. The policy names what it allows group by
-group, and the named filters (section 7) follow the same lines.
+Everything the crate does falls into one of five groups. A filter allows what it allows
+operation by operation (FILTER §8); the named filters (section 7) take a group at a time.
 
 | Group | What it does to the device | Examples |
 |---|---|---|
@@ -40,9 +40,10 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   | An address | An IPv4 or IPv6 address, or a DNS name |
   | An address range | Two IPv4 addresses joined by `-`, or an address with a prefix length |
   | A MAC address | Six pairs of hexadecimal digits joined by `:` |
-  | A URL | `http://` or `https://`, a host and a path, within the narrow set; a URL that needs `?`, `&` or `%` is refused until it is established how the command line carries them (the console reads `?` as a request for help) |
+  | A URL | `http://` or `https://`, a host and a path, within the narrow set; a URL that needs `?`, `&` or `%` is refused until it is established how the command line carries them (the console reads `?` as a request for help); a URL with a user name or password in it (`user:password@host`) is refused |
 
-- **ends within a bound the crate sets.** The consumer chooses the bound within the crate's range:
+- **ends within a bound the crate sets.** The bound is a checked number (SPEC §6.1); the consumer
+  chooses it within the crate's range:
   a count from 1 to 100, 4 by default; a duration from 1 to 60 seconds, 10 by default; and never
   past the session's time limit for a request (SPEC §5.7), whichever is shorter. A bandwidth test
   is held to 30 seconds.
@@ -62,7 +63,14 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   traffic; it changes the device's state; or it takes the device away for a while (a reboot).
 - **is established on v6 and v7** before it is offered: that it ends, what it touches, and the form
   of its output, which the strict parser reads like any other (SPEC §6.4, §9.3).
-- **returns what the device reports, redacted** like any reply (FILTER §5, §6).
+- **returns what the device reports, redacted** like any reply (FILTER §5, §6). A status operation
+  or a diagnostic returns records, read by the strict parser. An action returns what the device
+  did: done, refused by the device in an established error form, or unknown when no answer came.
+  An action that takes the device away ends the connection as it goes down; its outcome says that
+  the action was sent and the device went away, never a bare transport error.
+- **needs the device account to allow it**: `test` for `ping` and `traceroute`, `sniff` for
+  `torch` [MI §8], `reboot` for rebooting, `write` for actions that change state; the
+  documentation names each.
 
 ## 3. Status
 
@@ -99,7 +107,8 @@ they act on the network, and the policy allows each by name (section 7).
 | `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet |
 | `fetch` into memory | the crate's duration, with the device's own idle timeout under it | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
 
-Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
+`bandwidth-test` is offered only against a server that asks no login (`authenticate=no`), since a
+password for the other side is not a value the crate carries. Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
 it stays under the floor for every filter (FILTER §4.1).
 
 ## 5. Actions
@@ -114,13 +123,16 @@ it costs:
 | Releasing or renewing a DHCP client lease | Changes state; can cut the management path |
 | Disconnecting an active PPP session | Changes state |
 | Checking for updates (`/system/package/update/check-for-updates`) | Makes the device reach the update server; changes nothing on the device |
-| Rebooting, shutting down | Takes the device away |
+| Rebooting | Takes the device away for a while; it comes back by itself |
+| Shutting down | Takes the device away until someone powers it on |
 | Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is |
 
-An action that can cut the management path or takes the device away is guarded as a write that can
-cut it is (WRITE.md §10.3): under a filter it is allowed only by name and, where a dead-man restore
-can bring the device back, only with it. Resetting the configuration, installing and upgrading stay
-under the floor for every filter; the open policy can run them.
+An action has no inverse, so the dead-man restore of WRITE.md §11 cannot bring the device back from
+one. Under a filter, therefore: rebooting is allowed only by name, at the writing level; an action
+that can cut the management path with nothing to bring it back — releasing a DHCP lease, shutting
+down — stays under the floor; renewing a lease is allowed by name. Resetting the configuration,
+installing and upgrading stay under the floor for every filter. The open policy can run them all;
+there the consumer chooses the risk (FILTER §7).
 
 ## 6. Operations that never end
 
@@ -143,7 +155,7 @@ consumer can take a sensible whole in one line and narrow it from there:
 | diagnostics | Status, and every diagnostic operation (section 4) |
 | operations | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5); a writing access level |
 | writing | Operations, and writing as WRITE.md allows it under a filter |
-| everything | The open policy, `all_free` (FILTER §7) |
+| everything | The open policy, `all_free`, at the writing level (FILTER §1, §7) |
 
 - **Each named filter is a filter**: the floor holds under it, secrets are redacted unless shown,
   and every guard of a filter applies. Only the open policy lifts them.
@@ -163,11 +175,10 @@ Reading and status come before writing, and each group before the next:
 
 1. Status (section 3), on the menus already catalogued and then on new ones.
 2. The named filters for configuration and status (section 7).
-3. Diagnostics (section 4), starting with `ping` and `traceroute`, which move out of FILTER §4.1
-   into operations allowed by name.
-4. The actions that change state without risk (section 5).
-5. Writing (WRITE.md §15), and with it the actions that can cut the management path or take the
-   device away.
+3. Diagnostics (section 4), starting with `ping` and `traceroute`, operations allowed by name
+   (FILTER §4.1).
+4. The actions that change state without risk (section 5), and with them the writing level.
+5. Writing (WRITE.md §15), and with it rebooting and renewing a lease.
 6. Operations that never end (section 6), when their design exists.
 
 ## 9. What must be established on devices

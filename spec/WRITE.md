@@ -166,7 +166,8 @@ The API also accepts a record's name in place of its identity
 ([API](https://manual.mikrotik.com/docs/developer-guides/api/)); the write path names a record by
 its identity only, so a name that looks like an identity, or an identity that looks like a name,
 cannot point a change at another record. The write path needs the identity in every reply it acts
-on, so the read path must carry it (SPEC §6.5). The implementation must establish, on v6 and v7 and for each transport, how the
+on, so the read path will carry it when writing begins (SPEC §6.5, §15 step 1). The identity is a
+target of its own form, an asterisk followed by hexadecimal digits (SPEC §6.1). The implementation must establish, on v6 and v7 and for each transport, how the
 identity is read and how a change names a record by it, and whether it survives a reboot. A menu
 with one record (`/system/identity`) has no identity to name and needs none.
 
@@ -323,7 +324,8 @@ following; how is that document's to decide.
 ### 10.3 The floor for writing
 
 Everything under the read floor (FILTER §4) is under the write floor: a menu that may not be read
-may not be written. Beyond it, **no filter can open these for writing** (the open policy can,
+may not be written. `/import`, `/undo`, `/redo` and Safe Mode are never used, under any policy
+(FILTER §4.1). Beyond them, **no filter can open these for writing** (the open policy can,
 section 10.4):
 
 | Entry | Reason |
@@ -331,7 +333,7 @@ section 10.4):
 | The device's accounts, groups and keys | The device's own access control [MI §8] |
 | Services, and the settings of the SSH server | They decide whether and how the crate reaches the device at all [MI §5, §13] |
 | Device-mode, packages, upgrades, the boot operating system, reset of the configuration | They change what the device is, or take it away [MI §13, §15] |
-| `/import`, `/undo`, `/redo`, Safe Mode, scripts, the scheduler | They change the configuration in ways the policy cannot judge change by change [MI §10] |
+| Scripts, the scheduler | They change the configuration in ways the policy cannot judge change by change [MI §10] |
 | Files and backups | They write to the device's storage, where files can be executed [MI §10] |
 | Any change that would cut the management path, without the dead-man restore | Without it nothing brings the device back (section 11); MikroTik's own advice for such changes over a remote connection is Safe Mode ([securing your router](https://manual.mikrotik.com/docs/getting-started/securing-your-router/)), which a program cannot use (section 2) |
 
@@ -510,6 +512,8 @@ which changes nothing the device does, verified by reading it back.
 8. Change sets, with the outcome "applied in part".
 9. Menus that can cut the management path, with the dead-man restore (section 10.3).
 10. Move, last, and only with the dead-man restore.
+
+Rebooting and renewing a DHCP lease, the actions COMMANDS §5 brings with writing, come with step 5.
 
 Each step is specified in this document, or a successor, when it is taken up, and each has
 acceptance criteria on real devices, as the first release had (SPEC §11.4).

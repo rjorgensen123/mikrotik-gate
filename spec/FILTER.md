@@ -22,8 +22,11 @@ catalogue gives it, with a checked target where the operation has one (SPEC §6.
    is redacted, unless the filter shows secrets for that menu. The open policy shows them in every
    reply.
 
-**A policy carries an access level.** Read-only is the only level implemented; it covers
-configuration, status and diagnostics, and an action or a write needs a writing level. Building a policy with
+**A policy carries an access level.** Read-only covers configuration, status and diagnostics. A
+writing level covers actions and writes as well; it is implemented with the first action
+(COMMANDS §8), and until then building a policy with it fails as not implemented. The open policy
+takes an access level too: at read-only it runs everything the catalogue offers at that level, at
+the writing level everything. Building a policy with
 any other level, read-write included, fails at once with an explicit error saying that the access
 level is not implemented. It fails before any connection is made. It is never a silent downgrade
 to read-only, and never a generic refusal. The floor and default-deny apply on top of the level.
@@ -73,8 +76,10 @@ and do nothing else.
 The crate makes one read the consumer did not request. At open, after the host key is verified and
 the login succeeds, it reads `/system/resource` with one fixed command that must work identically
 on v6 and v7, keeps `version` and `architecture-name` as facts of the session, and discards the
-rest (SPEC §5.7). It
-reads nothing else on its own.
+rest (SPEC §5.7). It reads nothing else on its own when it reads. A write reads more, as part of
+the change the policy judged: the record before and after, the change history, and the device's
+clock for a dead-man restore (WRITE.md §6, §9, §11); what those reads return is redacted under the
+policy like any reply.
 
 ## 4. The floor
 
@@ -228,7 +233,7 @@ SNMP v2c community grants read access to the device's SNMP data, not write. The 
 | `/snmp/community` | `name`, the community name | It must be visible to whoever reads the SNMP configuration. The SNMP v3 passwords in the same menu, `authentication-password` and `encryption-password`, stay on the list |
 | `/system/ntp/key` | `key-val`, the NTP authentication key | It must be shown, although MikroTik's list of menus with sensitive parameters marks it sensitive (<https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/>). It is classified as an ordinary field, so the name rule for unknown fields (section 6) does not catch it either |
 
-**The allowable menus of the 0.1.0 catalogue, classified.** Every menu is classified on the way
+**The allowable menus of the catalogue, classified.** Every menu is classified on the way
 in (section 13):
 
 | Menu | Secret-bearing | May be absent | Notes |
@@ -338,7 +343,7 @@ way out ([WRITE.md](WRITE.md) §10).
 | Allow a menu | Requests for that menu are sent |
 | Allow a subtree | Requests for a menu and every catalogued menu below it are sent — except floor menus, which stay refused |
 | Show secrets for a single allowed menu | Secret fields in that menu's replies are returned as the device wrote them (section 9) |
-| Select fields in an allowed menu | Only the named fields of each record are returned; the rest are removed (SPEC §6.9) |
+| Select fields in an allowed menu | Only the named fields of each record are returned, with its state flags; the rest are removed (SPEC §6.9) |
 | Select records in an allowed menu | Only the records whose ordinary field equals a value, or one of a list of values, are returned (SPEC §6.9) |
 | Allow an operation beyond listing for an allowed menu | Requests for that operation on that menu are sent; the catalogue must give the menu the operation (section 8) |
 | Choose the open policy, `all_free` | Every catalogued menu is read, the floor menus included, and secrets are shown in every reply (section 7) |
@@ -358,8 +363,8 @@ Rules for building a policy:
 - **Selections name fields the catalogue knows for the menu**, and only menus the filter also
   allows. A record selection on a secret field fails to build: which records are kept must not
   tell what a secret is.
-- **Named sets** for common cases may be offered by the crate. The one it offers is the inventory
-  set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
+- **Named sets** for common cases are offered by the crate: the named filters of COMMANDS §7, and
+  the inventory set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
   meaning across releases — a later release does not add to it. The consumer allows its menus one
   by one, as ordinary entries, so a policy built from it says exactly which menus it reads.
 
