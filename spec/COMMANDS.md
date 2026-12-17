@@ -15,7 +15,9 @@ v6 until a v6 source or a v6 device shows it.
 ## 1. The groups
 
 Everything the crate does falls into one of five groups. A filter allows what it allows
-operation by operation (FILTER §8); the named filters (section 7) take a group at a time.
+operation by operation (FILTER §8); the named filters (section 7) take a group at a time. A
+stream (section 6) belongs to the group of what it reads — following the log is status — but never
+ends, so it is an operation of its own that no named filter takes.
 
 | Group | What it does to the device | Examples |
 |---|---|---|
@@ -52,7 +54,7 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   |---|---|---|
   | A count | 1 to 100 | 5 |
   | A duration | 1 to 60 seconds | 10 seconds |
-| A duration of `bandwidth-test` | 1 to 30 seconds | 10 seconds |
+  | A duration of `bandwidth-test` | 1 to 30 seconds | 10 seconds |
   | A stream's duration (section 6) | 1 to 3600 seconds | 60 seconds |
   | A stream's number of records | 1 to 10000 | 1000 |
 
@@ -96,7 +98,7 @@ forms»; SPEC §6.4). The operations here add three; each is read as strictly as
 | **count** | One line holding a non-negative whole number | One record with one field, `count` | `print count-only` |
 | **table** | A header line of column names, then one row per line with each value under its column, then an optional last line of `name=value` pairs | One record per row, its fields named by the header; the last line as one record of its own, the summary | `ping`, `traceroute`, the scans, `mac-scan`, `cable-test` |
 | **empty** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
-| **fetched** | The properties form with `status`, `downloaded` and `data` | One record; `data` is the body as text, and when `downloaded` reaches 64512 bytes the reply says the body may be cut | `fetch` into memory |
+| **fetched** | The properties form with `status`, `downloaded` and `data` | One record; `data` is the body as text, and when `data` is 64512 bytes long the reply says the body may be cut (section 4) | `fetch` into memory |
 
 - **A table is read by its header.** The device aligns some columns to the left and some to the
   right, so a value can begin before its column's name. A run of text in a row — the characters
@@ -224,7 +226,8 @@ there the consumer chooses the risk (FILTER §7).
 
 - **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
   name like any other (FILTER §8), and named by none of the named filters; the open policy, which
-  is not a filter, allows it.
+  is not a filter, allows it. A stream is read only through the stream call, and every other
+  operation only through the request call: the wrong call is refused before anything is sent.
 - **The consumer receives records as they come.** Each record is read by the strict parser as
   soon as it is whole — when the next record has begun, or the command has ended, so the newest
   record of a quiet log waits for the next one — selected and redacted under the policy as a
@@ -233,7 +236,7 @@ there the consumer chooses the risk (FILTER §7).
 - **Every stream is bounded by the crate.** It ends at the first of: a duration the consumer
   chooses within the crate's range, a number of records, the bound on output (SPEC §6.8), the
   session's time limit, or the consumer closing it. The crate closes the channel when it ends, so
-  the device stops; the end says which bound ended it.
+  the device stops, and when an error ends it; the end says which bound ended it.
 - **One stream at a time, on its own channel.** While a stream is open, the session sends
   nothing else: the open stream holds the session, so no request can be made meanwhile, and
   nothing is sent; the stream's channel is closed before the next command's is opened, as a

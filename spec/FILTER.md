@@ -30,7 +30,9 @@ the crate offers, which answers that writing is not implemented yet (WRITE.md §
 policy takes an access level too: at read-only it runs everything the catalogue offers at that
 level, at the writing level everything; an action or a write under it at read-only is refused for
 its level. It is never a silent downgrade to read-only, and never a generic refusal. The floor and
-default-deny apply on top of the level.
+default-deny apply on top of the level. A read-only filter cannot allow an action: it fails to
+build (section 8), so a request for one under it is refused by the policy. The write call is
+judged by its level before anything else (WRITE.md §0).
 
 A request ends in one of these ways:
 
