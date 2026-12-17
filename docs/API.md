@@ -91,8 +91,8 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
   `Authorized`, which only `Policy::authorize` returns; `Session::request` asks it before it
   touches the transport. A refused request returns `GateError::Policy` and has no command to send.
 - **No free text reaches the device.** `Command` has no public constructor; `Request` holds two
-  typed values and, for an operation that names a target, a `Target`, or an `Address` and a
-  `Count`, each checked when it is made.
+  typed values and, for an operation that names a target, the values its request constructor
+  takes (§5), each checked when it is made.
 - **The floor is absolute for every filter.** No filter — a policy built with `Policy::builder`,
   or `Policy::deny_all` — allows a floor menu; `PolicyBuilder::build` refuses one by name. The one
   way out is the open policy, `Policy::all_free`, chosen by name: it allows every catalogued menu,
@@ -315,7 +315,7 @@ command without a menu of its own, an action, `/system/reboot` on v6 and v7: its
 **`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
 `/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7,
-but for a menu whose entry differs by major version (below). Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
+but for a menu whose entry differs by major version, or by platform on v7 (below). Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
 menu is refused before its command is used; the open policy reads it. `SystemBackup` has none:
 the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
@@ -492,11 +492,13 @@ menu; empty for a menu the policy does not allow.
 
 **Selections** (SPEC §6.9) narrow what a read of an allowed menu returns; the crate makes them
 on the records it has parsed, and nothing of them goes on the command line. `select_fields`
-names the fields the policy reads: each is one of the menu's `ordinary_fields` or
-`secret_fields`, or `comment`, the record's comment. Every other field is removed from each
+names the fields the policy reads: each is an ordinary or a secret field of the menu on every
+entry the menu holds (§1) — for a menu with one entry, one of its `ordinary_fields` or
+`secret_fields` —, or `comment`, the record's comment. Every other field is removed from each
 record, not replaced by a marker; the flags are kept, and the comment only when the selection
 names `comment`. A secret field in it is redacted unless the policy shows secrets for the menu.
-`select_records` keeps the records whose `field`, one of the menu's `ordinary_fields`, equals one
+`select_records` keeps the records whose `field`, an ordinary field of the menu on every entry
+the menu holds, equals one
 of `values`, compared with the bytes the device wrote; one value is equality, and a record
 without the field is not kept. For a field the catalogue marks as a comma-separated list —
 `topics` of `Menu::Log` — a record is kept when its list holds one of `values` as one whole
@@ -515,13 +517,15 @@ empty for every menu.
 filter, `Err(PolicyError::OperationRefusedByFloor(menu, operation))` for an operation under the
 floor under a filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
 it does not allow on the menu, `Err(PolicyError::RefusedForLevel(menu, Some(operation)))` for an
-action under a read-only policy, `Err(PolicyError::TargetMissing(menu, operation))` for an
+action the catalogue gives the menu, under the open policy at read-only,
+`Err(PolicyError::TargetMissing(menu, operation))` for an
 operation that names a target when the request holds none — each logged as `request_refused` —
-and otherwise an `Authorized` (§5) holding the command for the menu, the operation and its
-target, or `ping`'s address and count, or `wol`'s MAC address and interface, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
+and otherwise an `Authorized` (§5) holding the command for the menu, the operation and the
+values its request constructor gave it — its target, `ping`'s address and count, `wol`'s MAC
+address and interface, and the others of §5 —, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
 command for a menu; the session asks the policy the same way, with the device's major version.
-It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
-once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
+It knows no device, so no major version: a menu whose entry differs by major version, or by
+platform on v7 (§1), is, once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
 `request_refused`. A session judges such a menu by the major version it read at open, and on v7
 a menu whose entry differs by platform by the platform it read at open.
 
@@ -857,12 +861,13 @@ impl Facts {
   as `Policy(WrongCall)`, before the policy is asked; then it calls
   `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, an operation under
   the floor under a filter `Policy(OperationRefusedByFloor)`, a menu the policy does not
-  allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
-  operation, an operation that names a target without one — a target, `ping`'s
-  address and count, or `wol`'s MAC address and interface — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
+  allow `Policy(NotAllowed)`, an action under the open policy at read-only
+  `Policy(RefusedForLevel)` with the operation, an operation that names a target without the
+  values its request constructor gives it — a target, `ping`'s address and count, `wol`'s MAC
+  address and interface, and the others of §5 — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
-  `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
-  when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
+  `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version,
+  or by platform on v7, when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
   by platform when `architecture()` is `None` is `Policy(PlatformUnknown)`; in each the
   transport is not touched.
   Then the transport runs `Authorized::command`. For an action that takes the device away
@@ -909,14 +914,17 @@ impl Facts {
   order, for each output the transport reads: an output bound to another command than the
   stream's → `Policy(OutputOfAnotherCommand)`; output past `MAX_OUTPUT_BYTES` over the whole
   stream ends it as `StreamEnd::Output`, that output dropped, not read; output on both
-  standard output and standard error → `Protocol`; one of the console's error lines (§6, "What
-  the parser reads"), as the whole output before a record has begun, or on standard error, →
-  the end `StreamEnd::Absent(Absence::Device)`, the channel closed, when it is
-  `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words, as
-  a read gives `Reply::Absent`, and `Device` with the line otherwise, anything else on standard
-  error → `Protocol`; an exit status other
-  than 0 → `Protocol`, naming the status; a record the parser cannot read → `Protocol` with the
-  whole records read before it in the same output, selected and redacted, and no shape. Each
+  standard output and standard error, over the whole stream, → `Protocol`; then its standard
+  output is read: one of the console's error lines (§6, "What the parser reads"), as the whole
+  output before a record has begun, → the end `StreamEnd::Absent(Absence::Device)`, the channel
+  closed, when it is `bad command name <word>` and `<word>` is exactly one of the menu's
+  `may_be_absent` words, as a read gives `Reply::Absent`, and `Device` with the line otherwise;
+  a record the parser cannot read → `Protocol` with the whole records read before it in the
+  same output, selected and redacted, and no shape. Standard error is kept, and judged only once
+  the device has ended the command: one of the console's error lines → the end
+  `StreamEnd::Absent(Absence::Device)` or `Device`, as above, anything else → `Protocol`; then
+  an exit status other than 0 → `Protocol`, naming the status; then the rest of the standard
+  output is read, as above. Each
   error ends the stream and closes its channel; `end()` stays `None`, and `next` then gives
   `Ok(None)`. `Ok(None)` says it has ended, and `end()` which bound ended it, the first of:
   `Duration`, its `StreamLimits::duration` passed; `Records`, it handed over
@@ -956,9 +964,9 @@ keepalive, no retry and no reconnect. Whether it is still usable after an error 
 error itself, `GateError::recovery()` (§7): `Retry` when it is, `Reconnect` when a new session is
 needed, `ReconnectLater` when the device was not reached or is short of resources. Opening — `connect` or `establish` —
 fails, and no session exists, with `Transport(InvalidOptions | HostKey | Negotiation |
-AuthRejected)`, `Transport(Io)` with `connecting`, or `Timeout(op: "ssh-connect")` while
+UnusableHostKey | AuthRejected)`, `Transport(Io)` with `connecting`, or `Timeout(op: "ssh-connect")` while
 connecting, `Timeout(op: "session-ttl")` when `total` runs out before the connection is made,
-and, from the version read, with `Device`, `Protocol`, `Timeout(op: "request")` with no menu,
+and, from the version read, with `Policy(OutputOfAnotherCommand)`, `Device`, `Protocol`, `Timeout(op: "request")` with no menu,
 `Timeout(op: "session-ttl")`, `Transport(Refused | Io)`, or `Transport(Closed)` — which
 `establish` always gives with `session_ended: true`, as no session exists.
 **Reconnecting needs the password again:** `ConnectOptions` takes the `SecretString` by value and
@@ -1058,13 +1066,13 @@ request.
 
 `traceroute`, `torch` and the scans are read in the table form, as frames (§6, "What the parser
 reads"): the device redraws the table while the operation runs, so the reply is the last frame,
-one record per row. Each prints only the columns some row has a value for, named first on a
-`Columns:` line; the header must name columns the catalogue holds for the operation, in its
+one record per row. Each prints only the columns some row has a value for, which a `Columns:`
+line may name first; the header must name columns the catalogue holds for the operation, in its
 order — `traceroute`: `#`, `ADDRESS`, `LOSS`, `SENT`, `LAST`, `AVG`, `BEST`, `WORST`, `STD-DEV`,
 `STATUS`; `torch`: `CPU`, `VLAN-ID`, `MAC-PROTOCOL`, `IP-PROTOCOL`, `DSCP`, `SRC-ADDRESS`,
 `SRC-PORT`, `DST-ADDRESS`, `DST-PORT`, `TX`, `RX`, `TX-PACKETS`, `RX-PACKETS`; `ip-scan`:
 `ADDRESS`, `MAC-ADDRESS`, `TIME`, `DNS`, `SNMP`, `NETBIOS`; `mac-scan`: `MAC-ADDRESS`, `ADDRESS`,
-`AGE` —, and equal its `Columns:` line, which leaves out `#`. Another form is a `Protocol` error,
+`AGE` —, and, after a `Columns:` line, equal it but for `#`, which that line leaves out. Another form is a `Protocol` error,
 never a reply.
 
 **Bandwidth test**, `Operation::BandwidthTest`, on `Menu::ToolBandwidthTest`:
@@ -1098,7 +1106,7 @@ each is 10 seconds by default. The crate writes it as `<n>s`. A duration raised 
 addresses joined by `-`, or an IPv4 address, `/` and a prefix length of 0 to 32 without leading
 zeros, and the crate writes it after `address-range=` without quotes. `Url::new` takes `http://`
 or `https://`, a host — a DNS name in the form `Address::new` takes, an IPv4 address, or an IPv6
-address in `[` `]` — with an optional port of 1 to 65535, and a path that begins with `/` and
+address in `[` `]` — with an optional port of 1 to 65535 written without leading zeros, and a path that begins with `/` and
 holds only `A–Z a–z 0–9 - . _ ~ /`, or none; a query (`?`), `&`, a `%` escape, a user name or a
 password (`@`), a space and every other character are refused. Each refuses with a `ConfigError`
 that does not quote the value.
@@ -1300,11 +1308,12 @@ Neither `Command` nor `Authorized` can be built outside the crate:
 let command = mikrotik_gate::Command { text: String::from("/user print") };
 ```
 
-`HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters
+`HostKey::new` refuses a fingerprint not of the form `SHA256:` and 43 base64 characters, the
+base64 of 32 bytes without padding, whose last is one of `A E I M Q U Y c g k o s w 0 4 8`
 (the `Err` text does not echo it); `HostKey::from_str` refuses text that is not
 `<type> <fingerprint>` or a bare fingerprint, and `HostKeyType::from_str` and `ExtraAlgorithm::from_str` an unknown
-name, and `SshPolicy::from_str` an unknown form, an empty `custom:` list (the default set is
-`modern`) or a name given twice; its error names no part of the text but an algorithm named twice.
+name, and `SshPolicy::from_str` an unknown form, an algorithm name it does not know, an empty
+`custom:` list (the default set is `modern`) or a name given twice; its error names no part of the text but an algorithm named twice.
 `ConnectOptions::new` sets port 22, `SshPolicy::Modern` and `Timeouts::default()`, and checks
 nothing; `with_port`, `with_ssh_policy` and `with_timeouts` return the options with that one value
 set. `ConnectOptions::validate` checks the host (not empty, no whitespace or control character),
@@ -1416,8 +1425,8 @@ The parser is crate-internal. It reads:
   legend is read, only its letters, lower-case ones included — and `*` for a default entry), then a `;;; comment` to the end of the line or
   `name=value` fields; further fields on lines that begin with a space. A value is `"quoted"`
   with the console's escapes (`\" \\ \n \r \t \a \b \f \v \$ \? \_` and `\XX`, two upper-case
-  hex digits), or unquoted to the next space; a word with no `=` after an unquoted value
-  continues it with one space. A token the console cuts at the line's end — the line ends with
+  hex digits), or unquoted to the next space, holding no `"` or `\`; a word that holds no `=`,
+  `"` or `\`, after an unquoted value, continues it with one space. A token the console cuts at the line's end — the line ends with
   it, no space after, and the next line goes on with it indented deeper than the record's fields
   (where its first field, or its `;;;` marker, begins) — is joined back with no separator, a
   quoted one included. Outside a quote, such a next line that begins with a field name and `=`
@@ -1462,7 +1471,8 @@ The forms cannot tell every case apart, and in these the reply is not what the d
 
 - **The one-space join.** A word joined to an unquoted value with one space — v6 prints a
   reference to a name with spaces unquoted — gives two spaces inside the name back as one, and a
-  word of the name that holds `=` is read as a field: a wrong value, no error.
+  word of the name that begins with a field name and `=` is read as a field: a wrong value, no
+  error; another word of it that holds `=`, `"` or `\` fails the reply (`Protocol`).
 - **An unescaped `"`.** Published v7 output does not escape a `"` inside a quoted value, and
   nothing in the form tells it from the closing quote: such a record fails the reply
   (`Protocol`) where the parser cannot read it, and a value shaped `x" name="y` reads as two
@@ -1520,10 +1530,10 @@ pub enum PolicyError {
     RefusedByFloor(Menu),
     OperationRefusedByFloor(Menu, Operation), // an operation under the floor requested under a filter
     NotAllowed(Menu),
-    RefusedForLevel(Menu, Option<Operation>), // a write (None) or an action under a read-only policy
+    RefusedForLevel(Menu, Option<Operation>), // a write (None) under a read-only policy, or an action under the open policy at read-only
     TargetMissing(Menu, Operation), // an operation that names a target, requested without one
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
-    MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
+    MajorVersionUnknown(Menu),    // the menu's entry differs by major version, or by platform on v7, and the major version is not known
     PlatformUnknown(Menu),        // on v7 the menu's entry differs by platform, which is not known
     WrongCall(Menu, Operation),   // a stream through Session::request, or a request through stream
 }
@@ -1593,7 +1603,7 @@ impl GateError {
 | Case | When | What the device saw |
 |---|---|---|
 | `Policy` | A policy could not be built, the policy refused a request, a read was handed the output of another command (`OutputOfAnotherCommand`), or a request was made through the call that does not read its operation (`WrongCall`: a stream through `Session::request`, an operation that is not one through `Session::stream`) | Nothing; for the output of another command, that command |
-| `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
+| `Transport` | Options refused before connecting, or a stream asked of a transport that cannot run one (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
 | `Device` | One of the console's error lines, other than an absent menu; a confirmation prompt in answer to an action (`Prompted`: the crate answers none, and nothing was done) | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`), `action` (`ACTION`: a request for an action, which may or may not have been done) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
@@ -1628,7 +1638,7 @@ of `ExtraAlgorithm::LEGACY`, or `ssh-rsa` when the pin is an RSA key or has no t
 that offers no host key of the pinned type is a host-key change (`ReEnroll`), not a case for
 Legacy; from the enrollment probe, it is the key type asked for that is wrong (`FixConfig`).
 
-**Every error's `Display` ends with what to do**, after its last ` — ` — every text holds exactly
+**Every `GateError`'s `Display` ends with what to do**, after its last ` — ` — every text holds exactly
 one — consistent with that table. `Policy` names the menu or the access level and what to change
 in the policy. A host-key mismatch says to treat it as a host-key change and re-enroll only after
 an operator has confirmed the key; a host certificate, that the device must present its plain
@@ -1656,8 +1666,9 @@ report it with the device's version, and with the shape when there is one — ou
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
 `ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached
 but did not answer in time — `request` during a read that the session is usable, `request` at
-open that no session was opened, and any other tag, from a consumer's transport, to open a new
-session. An application that logs
+open that no session was opened, `action` that the action may or may not have been done and to
+find out on a new session, `session-ttl` to open a new session or raise `Timeouts::total`, and
+any other tag, from a consumer's transport, to open a new session. An application that logs
 `error.to_string()` gives its operator the action.
 
 **`ProtocolError::shape`** shows what could not be read without its data: the offending line
@@ -1688,12 +1699,14 @@ inside a value passes as a name or a field's place. The shape is in `Display` an
 no value is ever in it.
 
 `DeviceError::kind` says which error line: `BadCommand` (`bad command name <word>`),
-`SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
+`SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`, or `Prompted`, a confirmation prompt in
+answer to an action; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
 `HostKey::fingerprint_only`, `Target::new`, `Address::new`, `MacAddress::new`, `Count::new`,
 `DiagnosticDuration::new`, `BandwidthDuration::new`, `AddressRange::new`, `Url::new`,
-`ConnectOptions::validate` and `Timeouts::validate` return; it implements
+`StreamDuration::new`, `StreamRecords::new`, `ConnectOptions::validate` and
+`Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
 It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
 parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
@@ -1734,8 +1747,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   key exchange, which russh checks before the pin, is `UnusableHostKey` (`Report`); the login as `<username>+ct`, with the password taken out of its
   secret type into a copy that is wiped after it, and the secret type dropped after the login.
   A rejected login is `AuthRejected`; a login that fails naming no method on a connection that
-  has ended is `Io`. Any other failure of TCP, the handshake or the login is `Io` with
-  `connecting: true`. Every step runs under `Timeouts::connect`, never past `total`.
+  has ended is `Io` with `connecting: true`, as is any other failure of TCP, the handshake or
+  the login. Every step runs under `Timeouts::connect`, never past `total`.
 - **`run`**: a session channel of its own per command, `exec`, then standard output, standard
   error (extended data) and the exit status until the command has completed: at the first of
   end-of-file and the exit status both arrived — the transport does not wait for the channel's
