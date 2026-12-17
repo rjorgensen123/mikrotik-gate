@@ -37,6 +37,12 @@ on:
       - ".github/workflows/ssh.yml"
       - ".gitea/workflows/ssh.yml"
 
+# A newer run of this workflow for the same branch or pull request cancels the one in
+# progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ssh:
     runs-on: ubuntu-latest

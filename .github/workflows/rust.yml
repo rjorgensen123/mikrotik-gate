@@ -1,7 +1,7 @@
 # GitHub Actions: Rust.
 #
-# The default build, without the SSH transport: format, clippy, the tests and the
-# doctests. It runs when the code, the tests, the example or the manifest change, and when
+# The default build, without the SSH transport: format, clippy, the tests, the
+# doctests and the package. It runs when the code, the tests, the example or the manifest change, and when
 # a file a test reads changes: the changelog, SECURITY.md, the third-party list,
 # docs/API.md, docs/Usage.md, the README, whose code blocks are doctests, and the
 # workflows themselves.
@@ -47,6 +47,12 @@ on:
 permissions:
   contents: read
 
+# A newer run of this workflow for the same branch or pull request cancels the one in
+# progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
     runs-on: ubuntu-latest
@@ -86,3 +92,7 @@ jobs:
       # surface are doctests.
       - name: Doctests
         run: cargo test --locked --doc
+
+      # The crate as it would be published: the files `include` names, built on their own.
+      - name: Package
+        run: cargo package --locked

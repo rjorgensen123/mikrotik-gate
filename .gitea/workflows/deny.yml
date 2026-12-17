@@ -29,6 +29,12 @@ on:
   schedule:
     - cron: "17 5 * * 1"
 
+# A newer run of this workflow for the same branch or pull request cancels the one in
+# progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   deny:
     runs-on: ubuntu-latest

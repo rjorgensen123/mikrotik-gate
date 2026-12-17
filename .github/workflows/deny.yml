@@ -32,6 +32,12 @@ on:
 permissions:
   contents: read
 
+# A newer run of this workflow for the same branch or pull request cancels the one in
+# progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   deny:
     runs-on: ubuntu-latest

@@ -195,8 +195,17 @@ async fn start() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 /// Start a server for one connection that offers only the algorithms in `preferred`.
 async fn start_offering(preferred: russh::Preferred) -> (u16, Arc<Mutex<Vec<String>>>) {
+    start_with_key(server_key(), preferred).await
+}
+
+/// Start a server for one connection with the host key `key`, that offers only the
+/// algorithms in `preferred`.
+async fn start_with_key(
+    key: russh::keys::PrivateKey,
+    preferred: russh::Preferred,
+) -> (u16, Arc<Mutex<Vec<String>>>) {
     let config = Arc::new(russh::server::Config {
-        keys: vec![server_key()],
+        keys: vec![key],
         auth_rejection_time: Duration::ZERO,
         preferred,
         ..Default::default()
@@ -650,4 +659,63 @@ async fn an_older_device_is_reached_with_the_legacy_policy() {
         .map_err(|e| e.to_string())
         .expect("the legacy policy reaches it");
     assert_eq!(logins.lock().unwrap().len(), 1);
+}
+
+/// A deterministic generator (SplitMix64) from a fixed seed. It makes the RSA host key in
+/// memory, the same at every run, as the Ed25519 key is made from a fixed seed; it is no
+/// source of randomness, and makes nothing but the test's key.
+struct FixedSeed(u64);
+
+impl russh::keys::ssh_key::rand_core::TryRng for FixedSeed {
+    type Error = std::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok((self.try_next_u64()? >> 32) as u32)
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        Ok(z ^ (z >> 31))
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        for chunk in dst.chunks_mut(8) {
+            let word = self.try_next_u64()?.to_le_bytes();
+            chunk.copy_from_slice(&word[..chunk.len()]);
+        }
+        Ok(())
+    }
+}
+
+impl russh::keys::ssh_key::rand_core::TryCryptoRng for FixedSeed {}
+
+/// A device whose RSA host key signs only with `ssh-rsa` (RSA with SHA-1), as an older
+/// RouterOS installation may: the legacy policy logs in to it, and the facts report the
+/// RSA key.
+#[tokio::test]
+async fn an_rsa_host_key_signing_with_ssh_rsa_is_reached_with_the_legacy_policy() {
+    let keypair =
+        russh::keys::ssh_key::private::RsaKeypair::random(&mut FixedSeed(7), 2048).unwrap();
+    let key = russh::keys::PrivateKey::from(keypair);
+    let fingerprint = key
+        .public_key()
+        .fingerprint(russh::keys::HashAlg::Sha256)
+        .to_string();
+    let pin = HostKey::new(HostKeyType::Rsa, &fingerprint).unwrap();
+    let only_ssh_rsa = russh::Preferred {
+        key: std::borrow::Cow::Owned(vec![russh::keys::Algorithm::Rsa { hash: None }]),
+        ..russh::Preferred::default()
+    };
+    let (port, logins) = start_with_key(key, only_ssh_rsa).await;
+    let mut options = options(port, pin.clone(), PASSWORD);
+    options.ssh_policy = SshPolicy::Legacy;
+    let transport = RusshTransport::connect(options)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the legacy policy logs in with ssh-rsa");
+    assert_eq!(*logins.lock().unwrap(), ["reader+ct"]);
+    assert_eq!(transport.host_key(), Some(pin));
 }

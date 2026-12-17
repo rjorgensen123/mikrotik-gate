@@ -271,14 +271,16 @@ What each test file covers:
   end-of-file, a cancelled read whose channel is closed before the next read's opens, a
   read the device never answers, a `Timeout` that names the menu and recovers by `Retry`, and a
   device offering only a SHA-1 key exchange and MAC, refused under
-  `Modern` and reached under `Legacy`; the connect and read futures are `Send`.
+  `Modern` and reached under `Legacy`, a device whose only host key is RSA, reached with
+  `ssh-rsa` under `Legacy`; the connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
   re-exports, each enum's variants and each struct's public fields, every public function's
   signature with the type it belongs to, the log events, and the features; `docs/API.md`
   declares nothing the code lacks.
 - `tests/version.rs` — the changelog entry for the version.
 - `tests/repository.rs` — SPDX lines, SECURITY.md, the CI segments.
-- `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches `Cargo.lock`.
+- `tests/third_party.rs` — `THIRD_PARTY_LICENSES.md` matches what `cargo metadata` resolves, with
+  and without `russh-transport`: every crate, its licence and the crates that use it.
 - Unit tests in `src/` — what the files above cannot reach from outside: the recovery table,
   walked with a representative error of every case and held character for character in the
   crate documentation and `docs/API.md`; the parser's console-error recognition; the masked
@@ -328,12 +330,14 @@ Run them all before a commit that touches code. CI runs only what a change touch
 Small workflows, one per segment, each with path filters, the same on GitHub
 (`.github/workflows/`) and Gitea (`.gitea/workflows/`) but for the checkout and GitHub's
 `permissions` block; each installs the Rust version `rust-version` in `Cargo.toml` names, and
-each job stops after 15 minutes. Every workflow runs when its own two files change.
+each job stops after 15 minutes. A run is cancelled when a newer run of the same workflow
+starts on the same ref (`concurrency:`; GitHub, and Gitea from 1.26). Every workflow runs when
+its own two files change.
 `tests/repository.rs` holds the two sets equal.
 
 | Workflow | Runs when these change | Steps |
 |---|---|---|
-| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, `docs/Usage.md`, `README.md` (its code blocks are doctests), the workflows | fmt, clippy, tests and doctests — default build |
+| `rust.yml` | `src/**`, `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, and every file a test reads: `CHANGELOG.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`, `docs/API.md`, `docs/Usage.md`, `README.md` (its code blocks are doctests), the workflows | fmt, clippy, tests and doctests — default build; `cargo package --locked` |
 | `ssh.yml` | `src/**` — the transport builds on the whole crate — `tests/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `README.md` and `docs/Usage.md` (their code blocks are doctests), its own files | clippy, tests and doctests with `russh-transport`; `cargo doc` with every feature, warnings as errors |
 | `deny.yml` | `Cargo.toml`, `Cargo.lock`, `deny.toml`, its own files; and weekly, for advisories published against an unchanged lock file | `cargo deny check`, the archive checked against its SHA-256 |
 
