@@ -84,10 +84,9 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
 
 ## 2a. The output forms
 
-The parser reads two forms today, the list form and the properties form (DEVELOPMENT.md, «The
-output forms»; SPEC §6.4). The
-operations here add three; each is read as strictly as those two (SPEC §6.4, §9.3), and a form
-that does not match is an error, never a guessed reply.
+Reading began with two forms, the list form and the properties form (DEVELOPMENT.md, «The output
+forms»; SPEC §6.4). The operations here add three; each is read as strictly as those two
+(SPEC §6.4, §9.3), and a form that does not match is an error, never a guessed reply.
 
 | Form | What it looks like | Read as | Used by |
 |---|---|---|---|

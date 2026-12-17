@@ -86,6 +86,8 @@ It does:
 - monitor once an Ethernet interface's link state, an interface's traffic or a bond's members,
   named by a target value checked when it is made and written in double quotes, operations the
   policy allows by name;
+- count the records of `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, which is
+  counted only and never listed, an operation the policy allows by name for each menu;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - start a policy from a named filter, `configuration` or `status`, a group at a time, and narrow

@@ -89,7 +89,8 @@ configuration; and the status and configuration menus `/system/package`, `/syste
 `/system/history`, `/log`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`,
 `/ip/route`, `/ipv6/route`, `/ip/neighbor`, `/routing/ospf/neighbor`, `/system/resource/cpu`,
 `/ip/dhcp-server/lease`, the wireless registration table (`wireless`, which may be absent) and
-the Wi-Fi registration table (`wifi`, v7 only, which may be absent) and the BGP sessions
+the Wi-Fi registration table (`wifi`, v7 only, which may be absent), `/ip/firewall/connection`,
+which is counted only and never listed, and the BGP sessions
 (`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
 sending the one for the device's major version), and `/system/health` (`Menu::SystemHealth`: on
 v7 a list of `name`, `value` and `type` on hardware and one record on x86, CHR among them, the
@@ -147,12 +148,15 @@ let policy = Policy::builder(Access::ReadOnly)
 assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main"])]);
 ```
 
-Allowing a menu allows listing it. Any other read operation the catalogue gives the menu —
-statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, or monitoring once: `Operation::Monitor` for
+Allowing a menu allows listing it, where the menu has listing. Any other read operation the catalogue gives the menu —
+statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
 `/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
-for `/interface/bonding` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+for `/interface/bonding`, or counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
+`/ip/firewall/connection` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
-`PolicyError::OperationNotAllowed`; a request for an operation the policy does not allow is
+`PolicyError::OperationNotAllowed`; a filter that selects records in a menu and allows counting
+it fails with `PolicyError::CountUnderRecordSelection`, as the count would tell how many records
+the selection leaves out; a request for an operation the policy does not allow is
 refused like a menu it does not allow. `operations(menu)` and `describe()` read them back.
 
 ```rust
@@ -290,6 +294,13 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   (§4). The crate sends `/interface print stats-detail without-paging` (for
   `/interface/ethernet`, `/interface ethernet print stats-detail without-paging`) and reads the
   output in the list form, with the policy's selections and redaction, as a list.
+- **Counting** is a request of its own,
+  `session.request(Request::new(Menu::IpRoute, Operation::Count))`, which the policy must allow
+  (§4). The crate sends `/ip route print count-only` and reads the output in the count form: one
+  line holding a whole number. The reply is one record with one field, `count`, the digits as the
+  device wrote them; no selection applies to it and it is never redacted. Any other output is a
+  `Protocol` error. `/ip/firewall/connection` is counted only: a request to list it is refused
+  before anything is sent.
 - **Monitoring once** names its target, a `Target`, made with `Target::new("ether1")`, which
   refuses an empty value or any character outside `A–Z a–z 0–9`, the space and
   `- _ . , : / @ + =` with a `ConfigError` that does not quote it. The request is

@@ -72,6 +72,10 @@ pub enum PolicyError {
     /// The policy allows an operation for a menu it does not allow, or for a menu the
     /// catalogue does not give that operation.
     OperationNotAllowed(Menu, Operation),
+    /// The policy selects records in a menu and allows counting it ([`Operation::Count`]): a
+    /// count is of every record the device holds, so it would tell how many records the
+    /// selection leaves out.
+    CountUnderRecordSelection(Menu),
     /// A request for a floor menu under a filter: refused under every filter.
     RefusedByFloor(Menu),
     /// A request for a menu the policy does not allow, or for an operation it does not allow
@@ -154,6 +158,13 @@ impl fmt::Display for PolicyError {
                     )
                 }
             }
+            PolicyError::CountUnderRecordSelection(menu) => write!(
+                f,
+                "the policy selects records in {menu} and allows counting it, and a count is \
+                 of every record the device holds, so it would tell how many records the \
+                 selection leaves out; the policy was not built — remove the record \
+                 selection, or do not allow counting the menu"
+            ),
             PolicyError::RefusedByFloor(menu) => write!(
                 f,
                 "{menu} is under the floor and refused under every filter ({}); nothing was \

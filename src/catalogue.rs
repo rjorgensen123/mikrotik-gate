@@ -17,9 +17,10 @@
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which read operations it has: listing, which every menu has but `/system/backup`, which
-//!   the device cannot print, statistics for `/interface` and `/interface/ethernet`, and
-//!   monitoring once, which names its target ([`Target`]), for `/interface/ethernet`,
-//!   `/interface` and `/interface/bonding` ([`Operation`]);
+//!   the device cannot print, and `/ip/firewall/connection`, which is counted only, statistics
+//!   for `/interface` and `/interface/ethernet`, monitoring once, which names its target
+//!   ([`Target`]), for `/interface/ethernet`, `/interface` and `/interface/bonding`, and
+//!   counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -138,6 +139,10 @@ pub enum Menu {
     /// v7 only: on v6 it gives the absent outcome without asking the device. May be absent on
     /// v7 (path word `wifi`).
     InterfaceWifiRegistrationTable,
+    /// `/ip/firewall/connection` — the connection tracking table. Counted only
+    /// ([`Operation::Count`]), never listed: it has no listing, and no fields the catalogue
+    /// knows.
+    IpFirewallConnection,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -257,20 +262,32 @@ impl Variant {
             (Operation::MonitorSlaves, _) => {
                 format!("/{words} monitor-slaves bond={} once", quoted()?)
             }
+            (Operation::Count, _) => format!("/{words} print count-only"),
         })
     }
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
-    /// for statistics, the properties form for monitoring once.
-    pub(crate) fn shape_for(&self, operation: Operation) -> Shape {
+    /// for statistics, the properties form for monitoring once, the count form for counting.
+    pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
-            Operation::List => self.shape,
-            Operation::Stats => Shape::List,
+            Operation::List => Form::Records(self.shape),
+            Operation::Stats => Form::Records(Shape::List),
             Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => {
-                Shape::Single
+                Form::Records(Shape::Single)
             }
+            Operation::Count => Form::Count,
         }
     }
+}
+
+/// The form an operation's output is read in (`DEVELOPMENT.md`, «The output forms»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// Records: the list form for [`Shape::List`], the properties form for
+    /// [`Shape::Single`].
+    Records(Shape),
+    /// The count form: one line holding a non-negative whole number.
+    Count,
 }
 
 /// The variants of an entry: one for v6 and v7 alike, one per major version, `None` where
@@ -427,7 +444,7 @@ struct Entry {
     class: MenuClass,
     variants: Variants,
     /// Whether the menu has listing: every menu but `/system/backup`, which the device
-    /// cannot print.
+    /// cannot print, and `/ip/firewall/connection`, which is counted only.
     lists: bool,
     /// The read operations the menu has beyond listing.
     operations: &'static [Operation],
@@ -1370,20 +1387,26 @@ const CATALOGUE: &[Entry] = &[
         BRIDGE_VLAN_FIELDS,
     ),
     allowable(Menu::IpArp, "/ip/arp", Shape::List, &[], ARP_FIELDS),
-    allowable(
-        Menu::IpRoute,
-        "/ip/route",
-        Shape::List,
-        &[],
-        IP_ROUTE_FIELDS,
-    ),
-    allowable(
-        Menu::Ipv6Route,
-        "/ipv6/route",
-        Shape::List,
-        &["ipv6"],
-        IPV6_ROUTE_FIELDS,
-    ),
+    Entry {
+        operations: &[Operation::Count],
+        ..allowable(
+            Menu::IpRoute,
+            "/ip/route",
+            Shape::List,
+            &[],
+            IP_ROUTE_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::Count],
+        ..allowable(
+            Menu::Ipv6Route,
+            "/ipv6/route",
+            Shape::List,
+            &["ipv6"],
+            IPV6_ROUTE_FIELDS,
+        )
+    },
     allowable(
         Menu::IpNeighbor,
         "/ip/neighbor",
@@ -1454,6 +1477,18 @@ const CATALOGUE: &[Entry] = &[
             WIFI_REGISTRATION_FIELDS,
         )),
     ),
+    // `/ip/firewall/connection` is counted only, never listed.
+    Entry {
+        lists: false,
+        operations: &[Operation::Count],
+        ..allowable(
+            Menu::IpFirewallConnection,
+            "/ip/firewall/connection",
+            Shape::List,
+            &[],
+            &[],
+        )
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -1534,6 +1569,7 @@ impl Menu {
         Menu::IpDhcpServerLease,
         Menu::InterfaceWirelessRegistrationTable,
         Menu::InterfaceWifiRegistrationTable,
+        Menu::IpFirewallConnection,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -1689,8 +1725,9 @@ impl Menu {
     /// The command the crate sends to list the menu, exactly as it is sent; `Some` for
     /// every menu, the floor menus included, which the open policy reads
     /// ([`Policy::all_free`](crate::Policy::all_free)), but `None` for `/system/backup`,
-    /// which the device cannot print, and which has no read under any policy. Under a filter
-    /// a floor menu is refused before its command is used.
+    /// which the device cannot print, and which has no read under any policy, and for
+    /// `/ip/firewall/connection`, which is counted only. Under a filter a floor menu is
+    /// refused before its command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
@@ -1814,10 +1851,9 @@ mod tests {
         for menu in Menu::ALL {
             match menu.command() {
                 Some(command) => assert!(!command.contains('\n') && !command.contains('\r')),
-                None => assert_eq!(
-                    *menu,
-                    Menu::SystemBackup,
-                    "only /system/backup has no command"
+                None => assert!(
+                    [Menu::SystemBackup, Menu::IpFirewallConnection].contains(menu),
+                    "only /system/backup and /ip/firewall/connection have no command"
                 ),
             }
         }
@@ -2078,6 +2114,32 @@ mod inspect_trees {
             "the catalogue and the saved trees differ:\n{}",
             found.join("\n")
         );
+    }
+
+    /// Counting is checked as `print` with `count-only`: a saved tree whose `/ip/route` `print`
+    /// lacks the argument fails the check.
+    #[test]
+    fn the_check_holds_counting_to_print_count_only() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        let print = "command /ip/route print ";
+        let without: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with(print) {
+                    line.replace(" count-only", "")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_ne!(without, text.trim_end());
+        let (found, _) = differences(&Tree::parse(name, &without));
+        assert_eq!(found, ["/ip/route: print has no argument count-only"]);
+        let (found, _) = differences(&Tree::parse(name, &text));
+        assert!(found.is_empty(), "{found:?}");
     }
 
     /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue

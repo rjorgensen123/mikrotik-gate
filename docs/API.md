@@ -130,6 +130,7 @@ pub enum Menu {
     RoutingOspfNeighbor, RoutingBgpSession, SystemHealth,
     SystemResourceCpu, IpDhcpServerLease,
     InterfaceWirelessRegistrationTable, InterfaceWifiRegistrationTable,
+    IpFirewallConnection,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -148,7 +149,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // Some for every menu but SystemBackup
+    pub fn command(self) -> Option<String>;             // None for SystemBackup and IpFirewallConnection
 }
 impl Display for Menu; // the path
 ```
@@ -210,6 +211,7 @@ impl Display for Branch;
 | `IpDhcpServerLease` | `/ip/dhcp-server/lease` | allowable | `List` | — | no |
 | `InterfaceWirelessRegistrationTable` | `/interface/wireless/registration-table` | allowable | `List` | `wireless` | no |
 | `InterfaceWifiRegistrationTable` | v7 `/interface/wifi/registration-table`; none on v6 | allowable | `List` | `wifi` | no |
+| `IpFirewallConnection` | `/ip/firewall/connection` | allowable | `List` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -226,10 +228,11 @@ release. A policy names it or the exact menus, never `ALL`, which holds the floo
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
 secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
-so are the status and configuration menus from `SystemPackage` to
-`InterfaceWifiRegistrationTable`;
+so are the status and configuration menus from `SystemPackage` to `IpFirewallConnection`;
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
-bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
+bound on output applies to the whole table; both can be counted instead (§5).
+`IpFirewallConnection` is counted only, never listed: it has no listing, and no fields the
+catalogue knows. `IpNeighbor`'s values come from other devices.
 
 **`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -238,6 +241,8 @@ but for a menu whose entry differs by major version (below). Every menu has one,
 menu is refused before its command is used; the open policy reads it. `SystemBackup` has none:
 the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
+`IpFirewallConnection` has none either: it is counted only, and a request to list it is refused
+as `PolicyError::NotAllowed`, under every policy, before anything is sent.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
@@ -317,8 +322,11 @@ against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`),
 selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
 (`SelectionForMenuNotAllowed`), and its field names against the catalogue — a record selection
 by a secret field is `RecordSelectionOnSecretField`, a name the catalogue does not know for the
-menu `UnknownField` — and last every operation `allow_operation` names, against what the policy
-allows and the operations the catalogue gives the menu (`OperationNotAllowed`). A policy from
+menu `UnknownField` — then every operation `allow_operation` names, against what the policy
+allows and the operations the catalogue gives the menu (`OperationNotAllowed`), and last every
+menu the policy allows counting against its record selections: a count is of every record the
+device holds, so it would tell how many records the selection leaves out, and a filter that
+selects records in a menu and allows counting it is `CountUnderRecordSelection`. A policy from
 `build` or `deny_all` is a filter: every one has passed these
 rules. Under a filter `decide`
 refuses a floor menu as `RefusedByFloor`, before anything else.
@@ -336,19 +344,25 @@ and `secrets_shown` are every menu. It allows every operation the catalogue give
 **Named filters** (COMMANDS §7) take a group at a time. `named` returns a builder at
 `Access::ReadOnly`, filled from the catalogue when it is called, so it grows with the catalogue:
 `Named::Configuration` allows, as `allow` does, every catalogued menu that is not under the floor
-and has listing; `Named::Status` allows the same menus and, as `allow_operation` does, every
-operation beyond listing the catalogue gives each of them. The consumer narrows or extends it
+and has listing; `Named::Status` allows the same menus, and every other menu that is not under
+the floor and has an operation beyond listing — `IpFirewallConnection`, counted only — and, as
+`allow_operation` does, every operation beyond listing the catalogue gives each of them. A
+record selection in a menu `Named::Status` allows counting, `IpRoute` or `Ipv6Route`, fails to
+build with `CountUnderRecordSelection`. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
 it is `None` for a policy from `builder`, `deny_all` or `all_free`.
 
-**Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`; a
-branch allows listing its menus, nothing more. Any other operation is allowed by name with
+**Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`, where
+the menu has listing; a branch allows listing its menus, nothing more, so `Branch::Ip` gives
+`IpFirewallConnection` nothing. Any other operation is allowed by name with
 `allow_operation`, for one menu the policy also allows, named or by branch, and only where the
 catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface` and
 `Menu::InterfaceEthernet`, `Operation::MonitorTraffic` on `Menu::Interface`, `Operation::Monitor`
-on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`. `operations`
-reads them back for a menu, in catalogue order: listing when the policy allows the menu, then
+on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
+`Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`.
+`operations` reads them back for a menu, in catalogue order: listing when the policy allows the
+menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
 
@@ -366,7 +380,9 @@ item: `info` keeps `system,info`, not `information`. A selection that keeps no r
 records. Called again for the same menu, `select_fields` adds to the fields, and a record is kept
 when it meets every `select_records`. The order is fixed: parse, keep the selected records,
 remove the fields outside the selection, redact — in replies and in the records an error
-carries alike. The bound on output applies to the whole output the device sends. The open
+carries alike. The bound on output applies to the whole output the device sends. No selection
+applies to a count, which is of every record the device holds; a record selection in a menu the
+policy allows counting fails to build (`CountUnderRecordSelection`). The open
 policy and `deny_all` have no selections: `selected_fields` is `None` and `selected_records`
 empty for every menu.
 
@@ -504,7 +520,7 @@ version, `major` (§1); nothing was sent.
 ```rust
 pub const VERSION_COMMAND: &str = "/system resource print";
 
-#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves }
+#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count }
 
 pub struct Target { /* private; made only by Target::new */ }
 impl Target {
@@ -592,8 +608,9 @@ impl Facts {
      `Reply::Absent`;
   7. the form of the menu and the operation, parsed → `Reply::Records`, selected (§2) and
      redacted; or `Protocol` with the records that were complete before the failure. Statistics
-     are read in the list form, whatever the menu's shape, and monitoring once in the
-     properties form.
+     are read in the list form, whatever the menu's shape, monitoring once in the
+     properties form, and counting in the count form, whose one record is neither selected nor
+     redacted.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -628,12 +645,23 @@ the crate wipes it after the login, and `SecretString` is not `Clone`, so an app
 the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
-gives; every menu has it but `SystemBackup`, which has no read operation. `Operation::Stats` reads the menu's statistics, for the menus the
+gives; every menu has it but `SystemBackup`, which has no read operation, and
+`IpFirewallConnection`, which is counted only. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
 `print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
 `/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
 form is a `Protocol` error, never a reply. `Request::new(menu, operation)` names it; the policy
 must allow it (§2).
+
+**Counting**, `Operation::Count`, counts the records the device holds in the menu, for the menus
+the catalogue gives it — `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection` —
+with `print count-only` on the path: `/ip route print count-only`. Its output is read in the
+count form: exactly one line holding a non-negative whole number in ASCII digits, nothing before
+or after it. Empty output, a sign, a space or any other character, more than one line, or a
+number greater than `u64` holds is a `Protocol` error, never a reply. The reply is one record
+with one field, `count`, holding the digits as the device wrote them; it is never redacted, and
+no selection applies to it: the device counts every record it holds. `Request::new(menu,
+Operation::Count)` names it; the policy must allow it (§2).
 
 **Monitoring once** names its target, a `Target`, which the crate writes in double quotes where
 the catalogue puts it: `Operation::Monitor` on `Menu::InterfaceEthernet`, an Ethernet
@@ -861,6 +889,8 @@ The parser is crate-internal. It reads:
   a line to it, joined by a line feed;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
   optional `;;;` comment line;
+- **the count form** — exactly one line holding a non-negative whole number in ASCII digits, no
+  greater than `u64` holds, nothing before or after it;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
   optional ` (line <n> column <n>)`, as the whole output.
@@ -889,7 +919,7 @@ Anything else fails: a line it cannot place, an unclosed quote, an unknown escap
 number out of order, a field twice in a record, a legend that names a letter twice or holds more
 than 64 entries, output that does not end with a line end, and every control character but the
 line end. What a failure drops begins where the first unaccepted record began — in the
-properties form, at the output's start — and runs to the output's end.
+properties form and the count form, at the output's start — and runs to the output's end.
 
 ---
 
@@ -920,6 +950,7 @@ pub enum PolicyError {
     UnknownField(Menu, &'static str),              // the field a selection names
     RecordSelectionOnSecretField(Menu, &'static str),
     OperationNotAllowed(Menu, Operation), // allowed for a menu not allowed, or one without it
+    CountUnderRecordSelection(Menu), // counting allowed in a menu the policy selects records in
     RefusedByFloor(Menu),
     NotAllowed(Menu),
     RefusedForLevel(Menu), // a write under a read-only policy

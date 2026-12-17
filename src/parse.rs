@@ -2,7 +2,7 @@
 //! The strict parser for RouterOS console output. Crate-internal, and kept in this one
 //! module so the forms it reads can be adjusted without touching anything else.
 //!
-//! It reads two forms (`DEVELOPMENT.md` says why these two):
+//! It reads three forms (`DEVELOPMENT.md` says why these):
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
@@ -30,6 +30,9 @@
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
 //!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
 //!   before the first property is the record's comment.
+//! - **The count form**, `print count-only`: exactly one line holding a non-negative whole
+//!   number in ASCII digits, no greater than `u64` holds, nothing before or after it on the
+//!   line. It is read as one record with one field, `count`.
 //!
 //! And it recognises a small set of the console's own error lines
 //! ([`device_message`]).
@@ -1075,6 +1078,60 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
     Ok(Parsed {
         legend: Vec::new(),
         records: vec![record],
+    })
+}
+
+/// Read the count form: `print count-only`. The output is exactly one line holding a
+/// non-negative whole number in ASCII digits, nothing before or after it on the line; empty
+/// output, a sign, a space or any other character, a further line, or a number greater than
+/// `u64` holds fails. The one record has one field, `count`, holding the digits as the
+/// device wrote them.
+pub(crate) fn parse_count(out: &[u8]) -> Result<Parsed, Failure> {
+    let fail = |reason, line, stop| Failure {
+        reason,
+        accepted: Vec::new(),
+        at: 0,
+        line,
+        starts: Vec::new(),
+        stop,
+    };
+    let mut lines = Lines::new(out);
+    let (at, text) = match lines.next() {
+        None => return Err(fail("no count in the output: it is empty", 0, 0)),
+        Some(Err((reason, line, stop))) => return Err(fail(reason, line, stop)),
+        Some(Ok(line)) => line,
+    };
+    if let Some(next) = lines.next() {
+        let line = match next {
+            Ok((line, _)) | Err((_, line, _)) => line,
+        };
+        return Err(fail(
+            "more than one line in the output of a count",
+            line,
+            line,
+        ));
+    }
+    if text.is_empty() || !text.iter().all(u8::is_ascii_digit) {
+        return Err(fail(
+            "a count that is not a whole number in ASCII digits alone",
+            at,
+            at,
+        ));
+    }
+    // Only ASCII digits are left, so the text is UTF-8; `u64` refuses a number beyond it.
+    if std::str::from_utf8(text)
+        .ok()
+        .and_then(|digits| digits.parse::<u64>().ok())
+        .is_none()
+    {
+        return Err(fail("a count greater than u64 holds", at, at));
+    }
+    Ok(Parsed {
+        legend: Vec::new(),
+        records: vec![RawRecord {
+            fields: vec![("count".to_string(), text.to_vec())],
+            ..RawRecord::default()
+        }],
     })
 }
 

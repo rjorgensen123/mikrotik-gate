@@ -19,19 +19,22 @@
 //!   only by naming it.
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
-//! - **Operations per menu.** Allowing a menu allows listing it. Any other operation the
-//!   catalogue gives the menu — statistics for `/interface` and `/interface/ethernet`,
-//!   monitoring once for `/interface/ethernet`, `/interface` and `/interface/bonding` — is
-//!   allowed by name, for one menu the filter also allows
+//! - **Operations per menu.** Allowing a menu allows listing it, where the menu has listing.
+//!   Any other operation the catalogue gives the menu — statistics for `/interface` and
+//!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface` and
+//!   `/interface/bonding`, counting for `/ip/route`, `/ipv6/route` and
+//!   `/ip/firewall/connection` — is allowed by name, for one menu the filter also allows
 //!   ([`PolicyBuilder::allow_operation`]); a branch allows listing, nothing more. The open
 //!   policy allows every operation the catalogue gives.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
-//!   parsed: nothing goes on the command line. The open policy has none.
+//!   parsed: nothing goes on the command line. A count is of every record the device holds,
+//!   so no selection applies to it, and a filter that selects records in a menu cannot also
+//!   allow counting it. The open policy has none.
 //! - **Named filters.** [`Policy::named`] starts a read-only filter from a group at a
 //!   time — [`Named::Configuration`], listing every allowable menu, and [`Named::Status`],
-//!   that and every other operation the catalogue gives those menus. It is filled from the
+//!   that and every other operation the catalogue gives an allowable menu. It is filled from the
 //!   catalogue when it is called, is narrowed or extended like any builder, and is a filter:
 //!   the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
@@ -140,7 +143,8 @@ impl fmt::Display for Access {
 pub enum Named {
     /// Listing every catalogued menu that is not under the floor and has listing.
     Configuration,
-    /// Configuration, and every other operation the catalogue gives those menus.
+    /// Configuration, and every operation beyond listing the catalogue gives a menu that is
+    /// not under the floor, a menu without listing included.
     Status,
 }
 
@@ -221,9 +225,11 @@ impl Policy {
     ///
     /// - [`Named::Configuration`] allows, as [`PolicyBuilder::allow`] does, every catalogued
     ///   menu that is not under the floor and has listing.
-    /// - [`Named::Status`] allows the same menus, and on each, as
-    ///   [`PolicyBuilder::allow_operation`] does, every operation beyond listing the
-    ///   catalogue gives it.
+    /// - [`Named::Status`] allows the same menus, and every other menu that is not under the
+    ///   floor and has an operation beyond listing — `/ip/firewall/connection`, which is
+    ///   counted only —, and on each, as [`PolicyBuilder::allow_operation`] does, every
+    ///   operation beyond listing the catalogue gives it. With it, a record selection in a
+    ///   menu it allows counting fails to build ([`PolicyError::CountUnderRecordSelection`]).
     ///
     /// The consumer narrows or extends it with the builder's methods. It is a filter: the
     /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
@@ -245,17 +251,19 @@ impl Policy {
         };
         let mut builder = Policy::builder(Access::ReadOnly);
         builder.named = Some(named);
-        for menu in Menu::ALL
-            .iter()
-            .copied()
-            .filter(|m| !m.is_floor() && m.gives(Operation::List))
-        {
+        for menu in Menu::ALL.iter().copied().filter(|m| !m.is_floor()) {
+            let beyond: Vec<Operation> = menu
+                .operations()
+                .into_iter()
+                .filter(|op| *op != Operation::List)
+                .collect();
+            if !menu.gives(Operation::List) && !(status && !beyond.is_empty()) {
+                continue;
+            }
             builder = builder.allow(menu);
             if status {
-                for operation in menu.operations() {
-                    if operation != Operation::List {
-                        builder = builder.allow_operation(menu, operation);
-                    }
+                for operation in beyond {
+                    builder = builder.allow_operation(menu, operation);
                 }
             }
         }
@@ -368,7 +376,8 @@ impl Policy {
     }
 
     /// The operations the policy allows on `menu`, in catalogue order: listing when it allows
-    /// the menu, and the operations beyond it the policy names for the menu. Under the open
+    /// the menu and the menu has listing, and the operations beyond it the policy names for
+    /// the menu. Under the open
     /// policy, every operation the catalogue gives the menu; empty when the policy does not
     /// allow the menu.
     pub fn operations(&self, menu: Menu) -> Vec<Operation> {
@@ -616,12 +625,14 @@ impl PolicyBuilder {
     }
 
     /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
-    /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], or monitoring once:
+    /// [`Menu::Interface`] and [`Menu::InterfaceEthernet`], monitoring once:
     /// [`Operation::Monitor`] on [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
-    /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`]. `menu` must be one the policy allows, named or in a branch, and
+    /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], or [`Operation::Count`] on
+    /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`]. `menu` must be one the policy allows, named or in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
-    /// [`PolicyError::OperationNotAllowed`]. Allowing a menu, or a branch, allows listing,
-    /// and nothing more.
+    /// [`PolicyError::OperationNotAllowed`]. Counting a menu the policy selects records in
+    /// fails with [`PolicyError::CountUnderRecordSelection`]. Allowing a menu, or a branch,
+    /// allows listing, and nothing more.
     pub fn allow_operation(mut self, menu: Menu, operation: Operation) -> Self {
         self.operations.push((menu, operation));
         self
@@ -646,8 +657,9 @@ impl PolicyBuilder {
     /// record without the field is not kept.
     /// A selection that keeps no record gives an empty reply. `menu` must be one the policy
     /// allows, and `field` one of its [`Menu::ordinary_fields`]: a selection on a secret
-    /// field fails to build. Called again for the same menu, a record is kept when it meets
-    /// every selection.
+    /// field fails to build, and so does one in a menu the policy allows counting
+    /// ([`PolicyError::CountUnderRecordSelection`]). Called again for the same menu, a record
+    /// is kept when it meets every selection.
     pub fn select_records(mut self, menu: Menu, field: &'static str, values: &[&str]) -> Self {
         self.record_selections.push((
             menu,
@@ -662,7 +674,9 @@ impl PolicyBuilder {
     /// floor, every menu secrets are shown for against the floor and against what the
     /// policy allows, then every selection: its menu against the floor and against what the policy allows, and its field names
     /// against the catalogue; then every operation: its menu against what the policy allows,
-    /// and against the operations the catalogue gives it.
+    /// and against the operations the catalogue gives it; last, every menu the policy allows
+    /// counting against its record selections: a filter that selects records in a menu and
+    /// allows counting it fails with [`PolicyError::CountUnderRecordSelection`].
     pub fn build(self) -> Result<Policy, PolicyError> {
         if let Some(menu) = self.menus.iter().find(|m| m.is_floor()) {
             return Err(PolicyError::FloorMenuNamed(*menu));
@@ -747,6 +761,16 @@ impl PolicyBuilder {
             .find(|(menu, operation)| !policy.allows(*menu) || !menu.gives(*operation))
         {
             return Err(PolicyError::OperationNotAllowed(*menu, *operation));
+        }
+        // A count is of every record the device holds: under a record selection it would
+        // tell how many records the selection leaves out.
+        if let Some((menu, _)) = self.operations.iter().find(|(menu, operation)| {
+            *operation == Operation::Count
+                && selections
+                    .get(menu)
+                    .is_some_and(|selection| !selection.records.is_empty())
+        }) {
+            return Err(PolicyError::CountUnderRecordSelection(*menu));
         }
         // Each menu's operations beyond listing, once each, in catalogue order.
         let mut operations: BTreeMap<Menu, Vec<Operation>> = BTreeMap::new();

@@ -1173,6 +1173,52 @@ field /interface/wifi/registration-table tx-rate
 field /interface/wifi/registration-table tx-rate-per-link
 field /interface/wifi/registration-table uptime
 field /interface/wifi/registration-table vlan-id
+path /ip/firewall/connection
+command /ip/firewall/connection export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/firewall/connection find where
+command /ip/firewall/connection get as-string as-string-value number value-name
+command /ip/firewall/connection print append as-value brief comments count-only detail file from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/firewall/connection remove numbers
+field /ip/firewall/connection about
+field /ip/firewall/connection assured
+field /ip/firewall/connection confirmed
+field /ip/firewall/connection connection-mark
+field /ip/firewall/connection connection-type
+field /ip/firewall/connection dst-address
+field /ip/firewall/connection dst-port
+field /ip/firewall/connection dstnat
+field /ip/firewall/connection dying
+field /ip/firewall/connection expected
+field /ip/firewall/connection fasttrack
+field /ip/firewall/connection gre-key
+field /ip/firewall/connection gre-protocol
+field /ip/firewall/connection gre-version
+field /ip/firewall/connection hw-offload
+field /ip/firewall/connection icmp-code
+field /ip/firewall/connection icmp-id
+field /ip/firewall/connection icmp-type
+field /ip/firewall/connection orig-bytes
+field /ip/firewall/connection orig-fasttrack-bytes
+field /ip/firewall/connection orig-fasttrack-packets
+field /ip/firewall/connection orig-packets
+field /ip/firewall/connection orig-rate
+field /ip/firewall/connection protocol
+field /ip/firewall/connection repl-bytes
+field /ip/firewall/connection repl-fasttrack-bytes
+field /ip/firewall/connection repl-fasttrack-packets
+field /ip/firewall/connection repl-packets
+field /ip/firewall/connection repl-rate
+field /ip/firewall/connection reply-dst-address
+field /ip/firewall/connection reply-dst-port
+field /ip/firewall/connection reply-src-address
+field /ip/firewall/connection reply-src-port
+field /ip/firewall/connection seen-reply
+field /ip/firewall/connection src-address
+field /ip/firewall/connection src-port
+field /ip/firewall/connection srcnat
+field /ip/firewall/connection tcp-state
+field /ip/firewall/connection timeout
+field /ip/firewall/connection uses-helper
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers

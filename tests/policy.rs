@@ -470,6 +470,63 @@ fn the_open_policy_has_no_read_of_the_backup_menu() {
     );
 }
 
+/// `/ip/firewall/connection` is counted only: a filter that allows it, with counting, refuses
+/// a request to list it before anything is sent, as the open policy does.
+#[test]
+fn the_connection_table_is_counted_and_never_listed() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpFirewallConnection)
+        .allow_operation(Menu::IpFirewallConnection, Operation::Count)
+        .build()
+        .unwrap();
+    assert_eq!(
+        policy.operations(Menu::IpFirewallConnection),
+        [Operation::Count]
+    );
+    assert_eq!(Menu::IpFirewallConnection.command(), None);
+    for policy in [policy, Policy::all_free(Access::ReadOnly).unwrap()] {
+        assert_eq!(
+            policy.authorize(Request::list(Menu::IpFirewallConnection)),
+            Err(PolicyError::NotAllowed(Menu::IpFirewallConnection))
+        );
+        assert_eq!(
+            policy
+                .authorize(Request::new(Menu::IpFirewallConnection, Operation::Count))
+                .unwrap()
+                .command()
+                .as_str(),
+            "/ip firewall connection print count-only"
+        );
+    }
+}
+
+/// A filter that selects records in a menu and allows counting it fails to build: the count
+/// would tell how many records the selection leaves out.
+#[test]
+fn counting_under_a_record_selection_fails_to_build() {
+    let built = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpRoute)
+        .allow_operation(Menu::IpRoute, Operation::Count)
+        .select_records(Menu::IpRoute, "routing-table", &["main"])
+        .build();
+    assert_eq!(
+        built,
+        Err(PolicyError::CountUnderRecordSelection(Menu::IpRoute))
+    );
+    assert!(
+        built
+            .unwrap_err()
+            .to_string()
+            .contains("the policy selects records in /ip/route and allows counting it")
+    );
+    assert_eq!(
+        Policy::named(Named::Status)
+            .select_records(Menu::IpRoute, "routing-table", &["main"])
+            .build(),
+        Err(PolicyError::CountUnderRecordSelection(Menu::IpRoute))
+    );
+}
+
 /// The open policy allows every operation the catalogue gives, and no other.
 #[test]
 fn the_open_policy_gives_statistics() {
@@ -707,7 +764,16 @@ fn the_status_filter_also_holds_the_status_operations() {
     let policy = Policy::named(Named::Status).build().unwrap();
     assert_eq!(policy.access(), Access::ReadOnly);
     assert_eq!(policy.named_filter(), Some(Named::Status));
-    assert_eq!(policy.allowed(), listable_allowable_menus());
+    // Every allowable menu with listing, and `/ip/firewall/connection`, which is counted only.
+    let mut status_menus = listable_allowable_menus();
+    status_menus.push(Menu::IpFirewallConnection);
+    status_menus.sort();
+    assert_eq!(policy.allowed(), status_menus);
+    assert_eq!(
+        policy.operations(Menu::IpFirewallConnection),
+        [Operation::Count]
+    );
+    assert!(policy.operations(Menu::IpRoute).contains(&Operation::Count));
     assert!(
         policy
             .operations(Menu::Interface)

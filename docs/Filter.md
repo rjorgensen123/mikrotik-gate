@@ -50,6 +50,7 @@ under `ReadOnly`, and it is never silently downgraded.
 | A selection names a field the catalogue knows for the menu | `PolicyError::UnknownField`, at build |
 | Records are selected by an ordinary field, never a secret one | `PolicyError::RecordSelectionOnSecretField`, at build |
 | An operation beyond listing is allowed only for a menu the policy allows, and only where the catalogue gives it | `PolicyError::OperationNotAllowed`, at build |
+| A menu the policy selects records in is not also counted: the count would tell how many records the selection leaves out | `PolicyError::CountUnderRecordSelection`, at build |
 
 RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
@@ -81,7 +82,9 @@ let policy = Policy::named(Named::Status)   // a group at a time, read-only
 
 A named filter takes a group at a time. `Named::Configuration` allows listing every catalogued
 menu that is not under the floor; `Named::Status` allows the same, and every other operation the
-catalogue gives those menus. Both are read-only, and filled from the catalogue when
+catalogue gives a menu that is not under the floor, so it also allows `/ip/firewall/connection`,
+which is counted only. A record selection in a menu `Named::Status` counts, `/ip/route` or
+`/ipv6/route`, fails to build. Both are read-only, and filled from the catalogue when
 `Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
 narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
 hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
@@ -100,22 +103,27 @@ let policy = Policy::builder(Access::ReadOnly)
 ```
 
 The catalogue says which read operations each menu has: listing, which every menu has but
-`/system/backup`, which the device cannot print and which has no read under any policy,
-statistics for `/interface` and `/interface/ethernet` (`print stats-detail without-paging`), and
-monitoring once, which
+`/system/backup`, which the device cannot print and which has no read under any policy, and
+`/ip/firewall/connection`, which is counted only, statistics for `/interface` and
+`/interface/ethernet` (`print stats-detail without-paging`), monitoring once, which
 names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<name>" once`),
 `Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
-`Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`).
+`Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`), and
+counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`
+(`print count-only`).
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.
-- **A branch allows listing its menus**, nothing more.
+- **A branch allows listing its menus**, nothing more: `Branch::Ip` gives
+  `/ip/firewall/connection` nothing.
 - **The open policy** allows every operation the catalogue gives each menu.
 - **A request for an operation the policy does not allow** is refused like a menu it does not
   allow, `PolicyError::NotAllowed`, before anything is sent.
 - **A request for an operation that names a target, without one**, is refused,
   `PolicyError::TargetMissing`, before anything is sent.
-- The selections and redaction apply to a statistics or monitoring reply as to a listing.
+- The selections and redaction apply to a statistics or monitoring reply as to a listing. A count
+  is of every record the device holds: no selection applies to it, it is never redacted, and a
+  filter that selects records in a menu cannot also count it.
 
 ## Selecting fields and records
 

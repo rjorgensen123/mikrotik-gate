@@ -17,7 +17,7 @@
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
 
-use crate::catalogue::{Menu, Platform, Shape, Variant};
+use crate::catalogue::{Form, Menu, Platform, Shape, Variant};
 use crate::error::{
     ConfigError, DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError,
     TransportError,
@@ -92,9 +92,12 @@ impl Facts {
 }
 
 /// A read operation, one the catalogue gives the menu: listing, which every menu has but
-/// `/system/backup`, which has none, statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —, and monitoring once, which
-/// names its target ([`Target`]): `/interface/ethernet`, `/interface` and
-/// `/interface/bonding`. A filter's selections then narrow what is returned. These are the
+/// `/system/backup`, which has none, and `/ip/firewall/connection`, which is counted only,
+/// statistics, for the menus the catalogue names — `/interface` and `/interface/ethernet` —,
+/// monitoring once, which names its target ([`Target`]): `/interface/ethernet`, `/interface`
+/// and `/interface/bonding`, and counting, for `/ip/route`, `/ipv6/route` and
+/// `/ip/firewall/connection`. A filter's selections then narrow what is returned, but for a
+/// count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but its target, and a write goes through
 /// [`Session::write`], not an operation:
 ///
@@ -118,6 +121,11 @@ pub enum Operation {
     /// Read a bond's members once: `monitor-slaves bond="<name>" once`, read in the
     /// properties form. It names its target; [`Request::monitor_slaves`] makes the request.
     MonitorSlaves,
+    /// Count the records the device holds in the menu: `print count-only`, read in the count
+    /// form, one line holding a whole number. The reply is one record with one field,
+    /// `count`, holding the digits as the device wrote them; it is never redacted, and no
+    /// selection applies to it.
+    Count,
 }
 
 impl Operation {
@@ -129,13 +137,14 @@ impl Operation {
             Operation::Monitor => "monitor",
             Operation::MonitorTraffic => "monitor-traffic",
             Operation::MonitorSlaves => "monitor-slaves",
+            Operation::Count => "counting",
         }
     }
 
     /// Whether the operation names a target.
     pub(crate) fn takes_target(self) -> bool {
         match self {
-            Operation::List | Operation::Stats => false,
+            Operation::List | Operation::Stats | Operation::Count => false,
             Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => true,
         }
     }
@@ -334,7 +343,8 @@ impl Authorized {
     /// 6. an exit status other than 0 is a `Protocol` error that names the status, never
     ///    records and never [`Reply::Absent`];
     /// 7. the form of the menu and the operation is parsed into [`Reply::Records`] — the
-    ///    list form for statistics, the properties form for monitoring once —, or a
+    ///    list form for statistics, the properties form for monitoring once, the count form
+    ///    for counting, whose one record is neither selected nor redacted —, or a
     ///    `Protocol` error with the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
@@ -348,7 +358,7 @@ impl Authorized {
         let reply = interpret(
             menu,
             self.variant,
-            self.variant.shape_for(self.operation),
+            self.variant.form_for(self.operation),
             output,
             self.show_secrets,
             &self.selection,
@@ -575,18 +585,18 @@ enum Selected<'a> {
 /// redacted under `show_secrets`.
 fn select<'a>(
     output: &'a Output,
-    menu: Option<(Menu, &Variant, Shape)>,
+    menu: Option<(Menu, &Variant, Form)>,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Selected<'a>, GateError> {
-    let variant = menu.map(|(_, variant, shape)| (variant, shape));
+    let variant = menu.map(|(_, variant, form)| (variant, form));
     let menu = menu.map(|(menu, _, _)| menu);
     let total = output.stdout.len() + output.stderr.len();
     match output.end {
         OutputEnd::Complete => {}
         OutputEnd::TimedOut { op, limit } => {
             let (records, at) = match variant {
-                Some((variant, Shape::List)) if output.stderr.is_empty() => {
+                Some((variant, Form::Records(Shape::List))) if output.stderr.is_empty() => {
                     let (raw, at) = parse::parse_list_prefix(&output.stdout);
                     (redact_all(variant, raw, show_secrets, selection), at)
                 }
@@ -738,20 +748,21 @@ fn read_version(command: &Command, output: Output) -> Result<(String, Option<Str
     Ok((version, architecture))
 }
 
-/// A request's output for `menu`, read through the parser in the form `shape` by `variant`,
+/// A request's output for `menu`, read through the parser in the form `form` by `variant`,
 /// the catalogue entry read for the device's version and platform, and redacted: a reply, or an
-/// error that carries only what the parser accepted.
+/// error that carries only what the parser accepted. A count is neither selected nor
+/// redacted.
 fn interpret(
     menu: Menu,
     variant: &Variant,
-    shape: Shape,
+    form: Form,
     output: Output,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Reply, GateError> {
     let text = match select(
         &output,
-        Some((menu, variant, shape)),
+        Some((menu, variant, form)),
         show_secrets,
         selection,
     )? {
@@ -767,16 +778,20 @@ fn interpret(
             return Err(device_error(Some(menu), message));
         }
     };
-    let parsed = match shape {
-        Shape::List => parse::parse_list(text),
-        Shape::Single => parse::parse_single(text),
+    let parsed = match form {
+        Form::Records(Shape::List) => parse::parse_list(text),
+        Form::Records(Shape::Single) => parse::parse_single(text),
+        Form::Count => parse::parse_count(text),
     };
     match parsed {
-        Ok(parsed) => Ok(Reply::Records(Records::new(
-            menu,
-            redact_all(variant, parsed.records, show_secrets, selection),
-            parsed.legend,
-        ))),
+        Ok(parsed) => {
+            let records = if form == Form::Count {
+                parsed.records.into_iter().map(Record::count).collect()
+            } else {
+                redact_all(variant, parsed.records, show_secrets, selection)
+            };
+            Ok(Reply::Records(Records::new(menu, records, parsed.legend)))
+        }
         Err(failure) => {
             // Structure shows only on the lines the parser accepted, with only the
             // catalogue's own field names for this menu and the reply's own flag letters;
@@ -785,7 +800,7 @@ fn interpret(
             let mut names: Vec<&str> = variant.ordinary_fields().to_vec();
             names.extend(&secrets);
             let allow = parse::ShapeAllow {
-                list: shape == Shape::List,
+                list: form == Form::Records(Shape::List),
                 names,
                 secret_names: secrets,
                 secret_bearing: variant.is_secret_bearing(),

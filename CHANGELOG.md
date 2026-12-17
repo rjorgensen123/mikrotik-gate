@@ -117,6 +117,15 @@ Every notable change to this crate is recorded here. The format follows
   comma-separated value holds the selected value, or one of the values, as one whole item.
   `/log` `topics` is the first, so `select_records(Menu::Log, "topics", &["info"])` keeps the
   log by topic. `describe` writes such a selection as `topics holds "info"`.
+- Counting, `Operation::Count`, a status operation: `print count-only`, read in the count form,
+  one line holding a non-negative whole number in ASCII digits; anything else is a protocol
+  error. The reply is one record with one field, `count`, never redacted, and no selection
+  applies to it. It is given for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`
+  (`Menu::IpFirewallConnection`, allowable, outside the inventory set, not secret-bearing),
+  which is counted only and never listed. A filter that selects records in a menu and allows
+  counting it fails to build with `PolicyError::CountUnderRecordSelection`: the count would tell
+  how many records the selection leaves out. `Named::Status` covers every menu with a status
+  operation, `/ip/firewall/connection` included.
 
 ### Changed
 

@@ -94,13 +94,14 @@ parser's failure:
 ## The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
-as a stable machine format, and `:serialize` exists only from 7.13. The crate reads two:
+as a stable machine format, and `:serialize` exists only from 7.13. The crate reads three:
 
 | Shape | Command | Form |
 |---|---|---|
 | `List` | `/<path with spaces> print detail without-paging` | the list form |
 | `Single` | `/<path with spaces> print` | the properties form |
 | version read | `/system resource print` | the properties form |
+| counting | `/<path with spaces> print count-only` | the count form |
 
 Why these:
 
@@ -164,7 +165,14 @@ How the list form is read (`parse::parse_list`):
 - Control characters other than the line end (`\n`, or `\r\n`) fail the reply, terminal escape
   sequences included; output must end with a line end.
 
-Reading either form takes time in proportion to the output: each byte is looked at a bounded
+How the count form is read (`parse::parse_count`): the output is exactly one line, ended as in the
+list form, holding a non-negative whole number in ASCII digits and nothing before or after it.
+Empty output, a sign, a space or any other character, a further line, or a number greater than
+`u64` holds fails the reply. It is read as one record with one field, `count`, the digits as the
+device wrote them; the record is neither selected nor redacted, since the device counts every
+record it holds.
+
+Reading any form takes time in proportion to the output: each byte is looked at a bounded
 number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned
 once, and each record's duplicate check is its own — and the output is bounded by
 `MAX_OUTPUT_BYTES`, so parsing has no time limit of its own.
@@ -249,7 +257,7 @@ not cover it.
 
 What each test file covers:
 
-- `tests/read.rs` — the list and properties forms, the data points on v6 and v7 (each
+- `tests/read.rs` — the list, properties and count forms, the data points on v6 and v7 (each
   `/system resource` sample as one record, with its `version`), quoting and escapes, wrapped
   lines and a wrapped legend, the absent-menu rule, hostile and truncated output as errors
   without device text, the records a failure or a timeout hands back (a record is complete
@@ -324,7 +332,8 @@ against trees saved from it, one file per RouterOS version and platform in `test
 version and platform, as a session would, and checks it: the path is in the tree, or the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
-`without-paging` for a list, `monitor-slaves` with `bond` and `once`, …). It fails with every
+`without-paging` for a list, `print` with `count-only` for counting, `monitor-slaves` with `bond`
+and `once`, …). It fails with every
 such difference it finds. The fields the catalogue knows are the union over versions and
 platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
 test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;

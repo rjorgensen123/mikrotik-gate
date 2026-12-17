@@ -187,6 +187,24 @@ impl Record {
             fields,
         }
     }
+
+    /// A record of the count form from what the parser accepted: its one field, `count`, is
+    /// the device's own number, a field the crate knows, and it is never redacted.
+    pub(crate) fn count(raw: RawRecord) -> Record {
+        Record {
+            flags: raw.flags,
+            comment: raw.comment.map(Value::Bytes),
+            fields: raw
+                .fields
+                .into_iter()
+                .map(|(name, bytes)| Field {
+                    name,
+                    value: Value::Bytes(bytes),
+                    known: true,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// One entry of the device's flag legend: a letter and what the device says it means.

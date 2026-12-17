@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use common::*;
 use mikrotik_gate::{
-    Absence, DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, OutputEnd, Reply, Value,
+    Absence, Access, DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, Operation, Output,
+    OutputEnd, Policy, Reply, Request, Value,
 };
 
 const DATA_POINTS: &[Menu] = &[
@@ -179,6 +180,63 @@ Flags: X - disabled, R - radius, D - dynamic, B - blocked \r
     assert_eq!(records(&reply)[0].flags(), "D");
     assert_eq!(records(&reply)[0].text("host-name"), Some("example"));
     assert!(reply.records().unwrap().unknown_fields().is_empty());
+}
+
+/// The count of `/ip/route`, CONSTRUCTED `text`, read as the session reads it.
+fn count_routes(text: &str) -> Result<Reply, GateError> {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpRoute)
+        .allow_operation(Menu::IpRoute, Operation::Count)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::new(Menu::IpRoute, Operation::Count))
+        .unwrap();
+    assert_eq!(authorized.command().as_str(), "/ip route print count-only");
+    let output = Output::new(
+        authorized.command(),
+        text.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    authorized.read(output)
+}
+
+/// CONSTRUCTED: `/ip route print count-only` reads in the count form, one record with one
+/// field, `count`, the digits as the device wrote them.
+#[test]
+fn a_count_reads_as_one_record() {
+    let reply = count_routes("1234\r\n").unwrap();
+    assert_eq!(records(&reply).len(), 1);
+    assert_eq!(records(&reply)[0].fields().len(), 1);
+    assert_eq!(records(&reply)[0].text("count"), Some("1234"));
+    assert!(reply.records().unwrap().unknown_fields().is_empty());
+}
+
+/// CONSTRUCTED: anything but one line holding a whole number no greater than `u64` holds is
+/// a `Protocol` error: empty output, a sign, a space inside, two lines, 21 digits.
+#[test]
+fn a_count_in_another_form_fails() {
+    let not_digits = "a count that is not a whole number in ASCII digits alone";
+    for (text, detail) in [
+        ("", "no count in the output: it is empty"),
+        ("-1\r\n", not_digits),
+        ("12 34\r\n", not_digits),
+        (
+            "12\r\n34\r\n",
+            "more than one line in the output of a count",
+        ),
+        (
+            "100000000000000000000\r\n",
+            "a count greater than u64 holds",
+        ),
+    ] {
+        match count_routes(text) {
+            Err(GateError::Protocol(e)) => assert_eq!(e.detail, detail, "{text:?}"),
+            other => panic!("{text:?}: expected a Protocol error, got {other:?}"),
+        }
+    }
 }
 
 /// The console cuts a value longer than the line inside a token: the line is full, and the
