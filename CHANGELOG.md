@@ -6,7 +6,7 @@ Every notable change to this crate is recorded here. The format follows
 
 > **Note:** before 1.0 the API can change between minor versions.
 
-## [Unreleased]
+## [0.2.0-rc3]
 
 ### Fixed
 
