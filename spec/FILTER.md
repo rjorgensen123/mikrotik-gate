@@ -229,6 +229,8 @@ in (section 13):
 | `/log` | yes: `message` | no | `message` is free text, and treated as secret |
 | `/ip/route`, `/ipv6/route` | no | `/ipv6/route` (`ipv6`) | |
 | `/routing/ospf/neighbor` | no | to be established | |
+| `/routing/bgp/session` (v7) | no | not on v6: the entry for v6 is `/routing/bgp/peer` | |
+| `/routing/bgp/peer` (v6) | yes: `tcp-md5-key` | not on v7: the entry for v7 is `/routing/bgp/session` | |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in

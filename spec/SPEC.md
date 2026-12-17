@@ -345,7 +345,8 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   included [DP §2]. The rest is discarded: none of its values is returned or logged; a failed
   version read carries only the masked shape of the output, or the console's recognised error
   line (section 9.2). This is the one read the crate makes that the consumer did not request. It
-  is needed because the commands the crate builds may differ between versions (section 6.3). If
+  is needed because the commands the crate builds may differ between versions (sections 6.2,
+  6.3). If
   it fails, the session does not open.
 - **Time limits are the consumer's to set**, and are real: for connecting, for each request, and
   for the session as a whole, with an absolute ceiling. A value outside a sane range is refused,
@@ -400,6 +401,18 @@ The crate keeps its own catalogue of menus. Each entry says:
   (FILTER §6);
 - whether the menu may be absent on some versions or platforms, and if so, which path word is the
   one that may be missing (section 6.6).
+
+**An entry per major version where the device differs.** Where a menu's path or output form
+differs between v6 and v7, the entry holds one for each major version, and the menu is the same
+typed value to the consumer. The session chooses by the major version it read at open (section
+5.7); the consumer does not choose, and the crate never maps one version's menu onto the other's
+by guessing. Each path is classified on its own (FILTER §5), since the fields differ with it.
+
+- **A menu that does not exist on the device's major version** is not sent, and gives the absent
+  outcome (section 6.6), which says that the version is why and names it.
+- **When the session cannot tell the major version**, a menu whose entry differs by version is not
+  sent: the request fails, rather than send one version's command to a device of the other.
+- Finer distinctions, by minor version or by platform, are added when a menu needs them.
 
 The catalogue grows release by release towards the long-term direction (section 12.1); every new
 entry is classified when it is added. The catalogue is public: a consumer can read it, with each
@@ -484,6 +497,9 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   v6 and v7.
 - **Every other "bad command" is an error** — a device error if its form is established, a
   protocol error otherwise. Output that is none of the known cases is never read as "absent".
+- **It is also given, without asking the device, for a menu the catalogue does not hold for the
+  device's major version** (section 6.2). The outcome then says that the version is why, and
+  names it; an absent outcome from the device's error says that the device answered so.
 - How the outcome is expressed is the developer's choice; the requirement is that it cannot be
   mistaken for an empty result.
 
@@ -785,10 +801,11 @@ classified in FILTER §5. These are allowable, outside the inventory set:
 | `/ip/route`, `/ipv6/route` | The routing tables | Can be large; the bound on output applies (section 6.8). `/ipv6/route` may be absent (`ipv6`) |
 | `/ip/neighbor` | Neighbours found by discovery | Values come from other devices |
 | `/routing/ospf/neighbor` | OSPF neighbours | May be absent where routing is not installed; the word must be established |
+| BGP sessions | The BGP peers and the state of each session | One entry per major version: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6 (section 6.2) |
 
-Menus whose path differs between v6 and v7, BGP among them, and menus whose form differs between
-platforms, `/system/health` among them (a list of named values on v7 hardware, one record on v6
-and x86), wait for the catalogue per version (section 4.3).
+Menus whose form differs between platforms rather than versions, `/system/health` among them (a
+list of named values on v7 hardware, one record on v6 and x86), wait until the catalogue can
+tell platforms apart (section 6.2).
 
 ### 11.3 The example program
 
