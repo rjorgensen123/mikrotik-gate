@@ -58,7 +58,8 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   [bandwidth-test](https://manual.mikrotik.com/docs/cli-reference/tool/bandwidth-test/)), and that
   `once` makes a monitor run a single time
   ([scripting tips](https://manual.mikrotik.com/docs/developer-guides/scripting/scripting-tips-and-tricks/)).
-  An operation that has no bound the crate can set is not offered here (section 6).
+  An operation that never ends on its own is a stream, bounded and closed by the crate
+  (section 6).
 - **has a class**, which the policy judges: it reads only; it makes the device send or receive
   traffic; it changes the device's state; or it takes the device away for a while (a reboot).
 - **is established on v6 and v7** before it is offered: that it ends, what it touches, and the form
@@ -71,6 +72,29 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
 - **needs the device account to allow it**: `test` for `ping` and `traceroute`, `sniff` for
   `torch` [MI §8], `reboot` for rebooting, `write` for actions that change state; the
   documentation names each.
+
+## 2a. The output forms
+
+The parser reads two forms today, the list form and the properties form (SPEC §6.4). The
+operations here add three; each is read as strictly as those two (SPEC §6.4, §9.3), and a form
+that does not match is an error, never a guessed reply.
+
+| Form | What it looks like | Read as | Used by |
+|---|---|---|---|
+| **list**, **properties** | As SPEC §6.4 | Records | Listing, statistics, `monitor … once`, the status tables |
+| **count** | One line holding a non-negative whole number | One record with one field, `count` | `print count-only` |
+| **table** | A header line of column names, then one row per line with each value under its column, then an optional last line of `name=value` pairs | One record per row, its fields named by the header; the last line as one record of its own, the summary | `ping`, `traceroute`, the scans, `mac-scan`, `cable-test` |
+| **none** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
+
+- **A table is read by its header.** Each column begins where its name begins in the header line;
+  a row's value is the text under it, trimmed. A row with text outside every column, or a header
+  the catalogue does not expect for the operation, fails the reply.
+- **What the device redraws is not a form.** An operation whose output redraws the terminal —
+  cursor movement, clearing a line — is refused as a control sequence (SPEC §6.4), and is offered
+  only once a form for it is established. `torch` and `bandwidth-test` are expected to redraw; each
+  is offered when its output over an exec channel, with `duration=`, is shown to be one table.
+- **Each operation's form is established on v6 and v7**, with captured output as fixtures, before
+  it is offered (section 9); the catalogue names the form for each operation.
 
 ## 3. Status
 
@@ -127,6 +151,24 @@ it costs:
 | Shutting down | Takes the device away until someone powers it on |
 | Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is |
 
+**How an action is sent and what it returns.**
+
+- **The crate never answers a prompt.** Some actions ask for confirmation in the console
+  (`reboot`, `reset-configuration`). The crate sends no input after the command. An action is
+  offered only where the device runs it over an exec channel without a prompt, or where a
+  documented argument runs it without one; which, for each action, is established on v6 and v7.
+  A device that answers with a prompt is a refusal by the device, and the outcome says so;
+  nothing was done.
+- **Done** is the device ending the command with its success form (often nothing; section 2a).
+- **Refused** is the device's error in an established form.
+- **Unknown** is a command that got no answer it could read: the action may or may not have been
+  done, and a new session finds out.
+- **Sent, the device went away** is an action that takes the device away (rebooting), whose
+  connection ends after the command was sent and before an answer. The crate cannot tell that
+  from a connection that broke for another reason at the same moment, so the outcome says what
+  it knows — the command was sent, and the connection ended — and never claims that the device
+  rebooted. The consumer confirms it on a new session.
+
 An action has no inverse, so the dead-man restore of WRITE.md §11 cannot bring the device back from
 one. Under a filter, therefore: rebooting is allowed only by name, at the writing level; an action
 that can cut the management path with nothing to bring it back — releasing a DHCP lease, shutting
@@ -134,12 +176,28 @@ down — stays under the floor; renewing a lease is allowed by name. Resetting t
 installing and upgrading stay under the floor for every filter. The open policy can run them all;
 there the consumer chooses the risk (FILTER §7).
 
-## 6. Operations that never end
+## 6. Operations that never end: streams
 
-`log print follow`, `listen` and a monitor without `once` run until stopped
-([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply, and
-need a design of their own: how the consumer receives records as they come, how the stream is
-bounded and closed, and how the policy judges it. Until that design exists, they are not offered.
+`log print follow`, `listen`, `follow` and a monitor without `once` run until stopped
+([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply.
+
+- **A stream is an operation of its own**, allowed by name like any other (FILTER §8), and named
+  by none of the named filters but the open policy.
+- **The consumer receives records as they come.** Each record is read by the strict parser as
+  soon as it is whole, selected and redacted under the policy as a reply's record would be, and
+  handed over; nothing unparsed is ever handed over. A record the parser cannot read ends the
+  stream with an error.
+- **Every stream is bounded by the crate.** It ends at the first of: a duration the consumer
+  chooses within the crate's range, a number of records, the bound on output (SPEC §6.8), the
+  session's time limit, or the consumer closing it. The crate closes the channel when it ends, so
+  the device stops; the end says which bound ended it.
+- **One stream at a time, on its own channel.** While a stream is open, the session sends
+  nothing else; the stream's channel is closed before the next command's is opened, as a
+  cancelled read's is.
+- **How the records are handed over** — an iterator, a channel, a callback — is the developer's
+  choice; the requirement is that the consumer can stop at any record, and that stopping closes
+  the device's side.
+- `follow` on `/log` (`log print follow`) is the first stream: the log as it is written.
 
 ## 7. Named filters
 
@@ -180,12 +238,14 @@ Reading and status come before writing, and each group before the next:
    (FILTER §4.1).
 4. The actions that change state without risk (section 5), and with them the writing level.
 5. Writing (WRITE.md §15), and with it rebooting and renewing a lease.
-6. Operations that never end (section 6), when their design exists.
+6. Streams (section 6), starting with `log print follow`.
 
 ## 9. What must be established on devices
 
 For every operation, on v6 and v7: that it ends with the bound the crate sets; what it sends or
-changes; the form of its output; and the error forms when the target is wrong. In particular:
+changes; the form of its output (section 2a) and a captured example of it; and the error forms
+when the target is wrong. For every action: whether it prompts over an exec channel, and how it
+ends. For every stream: that closing the channel stops it on the device. In particular:
 whether `cable-test` interrupts the link; whether `torch` and the scans end with `duration=` on v6;
 what `check-for-updates` prints and whether it ends; and which status menus have `monitor`,
 `print stats-detail` and `print status`, on v6 and v7.

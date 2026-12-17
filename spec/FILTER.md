@@ -414,8 +414,9 @@ cannot be recognised by its name, and is returned. The crate's documentation say
 
 A request cannot name anything the crate does not know: menus and operations are typed catalogue
 values, and a request carries no arguments but a checked target value where the catalogue gives
-an operation one (SPEC §6.1). Operations that never end on their own,
-such as `listen` and `follow` [MI §3, §5], are among what it cannot express.
+an operation one (SPEC §6.1). Operations that never end on their own, such as `listen` and
+`follow` [MI §3, §5], are expressible only as streams, which the crate bounds and closes itself
+(COMMANDS §6).
 
 "Unclassified" therefore applies to device output: a form, an error or a line the strict parser
 cannot place. That is an error, and its unparsed text never reaches the consumer (SPEC §9.2). A

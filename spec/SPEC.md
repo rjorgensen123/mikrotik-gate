@@ -527,6 +527,9 @@ The choice of form is the developer's. The requirements on it:
 - **The implementation must establish the form on real devices** for each menu in the catalogue,
   and keep captured examples as test fixtures (section 10).
 
+The operations of COMMANDS.md add the count form, the table form and an empty reply
+(COMMANDS §2a), held to the same requirements.
+
 ### 6.5 Records
 
 A reply to a successful request is the menu path and the menu's records, in the order the device
@@ -987,8 +990,8 @@ menu (FILTER §8); the implementation must establish on v6 and v7 that each ends
 `once`, reads only, and gives the one-record form the parser reads. Statistics are section 6.3;
 selecting fields and records is section 6.9. Each new operation is classified like a
 menu: it must be shown to do what its class says and nothing else, and it terminates
-(COMMANDS §2). Operations that never end on
-their own, such as `listen` and `follow` [MI §3, §5], need their own design.
+(COMMANDS §2). Operations that never end on their own, such as `listen` and `follow` [MI §3, §5],
+are streams, which the crate bounds and closes itself (COMMANDS §6).
 
 Status beyond statistics and monitoring, diagnostics such as `ping` and `traceroute`, actions on
 the device's state, and the named filters are set out in [COMMANDS.md](COMMANDS.md).
