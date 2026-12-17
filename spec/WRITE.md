@@ -347,7 +347,8 @@ level allows every write the catalogue offers, on every menu the catalogue holds
 of section 10.3 and its menus included, and redacts nothing. What still holds under it is the
 form, not the access: the change is a typed value; a value is held to its form (section 7.2);
 the flow of section 6 — the before-state, the drift check, the verification, the outcome — runs as
-under a filter; and the operations of FILTER §4.1 stay inexpressible.
+under a filter; and what the catalogue does not offer as an operation (FILTER §4.1) stays
+inexpressible.
 
 **Under the open policy everything is free, and the crate does not hold the consumer's hand.** The
 consumer chooses what risk it takes: the dead-man restore is offered, and the consumer decides

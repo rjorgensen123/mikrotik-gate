@@ -127,7 +127,9 @@ through input that got too far. The protection sits below the thing that might b
 - **Menus beyond those section 11.2 names**: the menus of the five data points, and the three
   catalogued outside them. The long-term direction is to read everything (section 12.1).
 
-What is out of scope altogether is listed in section 13.
+What is out of scope altogether is listed in section 13. What came after 0.1.0, and the direction
+from here, is in sections 6.9 and 12, in [WRITE.md](WRITE.md) for writing, and in
+[COMMANDS.md](COMMANDS.md) for status, diagnostics and actions.
 
 ## 4. The devices
 
@@ -947,6 +949,9 @@ selecting fields and records is section 6.9. Each new operation is classified li
 menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
 their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 
+Status beyond statistics and monitoring, diagnostics such as `ping` and `traceroute`, actions on
+the device's state, and the named filters are set out in [COMMANDS.md](COMMANDS.md).
+
 ### 12.3 Export
 
 `/export` gives the whole configuration as RouterOS commands [MI §6]. It is attractive and
@@ -1044,6 +1049,7 @@ These are not gaps. They keep the crate small enough to reason about.
   MikroTik offers for automation, with sources (cited as MI).
 - [SURVEY-routeros-data-points.md](SURVEY-routeros-data-points.md) — where hostname, model,
   interfaces, bonding and addresses are found in v6 and v7, with sources (cited as DP).
+- [COMMANDS.md](COMMANDS.md) — status, diagnostics, actions, and the named filters.
 - [WRITE.md](WRITE.md) — the write path: the flow of a change, its outcomes, the write floor, the
   dead-man restore and the order in which writing comes.
 - [FILTER.md](FILTER.md) — the policy model, the floor, the sensitive fields and the

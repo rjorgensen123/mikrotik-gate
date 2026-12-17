@@ -29,11 +29,25 @@ group, and the named filters (section 7) follow the same lines.
 
 The principles of reading (SPEC §2.3) hold. Each operation added here:
 
-- **is a typed operation of a catalogue menu**, never command text (SPEC §6.1). A target — an
-  address, an interface, a MAC address — is a checked target value (SPEC §6.1), in the one place
-  the catalogue defines for it; any other argument is the crate's own text.
-- **ends on its own.** The crate sets the bound itself — `count=`, `duration=`, `once` — and the
-  consumer chooses it within a range the crate allows. The manual says `ping`, `traceroute`,
+- **is a typed operation of a catalogue menu**, never command text (SPEC §6.1). A target is a
+  checked target value (SPEC §6.1), in the one place the catalogue defines for it; any other
+  argument is the crate's own text. Each kind of target has its own form, checked when the target
+  is made, inside the narrow set of SPEC §6.1:
+
+  | Target | Form |
+  |---|---|
+  | An interface, a bond | A name as the device writes it |
+  | An address | An IPv4 or IPv6 address, or a DNS name |
+  | An address range | Two IPv4 addresses joined by `-`, or an address with a prefix length |
+  | A MAC address | Six pairs of hexadecimal digits joined by `:` |
+  | A URL | `http://` or `https://`, a host and a path, within the narrow set; a URL that needs `?`, `&` or `%` is refused until it is established how the command line carries them (the console reads `?` as a request for help) |
+
+- **ends within a bound the crate sets.** The consumer chooses the bound within the crate's range:
+  a count from 1 to 100, 4 by default; a duration from 1 to 60 seconds, 10 by default; and never
+  past the session's time limit for a request (SPEC §5.7), whichever is shorter. A bandwidth test
+  is held to 30 seconds.
+- **ends on its own.** The crate sets the bound itself — `count=`, `duration=`, `once` — as the
+  bullet above says. The manual says `ping`, `traceroute`,
   `torch`, `mac-scan`, `ip-scan` and `bandwidth-test` run until stopped unless bounded
   ([ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/),
   [traceroute](https://manual.mikrotik.com/docs/cli-reference/tool/traceroute/),
@@ -136,6 +150,11 @@ consumer can take a sensible whole in one line and narrow it from there:
   its groups, as a subtree covers new menus under it (FILTER §8); the changelog names what a release
   adds to each. A consumer that wants a fixed set names its menus and operations one by one.
 - **A named filter describes itself**, like any policy (FILTER §11).
+- **How a filter allows these operations.** A diagnostic or an action is an operation of a menu,
+  and a filter allows it by naming the operation on that menu, as it allows statistics
+  (FILTER §8). A named filter allows the operations of its groups on every menu that has them.
+  A named filter is reached in one call and narrowed from there; how they are named in code is the
+  developer's choice.
 
 ## 8. Order of introduction
 

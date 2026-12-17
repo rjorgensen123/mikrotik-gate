@@ -81,22 +81,34 @@ policy, chosen on purpose, lifts it for the menus in section 4.2 (section 7); th
 arguments and channels in sections 4.1, 4.3 and 4.4 cannot be expressed under any policy. Each
 entry has a one-line reason.
 
-### 4.1 Operations — not expressible
+### 4.1 Operations — under the floor for every filter
 
-In 0.1.0 a request can express one operation: the read. Everything below is outside what a
-request can say at all. The list is kept so that every later read operation (SPEC §12.2) is
-checked against it, and none of these can ever be added as one.
+A request names an operation the catalogue gives a menu: listing, the status operations, the
+diagnostics and the actions of [COMMANDS.md](COMMANDS.md), and the changes of
+[WRITE.md](WRITE.md). Each of those is allowed by name under a filter. These stay under the floor
+for every filter; the open policy runs what the catalogue offers of them:
 
 | Entry | Reason |
 |---|---|
-| Adding, setting, removing, moving, enabling, disabling, and any other change | Every change takes effect and is saved at once; there is no commit to stop it [MI §2, §10] |
-| `/import` | Runs configuration commands, and stops at the first failure with earlier lines in effect [MI §10] |
-| `/undo`, `/redo`, Safe Mode | Change the configuration; `/undo` acts on every session's changes, not one's own [MI §10] |
+| Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is [MI §6, §8] |
+| Saving or restoring a backup | Writes a full copy of the device to a file, or replaces the device's state with one; restoring reboots [MI §6] |
 | `/execute`, scripting commands, running a script | Executes code on the device [MI §6, §10] |
-| Reboot, and anything that restarts, resets or upgrades the device | Takes the device away; restoring a backup reboots [MI §6, §8] |
-| Saving or restoring a backup | Writes a full copy of the device to a file, or replaces the device's state with one [MI §6] |
-| The commands that send or run: ping, traceroute, bandwidth-test, fetch, sending e-mail | Make the device send traffic or data out, or pull data in [MI §8] |
-| Running the packet sniffer or torch | Captures traffic passing the device [MI §8] |
+| Running the packet sniffer | Captures the payload of traffic passing the device, which can carry any secret [MI §8] |
+| Sending e-mail, and `fetch` to a file | Sends the device's data out, or writes to its storage [MI §8, §10] |
+
+These are not offered under any policy, the open policy included, since the crate never uses
+them (WRITE.md §4):
+
+| Entry | Reason |
+|---|---|
+| `/import` | Runs configuration commands, and stops at the first failure with earlier lines in effect [MI §10] |
+| `/undo`, `/redo`, Safe Mode | `/undo` acts on every session's changes, not one's own; Safe Mode is out of reach for a program [MI §10] |
+
+Diagnostics that make the device send (`ping`, `traceroute`, `bandwidth-test`, the scans, `wol`),
+`torch`, `fetch` into memory, and the actions of COMMANDS §5 were under this floor in 0.1.0; they
+are now operations a filter allows by name, each bounded by the crate (COMMANDS §2). An action
+that can cut the management path or takes the device away is guarded as a write that can
+(WRITE.md §10.3).
 
 The settings menus of these tools — where the e-mail server or the sniffer is configured, for
 example — are not under the floor. They are readable like any other menu, with their secret
@@ -285,8 +297,9 @@ of fields (sections 5, 6 and 9).
 
 - the access level: read-only; any other level fails to build as not implemented (section 1);
 - the typed request: catalogue menus and their read operations, no arguments but a checked target
-  value where the catalogue gives one (SPEC §6.1), no command text. The operations, arguments and
-  channels of sections 4.1, 4.3 and 4.4 stay inexpressible;
+  value where the catalogue gives one (SPEC §6.1), no command text. What the catalogue does not
+  offer as an operation (section 4.1), and the arguments and channels of sections 4.3 and 4.4,
+  stay inexpressible;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream: unparsed device text
   never reaches the consumer (section 10);
