@@ -60,7 +60,7 @@ must establish on v6 and v7.
 | **floor** | What the crate refuses under every filter: menus, operations, arguments and channels (FILTER §4), and for writing its own floor (WRITE.md §10.3) |
 | **filter** | A policy the consumer builds: it allows what it names, and refuses the rest |
 | **open policy** | `all_free`: the one way out, chosen on purpose; it allows everything the catalogue offers at its access level, redacts no field, and does not hold the consumer's hand |
-| **named filter** | A filter offered by name for a group: configuration, status, diagnostics, operations, writing (COMMANDS §7) |
+| **named filter** | A filter offered by name for a group: configuration, status, diagnostics, actions, writing (COMMANDS §7) |
 | **writing level** | The access level that allows actions and writes, beside read-only (FILTER §1) |
 | **redaction** | Replacing a secret field's value with a marker before the record leaves the crate |
 | **session** | The crate's dealings with one device under one policy, from open to close |
@@ -620,7 +620,9 @@ command stays the catalogue's own (section 6.1).
   when the selection names it. A secret field in the selection is redacted as before, unless the
   filter shows secrets for the menu.
 - **A record selection** keeps the records whose field equals a value, or equals one of a list of
-  values. It compares the value the device wrote, exactly. It may name only ordinary fields: a
+  values. It compares the value the device wrote, exactly. For a field the catalogue marks as a
+  list — the comma-separated `topics` of `/log` is the first — it keeps the records whose list
+  holds the value, or one of the values, as one whole item. It may name only ordinary fields: a
   selection on a secret field fails to build, so the crate never reveals a secret by which records
   it keeps. A selection that keeps no record gives an empty reply, not an error.
 - **Field names are checked when the filter is built.** A selection that names a field the
@@ -727,7 +729,7 @@ Without parsing text, the consumer must be able to tell:
 
 | Case | Meaning | What the device saw |
 |---|---|---|
-| **Policy** | The consumer's policy refused the request, a policy could not be built (a floor menu named, an access level that is not implemented), or a read was handed the output of another command | Nothing; for the output of another command, that command |
+| **Policy** | The consumer's policy refused the request (or refused it for its access level), a policy could not be built (a floor menu named, an action allowed at read-only), or a read was handed the output of another command | Nothing; for the output of another command, that command |
 | **Transport** | The network, SSH, negotiation, authentication or the host key failed | A connection, and the command only when the failure came while it ran (the device refused the command's channel, the channel or connection closed, or a network failure on an established connection) |
 | **Device** | The device refused or failed the command, in an error form the implementation has established | The command |
 | **Protocol** | The device's output could not be placed: a form the crate does not know, or text it cannot read with certainty | The command |

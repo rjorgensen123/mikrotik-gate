@@ -51,7 +51,8 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   | Bound | Range | Default |
   |---|---|---|
   | A count | 1 to 100 | 4 |
-  | A duration | 1 to 60 seconds; 30 for `bandwidth-test` | 10 seconds |
+  | A duration | 1 to 60 seconds | 10 seconds |
+| A duration of `bandwidth-test` | 1 to 30 seconds | 10 seconds |
   | A stream's duration (section 6) | 1 to 3600 seconds | 60 seconds |
   | A stream's number of records | 1 to 10000 | 1000 |
 
@@ -117,8 +118,9 @@ set, each classified in FILTER §5 when it is added:
 | CPU load | `/system/resource/cpu` | list | |
 | Count of records | `/ip/firewall/connection`, `/ip/route`, `/ipv6/route` | count (`print count-only`) | for tables too large to read whole |
 | DHCP leases | `/ip/dhcp-server/lease` | list | not secret-bearing: no field is on MikroTik's list; an unknown field whose name suggests a secret is redacted (FILTER §6) |
-| Wireless registrations | `/interface/wireless/registration-table` (v6, and v7 with the wireless package); `/interface/wifi/registration-table` (v7 with the Wi-Fi package) | list | an entry per version and package (SPEC §6.2); may be absent without its package |
-| The log by topic | `/log` (already catalogued) | list | a record selection on `topics` (SPEC §6.9); nothing goes on the command line |
+| Wireless registrations | `/interface/wireless/registration-table` | list | v6, and v7 with the wireless package; may be absent (`wireless`) |
+| Wi-Fi registrations | `/interface/wifi/registration-table` | list | v7 with the Wi-Fi package; may be absent (`wifi`); not on v6 (SPEC §6.2) |
+| The log by topic | `/log` (already catalogued) | list | a record selection on `topics`, a list field (SPEC §6.9); nothing goes on the command line; the bound on output holds for the whole log |
 
 Later, each classified when added: `print status` where a menu has it; `monitor … once` on Wi-Fi,
 LTE, SFP, PPP clients and tunnels; `/system/resource/irq`; LTE information.
@@ -133,11 +135,12 @@ they act on the network, and the policy allows each by name (section 7).
 | `ping` | `count=` | an address | Sends ICMP or ARP echo |
 | `traceroute` | `count=` | an address | Sends probes with rising TTL |
 | `torch` | `duration=` | an interface | Reads traffic passing an interface, as totals per flow |
-| `ip-scan`, `mac-scan` | `duration=` | an interface, an address range | Probes a network for hosts |
+| `ip-scan` | `duration=` | an interface and an address range | Probes a network for hosts by ARP and ICMP |
+| `mac-scan` | `duration=` | an interface | Lists the MAC addresses heard on an interface |
 | `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side |
 | `cable-test` | to be established; not offered until it is | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
 | `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet |
-| `fetch` into memory | the crate's duration, with the device's own idle timeout under it | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
+| `fetch` into memory | a duration, set as the device's `idle-timeout` | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
 
 `bandwidth-test` is offered only against a server that asks no login (`authenticate=no`), since a
 password for the other side is not a value the crate carries. Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
@@ -192,8 +195,8 @@ there the consumer chooses the risk (FILTER §7).
 `log print follow`, `listen`, `follow` and a monitor without `once` run until stopped
 ([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply.
 
-- **A stream is an operation of its own**, allowed by name like any other (FILTER §8), and named
-  by none of the named filters but the open policy.
+- **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
+  name like any other (FILTER §8), and named by none of the named filters but the open policy.
 - **The consumer receives records as they come.** Each record is read by the strict parser as
   soon as it is whole, selected and redacted under the policy as a reply's record would be, and
   handed over; nothing unparsed is ever handed over. A record the parser cannot read ends the
@@ -203,7 +206,8 @@ there the consumer chooses the risk (FILTER §7).
   session's time limit, or the consumer closing it. The crate closes the channel when it ends, so
   the device stops; the end says which bound ended it.
 - **One stream at a time, on its own channel.** While a stream is open, the session sends
-  nothing else; the stream's channel is closed before the next command's is opened, as a
+  nothing else: a request made meanwhile is refused with an error that says a stream is open, and
+  nothing is sent; the stream's channel is closed before the next command's is opened, as a
   cancelled read's is.
 - **How the records are handed over** — an iterator, a channel, a callback — is the developer's
   choice; the requirement is that the consumer can stop at any record, and that stopping closes

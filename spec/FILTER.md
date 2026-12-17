@@ -37,7 +37,8 @@ A request ends in one of these ways:
 | Outcome | When | What the device sees |
 |---|---|---|
 | Refused by the floor | The policy is a filter, and the menu or the operation is under the floor (section 4) | Nothing |
-| Refused by the policy | The policy does not allow the menu | Nothing |
+| Refused by the policy | The policy does not allow the menu or the operation | Nothing |
+| Refused for its level | The operation needs the writing level and the policy is read-only (an action or a write under the open policy at read-only) | Nothing |
 | Sent | The policy allows it | One command, built by the crate |
 
 The refusal says which of the two it is, and why. A menu outside the catalogue, or an operation
@@ -261,6 +262,10 @@ in (section 13):
 | `/routing/ospf/neighbor` | no | to be established | |
 | `/routing/bgp/session` (v7) | no | not on v6: the entry for v6 is `/routing/bgp/peer` | |
 | `/routing/bgp/peer` (v6) | yes: `tcp-md5-key` | not on v7: the entry for v7 is `/routing/bgp/session` | |
+| `/system/resource/cpu`, `/ip/dhcp-server/lease` | no | no | Status (COMMANDS §3) |
+| `/ip/firewall/connection` | no | no | Status; counted only (`print count-only`), never listed |
+| `/interface/wireless/registration-table` | no | `wireless` | Status |
+| `/interface/wifi/registration-table` (v7) | no | `wifi`; not on v6 | Status |
 
 **Not every name that sounds secret is one.** Fields that name a key in another sense are
 classified as ordinary when they are added to the catalogue — for example the LACP keys in
@@ -378,8 +383,8 @@ which every menu has but `/system/backup`, and statistics, monitoring, the statu
 diagnostics and actions for the menus it names (SPEC §6.1, §6.3, COMMANDS.md).
 
 - Allowing a menu allows listing it. Any other operation is allowed by name, for a single menu the
-  filter also allows, and only where the catalogue gives the menu that operation; otherwise the
-  filter fails to build.
+  filter also allows, and only where the catalogue gives the menu that operation and the filter's
+  access level covers it — an action needs the writing level; otherwise the filter fails to build.
 - A subtree allows listing its menus, nothing more.
 - The open policy allows every operation the catalogue gives each menu.
 - A request for an operation the policy does not allow is refused like a menu it does not allow.
