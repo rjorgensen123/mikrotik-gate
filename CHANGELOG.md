@@ -14,6 +14,8 @@ Every notable change to this crate is recorded here. The format follows
   with its output; it was `TransportError::Closed`. RouterOS 7.24.1 ends every command this way,
   so no session could be opened against it. A close with neither end-of-file nor an exit status
   before it stays `Closed`.
+- The examples give the terminal its echo back when Ctrl-C is pressed at the password prompt;
+  it stayed off.
 
 ## [0.1.0-rc2] — 2026-12-12
 
