@@ -15,7 +15,7 @@ src/
   reply.rs            Reply, Records, Record, Field, Value, Flag: what a read returns
   parse.rs            (private) the strict parser for the console's output forms
   session.rs          Session, Request, Operation, Target, Authorized, Facts, Stream: open, authorize, send, read
-  error.rs            GateError and its five cases
+  error.rs            GateError and its six cases
   transport.rs        Transport, Command, Output, StreamOutput, ConnectOptions, HostKey, Timeouts
   russh_transport.rs  (feature russh-transport) RusshTransport, observe_host_key
   wire.rs             (private) making text printable
