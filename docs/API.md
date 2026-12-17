@@ -933,12 +933,13 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
 - **`run`**: a session channel of its own per command, `exec`, then standard output, standard
   error (extended data) and the exit status until the command has completed: at the first of
   end-of-file and the exit status both arrived — the transport does not wait for the channel's
-  close after that — or the channel closed after end-of-file, when the exit status is `None`.
-  The transport does not depend on the device sending an exit status. A channel the device
-  closes before end-of-file, an exit signal, and a connection that ends are `Closed`, never a
-  complete output. The command runs under
-  `per_request`, never past `total`; past `total` nothing is sent (`Timeout`, `session-ttl`);
-  when time runs out the channel is closed and the output so far ends `TimedOut`. Closing a
+  close after that — or the channel closed after end-of-file alone, when the exit status is
+  `None`, or after the exit status alone. The transport does not depend on the device sending an
+  exit status. A channel the device closes with neither end-of-file nor an exit status before
+  it, an exit signal, and a connection that ends are `Closed`, never a complete output. The
+  command runs under `per_request`, never past `total`; past `total` nothing is sent
+  (`Timeout`, `session-ttl`); when time runs out the channel is closed and the output so far
+  ends `TimedOut`. Closing a
   channel is outside that budget and waits at most one second: before the command for a channel
   a cancelled `run` left, and after it for the command's own. The channel
   of a `run` that is cancelled — its future dropped — is closed before the next command's
@@ -985,10 +986,10 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
 - **A connection that ends** under an established session — while a command runs, or when a
   channel cannot be opened on it — is `TransportError::Closed` with `session_ended: true`, logged
-  as `ssh_session_failed`. A channel the device closes before end-of-file, and a command that
-  ends on a signal, are `Closed` with `session_ended: false`: the connection is up, and
-  `recovery()` is `Reconnect`, since the device may close the channel the same way at every
-  attempt.
+  as `ssh_session_failed`. A channel the device closes with neither end-of-file nor an exit
+  status before it, and a command that ends on a signal, are `Closed` with
+  `session_ended: false`: the connection is up, and `recovery()` is `Reconnect`, since the
+  device may close the channel the same way at every attempt.
 - **Negotiation errors** carry the `kind` russh reports; `offered`, every name the device's
   key-exchange offer listed for that kind, in the device's order and as it named them, made
   printable — empty when the device listed none, or, with `kind` `Unknown`, when russh did not

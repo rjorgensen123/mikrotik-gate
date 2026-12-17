@@ -695,10 +695,11 @@ impl Collected {
 /// run is cancelled.
 ///
 /// The command has completed at the first of: end-of-file and an exit status have both
-/// arrived; or the channel has closed after end-of-file. The exit status is kept when it
-/// came, and is `None` otherwise: the transport does not depend on the device sending one.
-/// A channel the device closes before end-of-file, an exit signal, and a connection that
-/// ends are `TransportError::Closed`, never a complete output.
+/// arrived; or the channel has closed after end-of-file or an exit status. The exit status
+/// is kept when it came, and is `None` otherwise: the transport does not depend on the
+/// device sending one. A channel the device closes with neither end-of-file nor an exit
+/// status before it, an exit signal, and a connection that ends are `TransportError::Closed`,
+/// never a complete output.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
@@ -738,14 +739,15 @@ async fn exchange(
                     resource_shortage: false,
                 }));
             }
-            // After end-of-file the device sends no more data: a close then ends the
-            // command, with or without an exit status.
-            russh::ChannelMsg::Close if eof => return Ok(()),
+            // After end-of-file the device sends no more data, and an exit status says the
+            // command has ended: a close after either ends the command.
+            russh::ChannelMsg::Close if eof || out.exit_status.is_some() => return Ok(()),
             russh::ChannelMsg::Close => {
-                // A close before end-of-file: the command did not complete, and what came
-                // may be cut short.
+                // A close with neither end-of-file nor an exit status before it: the command
+                // did not complete, and what came may be cut short.
                 return Err(GateError::Transport(TransportError::Closed {
-                    detail: "the device closed the command's channel before its end-of-file"
+                    detail: "the device closed the command's channel before its end-of-file \
+                             or exit status"
                         .to_string(),
                     session_ended: false,
                 }));

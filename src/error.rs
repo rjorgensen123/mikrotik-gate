@@ -198,7 +198,7 @@ pub enum TransportError {
         resource_shortage: bool,
     },
     /// A command did not complete: its connection ended, the device closed its channel
-    /// before end-of-file, or the command ended on a signal.
+    /// with neither end-of-file nor an exit status before it, or the command ended on a signal.
     Closed {
         /// What ended, in words.
         detail: String,

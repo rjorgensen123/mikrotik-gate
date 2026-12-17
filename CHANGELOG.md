@@ -8,6 +8,13 @@ Every notable change to this crate is recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A command whose channel the device closes after the exit status, without end-of-file, completes
+  with its output; it was `TransportError::Closed`. RouterOS 7.24.1 ends every command this way,
+  so no session could be opened against it. A close with neither end-of-file nor an exit status
+  before it stays `Closed`.
+
 ## [0.1.0-rc2] — 2026-12-12
 
 The second release candidate. Not ready for production.

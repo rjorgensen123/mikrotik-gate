@@ -63,6 +63,10 @@ const SENDS_ONLY_EOF: &str = "sends-only-eof";
 /// holds the channel open with no end-of-file.
 const SENDS_ONLY_STATUS: &str = "sends-only-status";
 
+/// The user for whom the server answers an exec with `ANSWER`, the exit status 0 and the
+/// channel's close, and no end-of-file.
+const ENDS_WITHOUT_EOF: &str = "ends-without-eof";
+
 /// The user for whom the server answers the first exec — the version read at open — with
 /// `VERSION`, and holds every later exec open without an answer.
 const NEVER_ANSWERS: &str = "never-answers";
@@ -148,6 +152,11 @@ impl russh::server::Handler for Server {
         if self.user.starts_with(SENDS_ONLY_STATUS) {
             session.data(channel, ANSWER.as_bytes().to_vec())?;
             return session.exit_status_request(channel, 0);
+        }
+        if self.user.starts_with(ENDS_WITHOUT_EOF) {
+            session.data(channel, ANSWER.as_bytes().to_vec())?;
+            session.exit_status_request(channel, 0)?;
+            return session.close(channel);
         }
         if self.user.starts_with(CLOSES_THE_CHANNEL) {
             // A close with neither an exit status nor end-of-file.
@@ -451,6 +460,40 @@ async fn a_connection_that_ends_before_the_command_does_is_an_error() {
         Err(e) => panic!("expected the open to end, got {e}"),
         Ok(_) => panic!("a session opened without the version"),
     }
+}
+
+/// An exit status and the channel's close, with no end-of-file, complete the command: the
+/// output is what the device wrote before them.
+#[tokio::test]
+async fn a_close_after_the_exit_status_completes_the_command() {
+    let (port, _) = start().await;
+    let ends = ConnectOptions {
+        username: ENDS_WITHOUT_EOF.into(),
+        ..options(port, server_pin(), PASSWORD)
+    };
+    let mut transport = RusshTransport::connect(ends)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("logs in");
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::SystemIdentity)
+        .build()
+        .unwrap();
+    let authorized = policy
+        .authorize(Request::list(Menu::SystemIdentity))
+        .unwrap();
+    let output = transport
+        .run(authorized.command())
+        .await
+        .expect("a command that ends without end-of-file completes");
+    let shown = format!("{output:?}");
+    assert!(shown.contains("exit_status: Some(0)"), "{shown}");
+    assert!(shown.contains("end: Complete"), "{shown}");
+    let reply = authorized.read(output).unwrap();
+    assert_eq!(
+        reply.single().and_then(|r| r.text("name")),
+        Some("router-1")
+    );
 }
 
 /// A read that is cancelled leaves no channel open: its channel is closed before the next
