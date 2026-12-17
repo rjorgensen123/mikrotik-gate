@@ -1018,7 +1018,7 @@ menu (FILTER §8); the implementation must establish on v6 and v7 that each ends
 `once`, reads only, and gives the one-record form the parser reads. Statistics are section 6.3;
 selecting fields and records is section 6.9. Each new operation is classified like a
 menu: it must be shown to do what its class says and nothing else, and it terminates
-(COMMANDS §2). Operations that never end on their own, such as `listen` and `follow` [MI §3, §5],
+(COMMANDS §2). Operations that never end on their own, such as `follow` and a monitor without `once` [MI §3, §5],
 are streams, which the crate bounds and closes itself (COMMANDS §6).
 
 Status beyond statistics and monitoring, diagnostics such as `ping` and `traceroute`, actions on

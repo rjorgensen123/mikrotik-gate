@@ -53,7 +53,7 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   | Bound | Range | Default |
   |---|---|---|
   | A count | 1 to 100 | 5 |
-  | A duration | 1 to 60 seconds | 10 seconds |
+  | A duration, in whole seconds | 1 to 60 seconds | 10 seconds |
   | A duration of `bandwidth-test` | 1 to 30 seconds | 10 seconds |
   | A stream's duration (section 6) | 1 to 3600 seconds | 60 seconds |
   | A stream's number of records | 1 to 10000 | 1000 |
@@ -194,6 +194,7 @@ it costs:
 | Renewing a DHCP client lease (`/ip/dhcp-client renew`) | Changes state |
 | Releasing a DHCP client lease (`/ip/dhcp-client release`) | Cuts the management path when the device is reached over that lease |
 | Disconnecting an active PPP session (`/ppp/active remove`) | Changes state |
+| Testing a cable (`cable-test`, section 4) | Changes state, until equipment shows it does not interrupt the link |
 | Checking for updates (`/system/package/update/check-for-updates once`, the properties form) | Makes the device reach the update server and records what it found; classed as changing state |
 | Rebooting (`/system reboot`) | Takes the device away for a while; it comes back by itself |
 | Shutting down (`/system shutdown`) | Takes the device away until someone powers it on |
@@ -241,8 +242,10 @@ there the consumer chooses the risk (FILTER §7).
   stream with an error.
 - **Every stream is bounded by the crate.** It ends at the first of: a duration the consumer
   chooses within the crate's range, a number of records, the bound on output (SPEC §6.8), the
-  session's time limit, or the consumer closing it. The crate closes the channel when it ends, so
-  the device stops, and when an error ends it; the end says which bound ended it.
+  session's time limit, or the consumer closing it. It also ends when the device ends the command,
+  and, without sending or after the device's own answer, when the menu is absent on the device,
+  as a read's reply says (SPEC §6.6). The crate closes the channel when it ends, so the device
+  stops, and when an error ends it; the end says which of these ended it.
 - **One stream at a time, on its own channel.** While a stream is open, the session sends
   nothing else: the open stream holds the session, so no request can be made meanwhile, and
   nothing is sent; the stream's channel is closed before the next command's is opened, as a
@@ -262,7 +265,7 @@ consumer can take a sensible whole in one line and narrow it from there:
 |---|---|
 | configuration | Listing every allowable menu, secrets redacted; read-only |
 | status | Configuration, and every status operation (section 3); read-only |
-| diagnostics | Status, and every diagnostic operation (section 4); read-only |
+| diagnostics | Status, and every diagnostic operation (section 4) but `cable-test`, which is classed as an action; read-only |
 | actions | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5); the writing level |
 | writing | Actions, and the write call (WRITE.md §0); the writing level. When writing is built, the menus and fields a filter writes are still named one by one (WRITE.md §10.1) |
 
