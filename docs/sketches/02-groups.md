@@ -14,8 +14,9 @@ allows operation by operation; the named filters take a group at a time (COMMAND
 | Writing | Changes its configuration | set, enable, disable, add, remove, move | WRITE §7 |
 
 - **Access levels.** Read-only covers configuration, status and diagnostics. The writing level
-  covers actions and writes as well; it is implemented with the first action, and until then a
-  policy with it fails to build as not implemented (FILTER §1, COMMANDS §8).
+  covers actions and writes as well, and a policy builds with it; until the write path is built it
+  leads to the one write call, which answers that writing is not implemented yet (FILTER §1,
+  WRITE §0).
 - **Commands are catalogue entries.** `ping`, `reboot` and the like are entries of their own, each
   with only its own operation, its class, and its places for checked values (SPEC §6.1, §6.2).
 - **Bounds.** Every operation ends on its own within a bound the crate sets. The bound is a checked

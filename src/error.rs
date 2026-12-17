@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The error model: five cases a consumer can tell apart without parsing text.
+//! The error model: six cases a consumer can tell apart without parsing text.
 //!
 //! | Case | Meaning | What the device saw |
 //! |---|---|---|
@@ -8,6 +8,7 @@
 //! | [`GateError::Device`] | The device refused or failed the command, in an error form the crate recognises | The command |
 //! | [`GateError::Protocol`] | The device's output could not be read with certainty | The command |
 //! | [`GateError::Timeout`] | A time limit ran out | Possibly the command |
+//! | [`GateError::WriteNotImplemented`] | A write through the write call under a policy at the writing level: writing is not implemented yet | Nothing |
 //!
 //! An absent menu is not an error: it is a [`Reply`](crate::Reply).
 //!
@@ -23,7 +24,6 @@ use std::fmt;
 use std::time::Duration;
 
 use crate::catalogue::Menu;
-use crate::policy::Access;
 use crate::reply::Record;
 use crate::session::Operation;
 use crate::transport::{ExtraAlgorithm, HostKey, HostKeyType};
@@ -45,6 +45,9 @@ pub enum GateError {
     Protocol(ProtocolError),
     /// A time limit ran out.
     Timeout(TimeoutError),
+    /// A write to the menu, through [`Session::write`](crate::Session::write), under a
+    /// policy at the writing level: writing is not implemented yet. Nothing was sent.
+    WriteNotImplemented(Menu),
 }
 
 /// A policy refused, a policy that could not be built, or the output of another command
@@ -52,9 +55,6 @@ pub enum GateError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PolicyError {
-    /// The policy names an access level the crate does not implement. Only
-    /// [`Access::ReadOnly`] is.
-    AccessNotImplemented(Access),
     /// The policy names a floor menu, to allow it, to show its secrets or to select in it.
     /// No filter can.
     FloorMenuNamed(Menu),
@@ -77,6 +77,10 @@ pub enum PolicyError {
     /// A request for a menu the policy does not allow, or for an operation it does not allow
     /// on the menu.
     NotAllowed(Menu),
+    /// A write to the menu, through [`Session::write`](crate::Session::write), under a
+    /// read-only policy: a write needs the writing level,
+    /// [`Access::ReadWrite`](crate::Access::ReadWrite). Nothing was sent.
+    RefusedForLevel(Menu),
     /// A request for an operation that names a target, made without one
     /// ([`Request::new`](crate::Request::new)): the command cannot be built. Nothing was sent.
     TargetMissing(Menu, Operation),
@@ -100,12 +104,6 @@ pub enum PolicyError {
 impl fmt::Display for PolicyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PolicyError::AccessNotImplemented(access) => write!(
-                f,
-                "the access level {access} is not implemented, only read-only is; the \
-                 policy was not built, and nothing was sent — build the policy with \
-                 Access::ReadOnly"
-            ),
             PolicyError::FloorMenuNamed(menu) => write!(
                 f,
                 "{menu} is under the floor and no filter can name it ({}); the policy was \
@@ -170,6 +168,11 @@ impl fmt::Display for PolicyError {
                      catalogue gives the menu that operation, if the application should read it"
                 )
             }
+            PolicyError::RefusedForLevel(menu) => write!(
+                f,
+                "a write to {menu} needs the writing level, and the policy is read-only; \
+                 nothing was sent — build the policy with Access::ReadWrite"
+            ),
             PolicyError::TargetMissing(menu, operation) => write!(
                 f,
                 "the request for {} in {menu} holds no target, and the operation names one; \
@@ -757,6 +760,11 @@ impl fmt::Display for GateError {
             GateError::Device(e) => write!(f, "device: {e}"),
             GateError::Protocol(e) => write!(f, "protocol: {e}"),
             GateError::Timeout(e) => write!(f, "timeout: {e}"),
+            GateError::WriteNotImplemented(menu) => write!(
+                f,
+                "writing is not implemented yet, and nothing was sent for {menu} — leave the \
+                 write out until the crate writes"
+            ),
         }
     }
 }
@@ -920,6 +928,7 @@ impl GateError {
                 TimeoutError::CONNECT => Recovery::ReconnectLater,
                 _ => Recovery::Reconnect,
             },
+            GateError::WriteNotImplemented(_) => Recovery::FixConfig,
         }
     }
 
@@ -957,7 +966,7 @@ mod tests {
     use std::time::Duration;
 
     /// The recovery table, as `src/lib.rs` and `docs/API.md` both hold it.
-    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
+    const TABLE: &str = "| Error | `recovery()` | What to do |\n|---|---|---|\n| `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |\n| `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |\n| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |\n| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |\n| `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |\n| `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |\n| `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |\n| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |";
 
     fn pin() -> HostKey {
         HostKey::new(
@@ -1158,6 +1167,7 @@ mod tests {
                 FixConfig,
             ),
             (refused(false), FixConfig),
+            (GateError::WriteNotImplemented(Menu::IpAddress), FixConfig),
             (refused(true), ReconnectLater),
             (host_key(true), FixConfig),
             (unusable(true), FixConfig),

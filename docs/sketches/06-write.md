@@ -1,8 +1,8 @@
 # 6. One write from start to end
 
-WRITE.md sets the direction and the frame for writing. A write needs the writing level, which is
-implemented with the first action; until then a policy with it fails to build as not implemented
-(FILTER §1, WRITE §10.1).
+WRITE.md sets the direction and the frame for writing. A write needs the writing level, and a policy
+builds with it. Until the write path is built, the one write call answers that writing is not
+implemented yet, and sends nothing (FILTER §1, WRITE §0).
 
 ## The flow of one change
 

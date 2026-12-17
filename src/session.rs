@@ -22,7 +22,7 @@ use crate::error::{
     TransportError,
 };
 use crate::parse::{self, RawRecord};
-use crate::policy::{Judged, Policy, Selection};
+use crate::policy::{Access, Judged, Policy, Selection};
 use crate::reply::{Absence, Record, Records, Reply};
 use crate::transport::{
     Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, Transport,
@@ -475,6 +475,21 @@ impl<T: Transport> Session<T> {
                 other => other,
             })?;
         authorized.read(output)
+    }
+
+    /// Ask for a write to `menu`: the crate's only write call, the one way to ask for a
+    /// change of the device's configuration. It stands until the write path is built
+    /// (WRITE.md §0). Actions are operations of their own, not writes.
+    ///
+    /// Under a read-only policy it fails with [`PolicyError::RefusedForLevel`]; under a
+    /// policy at the writing level, [`Access::ReadWrite`], with
+    /// [`GateError::WriteNotImplemented`]. It sends nothing, and applies no other check: not
+    /// the floor, not the filter's menus, not whether the session is closed.
+    pub fn write(&self, menu: Menu) -> Result<(), GateError> {
+        match self.policy.access() {
+            Access::ReadOnly => Err(GateError::Policy(PolicyError::RefusedForLevel(menu))),
+            _ => Err(GateError::WriteNotImplemented(menu)),
+        }
     }
 
     /// Whether the session can no longer send: its connection has ended, or its lifetime

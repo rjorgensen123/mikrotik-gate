@@ -15,8 +15,9 @@ allows, and one group more (COMMANDS §7).
   changelog names what a release adds to each. A consumer that wants a fixed set names its menus
   and operations one by one (COMMANDS §7).
 - **Access levels.** Read-only covers configuration, status and diagnostics; the writing level
-  covers actions and writes as well. The writing level is implemented with the first action; until
-  then a policy with it fails to build as not implemented (FILTER §1, COMMANDS §8).
+  covers actions and writes as well, and a policy builds with it; until the write path is built it
+  leads to the one write call, which answers that writing is not implemented yet (FILTER §1,
+  WRITE §0).
 - **Rebooting** takes the device away, so it is not in "operations"; a filter allows it only by
   name, at the writing level (COMMANDS §5, §7).
 - **Each describes itself**, like any policy (COMMANDS §7, FILTER §11).

@@ -17,7 +17,8 @@ use std::time::Duration;
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Policy,
-    Recovery, Request, Session, SshPolicy, TimeoutError, Timeouts, Transport, TransportError,
+    PolicyError, Recovery, Request, Session, SshPolicy, TimeoutError, Timeouts, Transport,
+    TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
@@ -611,6 +612,64 @@ async fn a_read_the_device_never_answers_times_out_and_may_be_retried() {
     }
     assert!(!session.is_closed());
     session.close().await.unwrap();
+}
+
+/// The write call sends nothing: under the writing level, a filter or the open policy, it
+/// answers that writing is not implemented yet; under a read-only policy it is refused for
+/// its level. The server records only the version read at open.
+#[tokio::test]
+async fn the_write_call_sends_nothing() {
+    let filter = |access| {
+        Policy::builder(access)
+            .allow(Menu::SystemIdentity)
+            .build()
+            .unwrap()
+    };
+    let cases = [
+        (filter(Access::ReadWrite), true),
+        (Policy::all_free(Access::ReadWrite).unwrap(), true),
+        (filter(Access::ReadOnly), false),
+        (Policy::all_free(Access::ReadOnly).unwrap(), false),
+    ];
+    for (policy, writing) in cases {
+        let (port, seen) = start().await;
+        let answers_the_version = ConnectOptions {
+            username: NEVER_ANSWERS.into(),
+            ..options(port, server_pin(), PASSWORD)
+        };
+        let session = Session::connect(answers_the_version, policy)
+            .await
+            .map_err(|e| e.to_string())
+            .expect("the version read is answered");
+        let error = session.write(Menu::SystemIdentity).unwrap_err();
+        if writing {
+            assert!(
+                matches!(error, GateError::WriteNotImplemented(Menu::SystemIdentity)),
+                "{error:?}"
+            );
+            assert_eq!(
+                error.to_string(),
+                "writing is not implemented yet; nothing was sent for /system/identity"
+            );
+        } else {
+            assert!(
+                matches!(
+                    error,
+                    GateError::Policy(PolicyError::RefusedForLevel(Menu::SystemIdentity))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(
+                error.to_string(),
+                "policy: a write to /system/identity needs the writing level, and the policy \
+                 is read-only; nothing was sent — build the policy with Access::ReadWrite"
+            );
+        }
+        assert_eq!(error.recovery(), Recovery::FixConfig);
+        let execs = seen.lock().unwrap().iter().filter(|e| *e == "exec").count();
+        assert_eq!(execs, 1, "only the version read reached the server");
+        session.close().await.unwrap();
+    }
 }
 
 /// The futures of connecting and reading are `Send`: a session can live in a spawned

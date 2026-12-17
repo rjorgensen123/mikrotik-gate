@@ -117,9 +117,9 @@ let policy = Policy::builder(Access::ReadOnly)
 print!("{}", policy.describe());
 ```
 
-`build` fails at once for a floor menu (`/user`, `/file`, `/system/script`, …) and for any access
-level but read-only: `Access::ReadWrite` is `PolicyError::AccessNotImplemented`, before any
-connection. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
+`build` fails at once for a floor menu (`/user`, `/file`, `/system/script`, …), before any
+connection. `Access::ReadWrite` builds, and leads to `Session::write`, which answers that writing
+is not implemented yet. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
 except floor menus. `show_secrets(menu)` returns one allowed menu's secret fields as the device
 wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
@@ -166,7 +166,8 @@ assert_eq!(policy.operations(Menu::Interface), [Operation::List, Operation::Stat
 
 The one way out of these filters is the open policy, for a program that needs everything and
 chooses it on purpose. It allows every catalogued menu, the floor menus included, and every
-operation the catalogue gives each, and redacts no field; `Access::ReadWrite` fails with `PolicyError::AccessNotImplemented`, as from `build`. The
+operation the catalogue gives each, and redacts no field; `Access::ReadWrite` builds, as from `build`, and leads to `Session::write`,
+which answers that writing is not implemented yet. The
 typed request, the parser, the bound on output and the masking of device text in errors hold
 under it as under every filter, and `describe()` writes `open policy: all_free`:
 

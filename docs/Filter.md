@@ -38,9 +38,12 @@ let policy = Policy::builder(Access::ReadOnly)
     .unwrap();
 ```
 
+A policy builds at `Access::ReadOnly` and at `Access::ReadWrite`, the writing level. `ReadWrite`
+leads to `Session::write`, which answers that writing is not implemented yet; its reads are as
+under `ReadOnly`, and it is never silently downgraded.
+
 | The rule | What happens otherwise |
 |---|---|
-| The access level is `ReadOnly` | `PolicyError::AccessNotImplemented` — `ReadWrite` is not implemented, and never silently downgraded |
 | No floor menu is named | `PolicyError::FloorMenuNamed`, at build |
 | Secrets are shown only for a menu the policy allows | `PolicyError::SecretsForMenuNotAllowed`, at build |
 | A selection is made only in a menu the policy allows | `PolicyError::SelectionForMenuNotAllowed`, at build |
@@ -153,8 +156,8 @@ filter that was hard to write. `is_all_free()` says it is the open policy, and `
 
 What it lifts: default-deny, the floor menus, and the redaction of fields. What still holds:
 
-- the access level: `Access::ReadOnly`; `all_free(Access::ReadWrite)` fails with
-  `PolicyError::AccessNotImplemented`, as `build` does;
+- the access level: `all_free(Access::ReadWrite)` builds, as `build` does, and leads to
+  `Session::write`, which answers that writing is not implemented yet;
 - the typed request: catalogue menus and the read operations the catalogue gives them, with no
   arguments and no command text;
 - the strict parser and the bound on output; a read takes only the output of its own command;

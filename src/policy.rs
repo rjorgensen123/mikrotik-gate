@@ -4,9 +4,11 @@
 //! The consumer builds it in its own source, from typed catalogue values, and hands it
 //! to the session when it opens it. It is fixed for the life of the session.
 //!
-//! - **An access level.** [`Access::ReadOnly`] is the only level implemented. Building a
-//!   policy with any other level fails at once with
-//!   [`PolicyError::AccessNotImplemented`] — never a silent downgrade to read-only.
+//! - **An access level.** [`Access::ReadOnly`] covers configuration, status and
+//!   diagnostics. [`Access::ReadWrite`] is the writing level: a policy builds with it, and
+//!   it leads to [`Session::write`](crate::Session::write), which answers that writing is
+//!   not implemented yet. Reads under it are as under read-only; never a silent downgrade
+//!   to read-only.
 //! - **Default-deny.** Under a filter — a policy built with [`Policy::builder`] — a menu
 //!   is readable only if the filter names it ([`PolicyBuilder::allow`]) or a branch it
 //!   lies in ([`PolicyBuilder::allow_branch`]). [`Policy::deny_all`] reads nothing.
@@ -99,10 +101,11 @@ pub(crate) enum Judged {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Access {
-    /// Read configuration and state. The only level implemented.
+    /// Read configuration, status and diagnostics.
     ReadOnly,
-    /// Read and change. Not implemented: a policy with this level fails to build with
-    /// [`PolicyError::AccessNotImplemented`].
+    /// The writing level. A policy builds with it, and it leads to
+    /// [`Session::write`](crate::Session::write), which answers that writing is not
+    /// implemented yet. Reads under it are as under [`Access::ReadOnly`].
     ReadWrite,
 }
 
@@ -198,8 +201,9 @@ impl Policy {
     /// device's error stream. It reads back and describes itself as open
     /// ([`is_all_free`](Self::is_all_free), [`describe`](Self::describe)).
     ///
-    /// [`Access::ReadOnly`] is the only level implemented: any other fails with
-    /// [`PolicyError::AccessNotImplemented`], as [`PolicyBuilder::build`] does.
+    /// It builds at [`Access::ReadOnly`] and at [`Access::ReadWrite`]. At the writing level
+    /// it leads to [`Session::write`](crate::Session::write), which answers that writing is
+    /// not implemented yet; its reads are as at read-only.
     ///
     /// ```
     /// use mikrotik_gate::{Access, Menu, Policy};
@@ -207,12 +211,9 @@ impl Policy {
     /// // The open policy reads every menu that has a read, and redacts nothing. Choose it on purpose.
     /// let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
     /// assert!(policy.is_all_free() && policy.allows(Menu::User));
-    /// assert!(Policy::all_free(Access::ReadWrite).is_err());
+    /// assert!(Policy::all_free(Access::ReadWrite).is_ok());
     /// ```
     pub fn all_free(access: Access) -> Result<Policy, PolicyError> {
-        if access != Access::ReadOnly {
-            return Err(PolicyError::AccessNotImplemented(access));
-        }
         Ok(Policy {
             access,
             open: true,
@@ -553,16 +554,13 @@ impl PolicyBuilder {
         self
     }
 
-    /// Build the policy, or say what is wrong with it. Checked in this order: the
-    /// access level, every allowed menu against the floor, every menu secrets are shown
-    /// for against the floor and against what the policy allows, then every selection: its
-    /// menu against the floor and against what the policy allows, and its field names
+    /// Build the policy, or say what is wrong with it. It builds at [`Access::ReadOnly`]
+    /// and at [`Access::ReadWrite`]. Checked in this order: every allowed menu against the
+    /// floor, every menu secrets are shown for against the floor and against what the
+    /// policy allows, then every selection: its menu against the floor and against what the policy allows, and its field names
     /// against the catalogue; then every operation: its menu against what the policy allows,
     /// and against the operations the catalogue gives it.
     pub fn build(self) -> Result<Policy, PolicyError> {
-        if self.access != Access::ReadOnly {
-            return Err(PolicyError::AccessNotImplemented(self.access));
-        }
         if let Some(menu) = self.menus.iter().find(|m| m.is_floor()) {
             return Err(PolicyError::FloorMenuNamed(*menu));
         }

@@ -85,6 +85,20 @@ fn a_read_refuses_the_output_of_another_command() {
     }
 }
 
+/// A read under a filter at the writing level redacts as under read-only.
+#[test]
+fn a_read_at_the_writing_level_redacts_a_secret() {
+    let policy = Policy::builder(Access::ReadWrite)
+        .allow(Menu::Radius)
+        .build()
+        .unwrap();
+    let reply = read(&policy, Menu::Radius, out(RADIUS)).unwrap();
+    let record = &reply.records().unwrap().records()[0];
+    assert_eq!(record.get("secret"), Some(&Value::Redacted));
+    assert_eq!(record.text("address"), Some("192.0.2.10"));
+    assert!(!format!("{reply:?}").contains("s3cr3t"));
+}
+
 #[test]
 fn unknown_fields_are_redacted_by_menu_or_by_name() {
     // `/radius` is secret-bearing: any unknown field in it is redacted, whatever its name.

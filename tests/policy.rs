@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The policy: default-deny, the floor no filter opens, the open policy that reads it,
-//! read-only as the only access level, secrets shown per single allowed menu, the operations
+//! the access levels, secrets shown per single allowed menu, the operations
 //! it allows per menu, the fields and records a filter selects, and its account of itself. A refused request gets no
 //! command, so nothing can be sent for it; the session asks the policy before it touches
 //! the transport. The output is CONSTRUCTED (see `tests/common/mod.rs`).
@@ -124,14 +124,6 @@ fn the_open_policy_reads_a_floor_menu_and_shows_its_secrets() {
 }
 
 #[test]
-fn the_open_policy_is_read_only_too() {
-    assert_eq!(
-        Policy::all_free(Access::ReadWrite),
-        Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
-    );
-}
-
-#[test]
 fn the_open_policy_says_it_is_open() {
     let policy = Policy::all_free(Access::ReadOnly).unwrap();
     assert!(policy.is_all_free());
@@ -147,18 +139,21 @@ fn the_open_policy_says_it_is_open() {
     );
 }
 
+/// The writing level builds, as a filter and as the open policy; the floor holds under it.
 #[test]
-fn any_access_level_but_read_only_is_not_implemented() {
-    assert_eq!(
-        Policy::builder(Access::ReadWrite)
-            .allow(Menu::SystemIdentity)
-            .build(),
-        Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
-    );
-    // The access level is refused before the menus are looked at, a floor menu among them.
+fn the_writing_level_builds_and_the_floor_holds_under_it() {
+    let filter = Policy::builder(Access::ReadWrite)
+        .allow(Menu::SystemIdentity)
+        .build()
+        .unwrap();
+    assert_eq!(filter.access(), Access::ReadWrite);
+    assert!(filter.allows(Menu::SystemIdentity));
+    let open = Policy::all_free(Access::ReadWrite).unwrap();
+    assert_eq!(open.access(), Access::ReadWrite);
+    assert!(open.is_all_free());
     assert_eq!(
         Policy::builder(Access::ReadWrite).allow(Menu::User).build(),
-        Err(PolicyError::AccessNotImplemented(Access::ReadWrite))
+        Err(PolicyError::FloorMenuNamed(Menu::User))
     );
     assert_eq!(Access::ReadWrite.to_string(), "read-write");
 }

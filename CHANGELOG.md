@@ -92,6 +92,11 @@ Every notable change to this crate is recorded here. The format follows
   with `name`, `value` and `type`, sent as `/system health print detail without-paging`; on v7
   x86 and on v6 it is one record, sent as `/system health print`. The v7 x86 entry knows the
   fields of MikroTik's manual; the v6 entry lists none. It is not secret-bearing.
+- The write call, `Session::write(menu)`, the crate's one way to ask for a write, which stands
+  until the write path is built. Under a policy at the writing level, `Access::ReadWrite`, it
+  fails with `GateError::WriteNotImplemented`: writing is not implemented yet. Under a read-only
+  policy it fails with `PolicyError::RefusedForLevel`. It sends nothing and applies no other
+  check. Actions are not writes.
 
 ### Changed
 
@@ -121,6 +126,10 @@ Every notable change to this crate is recorded here. The format follows
   sent. It stays under the floor for every filter.
 - `/zerotier` (`Menu::Zerotier`) may be absent, with the path word `zerotier`: it is a package
   of its own, and the device's `bad command name zerotier` gives the absent outcome.
+- **Breaking:** a policy builds at the writing level, `Access::ReadWrite`, as a filter and as the
+  open policy, and `PolicyError::AccessNotImplemented` is gone. Reads under it are as under
+  read-only; the level leads to the write call. Code that matched the removed variant drops that
+  arm.
 
 ## [0.2.0-rc4]
 

@@ -296,8 +296,9 @@ impl PolicyBuilder {
 pub enum Decision { Send { show_secrets: bool }, RefusedByFloor, NotAllowed }
 ```
 
-`build` checks, in order: the access level (anything but `ReadOnly` →
-`PolicyError::AccessNotImplemented`), every allowed menu against the floor
+`build` builds at `Access::ReadOnly` and at `Access::ReadWrite`, the writing level, which leads
+to `Session::write` (§5), which answers that writing is not implemented yet; reads under it are
+as under `ReadOnly`. It checks, in order: every allowed menu against the floor
 (`FloorMenuNamed`), every menu secrets are shown for against the floor (`FloorMenuNamed`) and
 against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`), then every
 selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
@@ -311,8 +312,9 @@ refuses a floor menu as `RefusedByFloor`, before anything else.
 
 `all_free` is the open policy, the one way out of the filters. `all_free(Access::ReadOnly)` allows
 every catalogued menu, the floor menus included, and redacts no field: `decide` is
-`Send { show_secrets: true }` for every menu. Any other level is
-`Err(PolicyError::AccessNotImplemented(access))`, as from `build`. Under it the access level, the
+`Send { show_secrets: true }` for every menu. `all_free(Access::ReadWrite)` builds too, as from
+`build`, and leads to `Session::write`, which answers that writing is not implemented yet. Under
+it the access level, the
 typed request, the strict parser, the bound on output, a read taking only the output of its own
 command, and the masking of device text in errors and in the device's error stream hold as under
 every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
@@ -356,7 +358,7 @@ once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also l
 `request_refused`. A session judges such a menu by the major version it read at open, and on v7
 a menu whose entry differs by platform by the platform it read at open.
 
-`describe` writes one item per line: `access: read-only`, `allows: nothing`,
+`describe` writes one item per line: `access: read-only` (or `access: read-write`), `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
 `shows secrets: in no menu` or
@@ -364,7 +366,7 @@ a menu whose entry differs by platform by the platform it read at open.
 `selects fields: /ip/address: address, interface` and
 `selects records: /ip/address: interface = "ether1"` or
 `selects records: /ip/address: interface is one of "ether1", "ether2"` — a value in quotes, its
-control characters escaped; an empty list is written `nothing`. The open policy writes `access: read-only`, `open policy: all_free`,
+control characters escaped; an empty list is written `nothing`. The open policy writes its access level, `open policy: all_free`,
 `allows: every catalogued menu, the floor menus included`,
 `allows operations: every operation the catalogue gives each menu` and
 `shows secrets: in every menu`.
@@ -509,6 +511,7 @@ impl<T: Transport> Session<T> {
     pub fn policy(&self) -> &Policy;
     pub async fn read(&mut self, menu: Menu) -> Result<Reply, GateError>;
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError>;
+    pub fn write(&self, menu: Menu) -> Result<(), GateError>; // the only write call
     pub fn is_closed(&self) -> bool;
     pub async fn close(self) -> Result<(), GateError>;
 }
@@ -872,6 +875,7 @@ pub enum GateError {
     Device(DeviceError),
     Protocol(ProtocolError),
     Timeout(TimeoutError),
+    WriteNotImplemented(Menu), // a write under the writing level; nothing was sent
 }
 impl Display for GateError; impl std::error::Error for GateError;
 impl Display for PolicyError; impl Display for TransportError; impl Display for DeviceError;
@@ -882,7 +886,6 @@ impl From<PolicyError> for GateError; impl From<TransportError> for GateError;
 
 #[non_exhaustive]
 pub enum PolicyError {
-    AccessNotImplemented(Access),
     FloorMenuNamed(Menu),
     SecretsForMenuNotAllowed(Menu),
     SelectionForMenuNotAllowed(Menu),
@@ -891,6 +894,7 @@ pub enum PolicyError {
     OperationNotAllowed(Menu, Operation), // allowed for a menu not allowed, or one without it
     RefusedByFloor(Menu),
     NotAllowed(Menu),
+    RefusedForLevel(Menu), // a write under a read-only policy
     TargetMissing(Menu, Operation), // an operation that names a target, requested without one
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
     MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
@@ -965,6 +969,7 @@ impl GateError {
 | `Device` | One of the console's error lines, other than an absent menu | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
+| `WriteNotImplemented` | A write through `Session::write` under a policy at the writing level: writing is not implemented yet | Nothing |
 
 ### What to do: `recovery()`
 
@@ -979,7 +984,7 @@ crate documentation, and a test holds it to the code:
 | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
 | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies |
-| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
+| `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
