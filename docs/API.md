@@ -103,17 +103,21 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Named`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `Class`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
-`Recovery`, `Dropped`, `Absence`, `Count`, `StreamDuration`, `StreamRecords`, `StreamLimits`,
+`Recovery`, `Dropped`, `Absence`, `Count`, `DiagnosticDuration`, `BandwidthDuration`,
+`BandwidthProtocol`, `BandwidthDirection`, `StreamDuration`, `StreamRecords`, `StreamLimits`,
 `StreamEnd` and `StreamOutputEnd` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and
 `Menu`, `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`;
-`Count`, `StreamDuration`, `StreamRecords` and `StreamLimits` also `Default`). `Policy`, `Request`, `Target`, `Address`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
+`Count`, `DiagnosticDuration`, `BandwidthDuration`, `BandwidthProtocol`, `BandwidthDirection`,
+`StreamDuration`, `StreamRecords` and `StreamLimits` also `Default`). `Policy`, `Request`, `Target`, `Address`, `MacAddress`, `AddressRange`, `Url`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
 `HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
 `TimeoutError`, `ConfigError`, `SensitiveField`, `Timeouts` and `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
 `Timeouts` also `Copy`; `SshPolicy` also `Default`). `PolicyBuilder` is `Debug` and `Clone`.
 `GateError` and `TransportError` are `Debug`. `GateError`, `PolicyError`, `TransportError`,
 `DeviceError`, `ProtocolError`, `TimeoutError` and `ConfigError` implement `Display` and
-`std::error::Error`; `Recovery` implements `Display`, a short text for an operator. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
+`std::error::Error`; `Recovery` implements `Display`, a short text for an operator. `Value`'s
+`Debug` is written by the crate: a value's `Display` in double quotes, and `Redacted` for a
+redacted one. `ConnectOptions` has a `Debug` that prints the password as `[secret]`; `Output` is
 only `Debug`, which prints the command and lengths, never the device's text: it has no `Clone`, `PartialEq` or
 `Eq`, so the raw text cannot be copied out or probed by comparison; `StreamOutput` likewise. `Session`, `Stream`, `RusshTransport` and
 `ConnectOptions` are not `Clone`. `Session<T>` is `Send`, as every `Transport` is, and so are the
@@ -262,6 +266,22 @@ impl Display for Branch;
 | `SystemShutdown` | `/system/shutdown` | floor | `List` | — | no |
 | `SystemResetConfiguration` | `/system/reset-configuration` | floor | `List` | — | no |
 
+**`floor_reason`** is the reason `MenuClass::Floor` holds: for `User`, `UserGroup` and
+`UserSshKeys`, "the device's own access control: passwords, the keys that log in, and what each
+account may do"; for `File`, "holds exports with secrets and backups, and a file named `*.auto.rsc`
+is executed when uploaded"; for `SystemBackup`, "a full binary copy of the device, made to be
+restored, not read"; for `SystemScript` and `SystemScriptEnvironment`, "code and stored values
+that can hold any secret, and where execution starts"; for `SystemScheduler`, "runs scripts at
+set times, and its entries hold script text"; for `IpIpsecInstalledSa`, "the live security
+associations, with the keys that encrypt the traffic now"; for `Zerotier`, "the device's ZeroTier
+identity, whose secret half lets anyone act as the device"; for `SystemShutdown`, "it takes the
+device away, or cuts the management path, with nothing to bring it back"; for
+`SystemResetConfiguration`, "it takes the device away and changes what it is". The `Display` of
+`PolicyError::FloorMenuNamed` and `RefusedByFloor` names it in parentheses. An operation under
+the floor (§5) has a reason of its own, named the same way in `FloorOperationNamed` and
+`OperationRefusedByFloor`: for `Shutdown` and `Release` the one of `SystemShutdown`, for
+`ResetConfiguration`, `Install` and `Upgrade` the one of `SystemResetConfiguration`.
+
 **`INVENTORY`** is the twelve data menus — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
 `InterfaceBridge`, `InterfaceBridgePort`, `InterfaceBonding`, `IpAddress`, `Ipv6Address` — a
@@ -336,6 +356,10 @@ own path (`/routing/bgp/peer` `tcp-md5-key`), and it lists no ordinary fields, s
 field there is unknown, and redacted. `InterfaceWifiRegistrationTable`, `InterfaceWifi`,
 `InterfaceL2tpEther` and `InterfaceMacsec` hold a
 v7 entry only: on v6 a session gives `Reply::Absent` with `Absence::Version(6)` and sends nothing.
+A menu whose entry differs by major version, or by platform on v7 (below), holds no entry for a
+major version other than 6 and 7: on such a device a session gives `Reply::Absent` with
+`Absence::Version(major)` and sends nothing. A menu whose entry is the same on v6 and v7 is read
+on every major version.
 
 **An entry per platform on v7.** Where a menu's output form differs between platforms within v7,
 its entry holds one for v6, on every platform, and on v7 one for x86 and one for hardware, every
@@ -529,6 +553,11 @@ platform on v7 (§1), is, once the policy allows it, `Err(PolicyError::MajorVers
 `request_refused`. A session judges such a menu by the major version it read at open, and on v7
 a menu whose entry differs by platform by the platform it read at open.
 
+**Reading back.** `menus`, `allowed` and `secrets_shown` are in catalogue order, the order of
+`Menu::ALL`, each menu once; `branches` in the order of `Branch::ALL`, each once;
+`selected_fields` in name order, `comment` among them when a field selection names it;
+`selected_records` one entry per `select_records` call, in the order of the calls.
+
 `describe` writes one item per line: `access: read-only` (or `access: read-write`), then, for a
 policy started from a named filter, `named filter: configuration` (or `named filter: status`,
 `named filter: diagnostics`, `named filter: actions`, `named filter: writing`),
@@ -544,7 +573,12 @@ control characters escaped; an empty list is written `nothing`. The open policy 
 `allows: every catalogued menu, the floor menus included`,
 `allows operations: every operation the catalogue gives each menu` (at read-only, with
 ` but the actions` at the end) and
-`shows secrets: in every menu`.
+`shows secrets: in every menu`. An operation is written by its name, in `describe` and in the
+`Display` of a `PolicyError`: `listing`, `statistics`, `monitor`, `monitor-traffic`,
+`monitor-slaves`, `counting`, `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`,
+`bandwidth-test`, `fetch`, `wol`, `reset-counters`, `cable-test`, `disconnect`,
+`check-for-updates`, `renew`, `reboot`, `shutdown`, `reset-configuration`, `release`, `install`,
+`upgrade`, `follow`, `monitor-follow`, `monitor-traffic-follow`.
 
 ---
 
@@ -561,6 +595,11 @@ pub const REDACTED: &str;                      // what a redacted value prints a
 pub fn is_sensitive(menu_path: &str, field: &str) -> bool;
 pub fn suggests_secret(field: &str) -> bool;
 ```
+
+`REDACTED` is `[redacted by mikrotik-gate: sensitive field; a policy that shows secrets for this
+menu shows it]`. `is_sensitive` is whether `SENSITIVE_FIELDS` holds the field by its exact name
+under the exact path; `suggests_secret` whether the name holds one of `SECRET_HINTS` as a
+substring, compared case for case.
 
 A field is redacted — `Value::Redacted` in its own place, its name kept — unless the policy
 shows secrets for the menu, when it is (1) on `SENSITIVE_FIELDS` for that menu, by exact name;
@@ -736,7 +775,7 @@ impl Default for BandwidthDuration; // 10 seconds
 
 pub struct AddressRange { /* private; made only by AddressRange::new */ }
 impl AddressRange {
-    pub fn new(value: &str) -> Result<AddressRange, ConfigError>; // a-b of IPv4, or IPv4/0..32
+    pub fn new(value: &str) -> Result<AddressRange, ConfigError>; // a-b of IPv4 with a <= b, or IPv4/0..32
 }
 
 pub struct Url { /* private; made only by Url::new */ }
@@ -848,7 +887,10 @@ impl Facts {
 - **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps the `version` field and
   the `architecture-name` field, and discards the rest. `Facts::architecture` is `None` when
   the read gave no `architecture-name`, or one that is empty or holds anything but printable
-  ASCII without spaces; the session opens either way. An output bound to another command is refused as a read refuses it,
+  ASCII without spaces; the session opens either way. The read is in the properties form (§6,
+  "What the parser reads"). `Facts::version` is the `version` value, printable ASCII with
+  spaces allowed; `Facts::major` is the number its leading digits make, `None` when it begins
+  with no digit. An output bound to another command is refused as a read refuses it,
   `Policy(OutputOfAnotherCommand)` with `Menu::SystemResource`, whose command `VERSION_COMMAND`
   is. A failure of that read — a device error, unrecognised output on standard error, an exit
   status other than 0, output the parser cannot read,
@@ -879,7 +921,8 @@ impl Facts {
      with the authorization's menu, before anything of it is read: one menu's output is never
      read, nor its secrets shown, under another menu's policy;
   1. `OutputEnd::TimedOut` → `Timeout`, with the complete records of what had arrived (list
-     form only) and what was dropped;
+     form only) and what was dropped; for an action, a timeout of `request` is one of `action`
+     (`TimeoutError::ACTION`), whose outcome is unknown;
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
   3. output on both standard output and standard error → `Protocol`;
   4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` with `Absence::Device` when it is
@@ -953,6 +996,10 @@ impl Facts {
   close and five seconds for the disconnect, and returns `Ok(())` either way. A session dropped without `close` ends its connection too, without the SSH
   disconnect message.
 - **The policy is fixed** for the session's life; there is no setter.
+- **`write`** is the crate's only write call. Under a policy at `Access::ReadOnly` it fails with
+  `Policy(RefusedForLevel(menu, None))`; at `Access::ReadWrite` with
+  `WriteNotImplemented(menu)`. It sends nothing, logs nothing and applies no other check: not
+  the floor, not the filter's menus, not whether the session is closed.
 - **`is_closed`** says whether the session can no longer send: its connection has ended or its
   lifetime has passed. It does no I/O. It does not decide what follows an error: after
   `Transport(Io)` on a live connection, or `Transport(Closed)` without `session_ended`, it may
@@ -995,7 +1042,8 @@ count form: exactly one line holding a non-negative whole number in ASCII digits
 or after it. Empty output, a sign, a space or any other character, more than one line, or a
 number greater than `u64` holds is a `Protocol` error, never a reply. The reply is one record
 with one field, `count`, holding the digits as the device wrote them; it is never redacted, and
-no selection applies to it: the device counts every record it holds. `Request::new(menu,
+no selection applies to it: the device counts every record it holds. `count` is a field the
+crate knows: `Field::is_known` is `true`, and `Records::unknown_fields` is empty. `Request::new(menu,
 Operation::Count)` names it; the policy must allow it (§2).
 
 **Monitoring once** names its target, a `Target`, which the crate writes in double quotes where
@@ -1325,7 +1373,10 @@ the port (not 0), the user name (not empty, no `+` or control character) and `Ti
 and returns the first problem without echoing the host or the user name; `RusshTransport::connect`
 runs this check first, and only this one: it refuses with `InvalidOptions` holding exactly the text
 `validate()` gives (§8). `Timeouts::validate` returns the first limit out of range, with
-the value and the range; nothing is clamped.
+the value and the range; nothing is clamped. It checks, in order: `max_total` from `MIN_CEILING`
+to `MAX_CEILING`; `total` from one second to `max_total`; `connect`, then `per_request`, from one
+second to `MAX_CEILING`; last, `connect` no longer than `total`. In a `custom:` list,
+`SshPolicy::from_str` skips an empty name between commas, so `custom:,` is the empty list.
 
 ### Connecting
 
@@ -1437,9 +1488,15 @@ The parser is crate-internal. It reads:
   fails the reply: it could be the value's rest or a field. Before the first field, a line
   indented to where the comment's text began continues the comment, joined by a space — unless
   its first token is a field name and `=`, which fails the reply — and a further `;;;` line adds
-  a line to it, joined by a line feed;
+  a line to it, joined by a line feed. A field name is lower-case letters, digits, `.` and `-`,
+  and does not begin with `-`; a record number has at most nine digits. The legend's entries
+  are separated by `,` or `;`, in ASCII, each a letter or `*`, ` - ` and a meaning, and a line of
+  further entries before the first record continues the legend. Blank lines are skipped, and no
+  output at all is a list with no records;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
-  optional `;;;` comment line. For an operation the device redraws, `bandwidth-test`,
+  optional `;;;` comment line. A name is as a field name in the list form, followed by `: ` and
+  the value, or by `:` and the line's end for an empty value; blank lines are skipped, and
+  output that holds no property fails the reply. For an operation the device redraws, `bandwidth-test`,
   `cable-test` and `check-for-updates`, it is read as frames: a field name the frame already holds begins a new frame, each frame is read as
   strictly as one record, and the reply is the last frame;
 - **the fetched form**, for `fetch` — the properties form as frames, whose last frame holds
@@ -1460,13 +1517,15 @@ The parser is crate-internal. It reads:
   frame. Another header, a header that differs from its `Columns:` line, a `Columns:` line not
   in its form or with no header after it, a second header line for `ping`, a blank line, a run
   that overlaps no column's name or more than one, or one left of the run before it, or a field
-  twice in the summary fails the reply;
+  twice in the summary fails the reply, and so does output with no header line at all;
 - **the empty form** — an action's success, and `wol`'s: no output at all, read as a reply with
   no records.
   Any output, a line end alone included, fails the reply;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
-  optional ` (line <n> column <n>)`, as the whole output;
+  optional ` (line <n> column <n>)`, as the whole output: one line, blank lines aside, in ASCII,
+  its trailing spaces removed — `<word>` lower-case letters, digits and `-`, each `<n>` digits —,
+  on standard output or, when standard output is empty, on standard error;
 - **a confirmation prompt**, in answer to an action — output whose last line that is not blank,
   its trailing spaces removed, ends with `[y/N]:` and holds only printable ASCII, with or without
   a line end after it; the lines before it are not kept.
@@ -1675,6 +1734,15 @@ find out on a new session, `session-ttl` to open a new session or raise `Timeout
 any other tag, from a consumer's transport, to open a new session. An application that logs
 `error.to_string()` gives its operator the action.
 
+`GateError`'s `Display` begins with its case — `policy: `, `transport: `, `device: `,
+`protocol: `, `timeout: ` — followed by the inner error's text; `WriteNotImplemented` says that
+writing is not implemented yet and nothing was sent for the menu, and to leave the write out
+until the crate writes. `Device` of kind `SyntaxError` or `ExpectedEnd` says that the device did
+not accept the command and to report it with the device's version; of kind `Prompted`, that the
+device asked for a confirmation, which the crate never gives, so nothing was done, and to report
+it. `Dropped`'s `Display` is `<len> bytes dropped from offset <at>`, which `Protocol` and
+`Timeout` write in parentheses.
+
 **`ProtocolError::shape`** shows what could not be read without its data: the offending line
 and the line before it, as `line <n>: «…»; line <n>: «…»`. Each is cut at 200 characters of the
 masked text, marked ` [cut]`, so what fits before a cut never depends on the length of a
@@ -1781,7 +1849,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   it arrives, `Deadline` once the deadline passes, `SessionLifetime` once `total` does, and
   `DeviceEnded` when the command has completed as for `run`; a close with neither end-of-file
   nor an exit status, an exit signal, a refused exec and a connection that ends are errors as
-  for `run`. `close_stream` closes the channel, waiting at most one second. A stream left open
+  for `run`. `read_stream` with no stream open is `Closed` without `session_ended`.
+  `close_stream` closes the channel, waiting at most one second. A stream left open
   is closed before the next command's channel is opened, or at `close`.
 - **`close`** closes a channel a cancelled `run` or a stream left, waiting at most one second for it, sends
   an SSH disconnect, waiting at most five seconds for it, and returns `Ok`, also when the
@@ -1805,7 +1874,14 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   application can show an operator exactly what an `SshPolicy` offers — what `Legacy` adds to
   `Modern`, say — before `Legacy` is chosen for a device.
 - **`observe_host_key`** takes no credential and no read policy: it runs the key exchange, keeps the
-  key the device presented and disconnects. It pins nothing. `key_type` restricts the
+  key the device presented and disconnects. It pins nothing. It first checks, in order, the host
+  (not empty, no whitespace or control character), the port (not 0) and `Timeouts::validate`,
+  and refuses the first problem with `InvalidOptions` holding exactly its text, without echoing
+  the host, logged as `ssh_host_key_probe_refused`, before anything is sent. It then logs
+  `ssh_host_key_probe`, and `ssh_extra_algorithms` when `ssh_policy` adds algorithms; a failed
+  handshake is logged as `ssh_host_key_probe_failed`, and the key it returns as
+  `ssh_host_key_observed`. A handshake that ends without a key to observe is `Io` with
+  `connecting: true`. `key_type` restricts the
   negotiation to one type; `None` offers all. It runs under `timeouts.connect`
   (`ssh-connect`). The `HostKey` it returns always has its type: `Display` gives the typed
   form, `ssh-ed25519 SHA256:…`, and `fingerprint()` the bare one. Store the typed form, and
@@ -1815,7 +1891,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   `suggests_legacy()`); a host certificate, a key of a type the crate does not know, or a key
   the device did not prove it holds is `UnusableHostKey` (`FixConfig` for a certificate,
   `Report` otherwise); TCP or handshake
-  failures are `Io` with `connecting: true`.
+  failures are `Io` with `connecting: true`. A host certificate is also logged as
+  `ssh_host_key_mismatch`, its `pinned` reading `none (enrollment)`.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
 - **`command_sent`** is `true` once the device has accepted the last `run`'s exec request — its
   success reply has arrived —, and `false` when the run ended before that: while the channel was
