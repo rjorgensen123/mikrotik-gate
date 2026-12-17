@@ -920,11 +920,15 @@ impl Facts {
   closed, when it is `bad command name <word>` and `<word>` is exactly one of the menu's
   `may_be_absent` words, as a read gives `Reply::Absent`, and `Device` with the line otherwise;
   a record the parser cannot read → `Protocol` with the whole records read before it in the
-  same output, selected and redacted, and no shape. Standard error is kept, and judged only once
-  the device has ended the command: one of the console's error lines → the end
-  `StreamEnd::Absent(Absence::Device)` or `Device`, as above, anything else → `Protocol`; then
-  an exit status other than 0 → `Protocol`, naming the status; then the rest of the standard
-  output is read, as above. Each
+  same output, selected and redacted, and no shape. Standard error is kept, and judged whenever
+  the stream ends: when the device ends the command, and when a bound — `Duration`, `Records`,
+  `Output`, `SessionLifetime` — ends it. One of the console's error lines → the end
+  `StreamEnd::Absent(Absence::Device)` or `Device`, as above, anything else → `Protocol`,
+  carrying no device text; either ends the stream in place of the bound, so an error on standard
+  error never ends as a clean bound. When the device ended the command, then an exit status
+  other than 0 → `Protocol`, naming the status; then the rest of the standard output is read,
+  as above. `Stream::close` consumes the stream and reports nothing: standard error not yet
+  judged is dropped with it. Each
   error ends the stream and closes its channel; `end()` stays `None`, and `next` then gives
   `Ok(None)`. `Ok(None)` says it has ended, and `end()` which bound ended it, the first of:
   `Duration`, its `StreamLimits::duration` passed; `Records`, it handed over
@@ -1841,7 +1845,7 @@ password, a field's value, or device text the parser has not accepted — but th
 | `session_open` | info | `access`, `allowed` |
 | `request_sent` | debug | `menu` |
 | `request_refused` | warn | `reason` |
-| `menu_absent` | info | `menu` |
+| `menu_absent` | info | `menu`, `absence` |
 | `reply` | debug | `menu`, `records`, `unknown_fields` |
 | `ssh_connect` | info; warn when `legacy` | `host`, `port`, `username`, `host_key`, `ssh_policy`, `legacy` |
 | `ssh_extra_algorithms` | warn | `host`, `ssh_policy`, `legacy`, `algorithms` |

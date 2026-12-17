@@ -1440,9 +1440,7 @@ impl Authorized {
             }
         })?;
         match &reply {
-            Reply::Absent(..) => {
-                tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
-            }
+            Reply::Absent(_, absence) => log_menu_absent(menu, *absence),
             Reply::Records(records) => {
                 tracing::debug!(
                     event = "reply",
@@ -1554,7 +1552,10 @@ impl<T: Transport> Session<T> {
                 .authorize_on(request, self.facts.major(), self.facts.platform())?
             {
                 Judged::Send(authorized) => authorized,
-                Judged::Absent(menu, absence) => return Ok(Reply::Absent(menu, absence)),
+                Judged::Absent(menu, absence) => {
+                    log_menu_absent(menu, absence);
+                    return Ok(Reply::Absent(menu, absence));
+                }
             };
         let menu = authorized.menu();
         let operation = authorized.operation;
@@ -1614,7 +1615,8 @@ impl<T: Transport> Session<T> {
             Judged::Send(authorized) => authorized,
             // The catalogue holds no entry for the menu on the device's major version: nothing
             // is sent, and the stream has ended at once, absent.
-            Judged::Absent(_, absence) => {
+            Judged::Absent(menu, absence) => {
+                log_menu_absent(menu, absence);
                 let mut stream = Stream::new(self, None, limits, deadline);
                 stream.end = Some(StreamEnd::Absent(absence));
                 return Ok(stream);
@@ -1701,6 +1703,16 @@ fn of_operation(operation: Operation, e: GateError) -> GateError {
     }
 }
 
+/// Log `menu` as absent on the device, and why, as `menu_absent`.
+fn log_menu_absent(menu: Menu, absence: Absence) {
+    tracing::info!(
+        event = "menu_absent",
+        menu = %menu,
+        absence = ?absence,
+        "the menu is absent on the device"
+    );
+}
+
 /// The refusal of `request` made through the call that does not read its operation, logged
 /// as `request_refused`.
 fn wrong_call(request: &Request) -> GateError {
@@ -1737,7 +1749,9 @@ pub enum StreamEnd {
 /// are; nothing unparsed is handed over. A monitor's record is one frame of the properties
 /// form: a field name the frame already holds begins the next. It ends at the first of its bounds
 /// ([`StreamEnd`]), and then the crate closes its channel, so the device stops; a record the
-/// parser cannot read, or one of the console's error lines, ends it with that error.
+/// parser cannot read, or one of the console's error lines, ends it with that error. Standard
+/// error the device wrote is judged when the stream ends, by the device or by a bound, and
+/// then ends it in place of the bound: an error is never dropped for a clean end.
 ///
 /// [`close`](Self::close) closes it at any record. A stream dropped open leaves its channel
 /// to the transport, which closes it before the next command's channel is opened, or at the
@@ -1811,7 +1825,10 @@ impl<'s, T: Transport> Stream<'s, T> {
     /// `bad command name <word>` with one of the menu's
     /// [`may_be_absent`](Menu::may_be_absent) words, and is a [`GateError::Device`]
     /// otherwise, anything else on standard error a
-    /// `Protocol` error; an exit status other than 0 is a `Protocol` error that names it;
+    /// `Protocol` error that carries no device text; standard error is judged so whenever the
+    /// stream ends, when the device ends the command and when a bound ends it, and then ends
+    /// the stream in place of the bound; an exit status other than 0 is a `Protocol` error
+    /// that names it;
     /// a record the parser cannot read is a `Protocol` error with the whole records read
     /// before it in the same output, selected and redacted, and no shape. An error, or an
     /// error of the transport, ends the stream, closes its channel, and leaves
@@ -1822,7 +1839,7 @@ impl<'s, T: Transport> Stream<'s, T> {
                 self.handed += 1;
                 if self.handed >= self.limits.records.get() {
                     self.ready.clear();
-                    self.stop(StreamEnd::Records).await;
+                    self.stop(StreamEnd::Records).await?;
                 }
                 return Ok(Some(record));
             }
@@ -1835,7 +1852,7 @@ impl<'s, T: Transport> Stream<'s, T> {
                 Err(e) => Err(e),
             };
             match result {
-                Ok(Some(end)) => self.stop(end).await,
+                Ok(Some(end)) => self.stop(end).await?,
                 Ok(None) => {}
                 Err(e) => {
                     self.ready.clear();
@@ -1853,7 +1870,9 @@ impl<'s, T: Transport> Stream<'s, T> {
     }
 
     /// Close the stream, which stops its command on the device: the transport closes its
-    /// channel ([`Transport::close_stream`]). It returns no device text.
+    /// channel ([`Transport::close_stream`]). It returns no device text and reports nothing:
+    /// standard error received and not yet judged, which [`next`](Self::next) ends the stream
+    /// with at a bound, is dropped with the stream.
     pub async fn close(mut self) {
         if !self.done {
             self.done = true;
@@ -1861,14 +1880,45 @@ impl<'s, T: Transport> Stream<'s, T> {
         }
     }
 
-    /// End the stream by `end`, the first bound to end it, and close its channel.
-    async fn stop(&mut self, end: StreamEnd) {
+    /// End the stream by `end`, the first bound to end it, and close its channel. Standard
+    /// error received and not yet judged ends it instead ([`judge_stderr`](Self::judge_stderr)):
+    /// as [`StreamEnd::Absent`], or with the error, and then [`end`](Self::end) stays `None`.
+    async fn stop(&mut self, end: StreamEnd) -> Result<(), GateError> {
         if self.done {
-            return;
+            return Ok(());
         }
         self.done = true;
-        self.end = Some(end);
         self.session.transport.close_stream().await;
+        match self.judge_stderr() {
+            None => self.end = Some(end),
+            Some(Ok(judged)) => self.end = Some(judged),
+            Some(Err(e)) => {
+                self.ready.clear();
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Judge the standard error received and not yet judged, if any, which is then judged:
+    /// one of the console's error lines is the end [`StreamEnd::Absent`] when it says the
+    /// menu is absent ([`absent_or_error`]) and a device error otherwise; anything else is a
+    /// protocol error that carries no device text.
+    fn judge_stderr(&mut self) -> Option<Result<StreamEnd, GateError>> {
+        if self.stderr.is_empty() {
+            return None;
+        }
+        let stderr = std::mem::take(&mut self.stderr);
+        let authorized = self.authorized.as_ref()?;
+        let (menu, variant) = (authorized.menu, authorized.variant);
+        if let Some(message) = parse::device_message(&stderr) {
+            return Some(absent_or_error(variant, menu, message));
+        }
+        Some(Err(protocol(
+            Some(menu),
+            "the device wrote on standard error, and not in a form the crate recognises",
+            whole(self.received),
+        )))
     }
 
     /// Read `output`, the stream's next: its records go to `ready`. The bound it ends the
@@ -1877,7 +1927,7 @@ impl<'s, T: Transport> Stream<'s, T> {
         let Some(authorized) = self.authorized.as_ref() else {
             return Ok(Some(StreamEnd::DeviceEnded));
         };
-        let (menu, variant) = (authorized.menu, authorized.variant);
+        let menu = authorized.menu;
         if output.command != authorized.command {
             return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
         }
@@ -1916,16 +1966,8 @@ impl<'s, T: Transport> Stream<'s, T> {
             StreamOutputEnd::Deadline => Ok(Some(StreamEnd::Duration)),
             StreamOutputEnd::SessionLifetime => Ok(Some(StreamEnd::SessionLifetime)),
             StreamOutputEnd::DeviceEnded { exit_status } => {
-                if !self.stderr.is_empty() {
-                    if let Some(message) = parse::device_message(&self.stderr) {
-                        return absent_or_error(variant, menu, message).map(Some);
-                    }
-                    return Err(protocol(
-                        Some(menu),
-                        "the device wrote on standard error, and not in a form the crate \
-                         recognises",
-                        whole(self.received),
-                    ));
+                if let Some(judged) = self.judge_stderr() {
+                    return judged.map(Some);
                 }
                 if let Some(status) = exit_status.filter(|&status| status != 0) {
                     return Err(protocol(

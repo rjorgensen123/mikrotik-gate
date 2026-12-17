@@ -98,6 +98,14 @@ const WRITES_THE_LOG: &str = "writes-the-log";
 /// `VERSION_6`.
 const WRITES_THE_LOG_ON_V6: &str = "writes-the-log-on-v6";
 
+/// The user for whom the server answers as for `WRITES_THE_LOG`, but answers a `follow` with
+/// `ON_STDERR` on standard error alone, writes nothing on standard output, and leaves the
+/// channel open.
+const WRITES_ONLY_AN_ERROR: &str = "writes-the-log-error-only";
+
+/// CONSTRUCTED: a line on standard error that is not one of the console's error lines.
+const ON_STDERR: &str = "example text on standard error\r\n";
+
 /// CONSTRUCTED: the console's answer on a device without the LTE package.
 const ABSENT_LTE: &str = "bad command name lte (line 1 column 12)\r\n";
 
@@ -223,6 +231,9 @@ impl russh::server::Handler for Server {
             let monitor = command.ends_with(b"monitor \"lte1\"");
             if command.ends_with(b"follow without-paging") || monitor {
                 self.streaming = Some(channel);
+                if self.user.starts_with(WRITES_ONLY_AN_ERROR) && !monitor {
+                    return session.extended_data(channel, 1, ON_STDERR.as_bytes().to_vec());
+                }
                 let handle = session.handle();
                 let stopped = Arc::clone(&self.stopped);
                 tokio::spawn(async move {
@@ -1078,6 +1089,33 @@ async fn a_stream_the_device_answers_absent_ends_absent() {
             .is_none()
     );
     assert_eq!(stream.end(), Some(StreamEnd::Absent(Absence::Device)));
+    until_seen(&seen, "stream closed").await;
+}
+
+/// A stream whose device writes a line on standard error and nothing on standard output ends
+/// at its duration with a `Protocol` error that carries no device text, not with
+/// `StreamEnd::Duration`, and its channel is closed.
+#[tokio::test]
+async fn a_stream_with_standard_error_ends_with_an_error_at_its_duration() {
+    let (mut session, seen) = session_as(WRITES_ONLY_AN_ERROR).await;
+    let limits = StreamLimits {
+        duration: StreamDuration::new(Duration::from_secs(1)).unwrap(),
+        ..StreamLimits::default()
+    };
+    let mut stream = session
+        .stream(Request::new(Menu::Log, Operation::Follow), limits)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    let error = match stream.next().await {
+        Ok(Some(record)) => panic!("a record was handed over: {record:?}"),
+        Ok(None) => panic!("the stream ended as {:?}", stream.end()),
+        Err(e) => e,
+    };
+    assert!(matches!(error, GateError::Protocol(_)), "{error}");
+    assert!(!error.to_string().contains("example text"), "{error}");
+    assert_eq!(stream.end(), None);
+    assert!(stream.next().await.unwrap().is_none());
     until_seen(&seen, "stream closed").await;
 }
 

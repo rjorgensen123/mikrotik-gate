@@ -301,6 +301,11 @@ Every notable change to this crate is recorded here. The format follows
   the diagnostics, `reboot` for rebooting and `write` for the other actions.
 - 2026-12-17 — `GateError::WriteNotImplemented` is recovered by fixing the program: `recovery()`
   is `FixConfig`.
+- 2026-12-17 — A stream that holds output on standard error when it ends, by any bound, ends with
+  that error — a console error read as such, anything else a protocol error with no device text —
+  instead of the bound: an error the device wrote is never dropped.
+- 2026-12-17 — The `menu_absent` log event carries the absence, `absence`, and is logged for a
+  menu absent by the catalogue for the device's major version too, in a read and in a stream.
 
 ## [0.2.0-rc4]
 
