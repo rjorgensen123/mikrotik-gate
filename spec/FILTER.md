@@ -303,8 +303,8 @@ The reasons:
 - **The filters stay absolute.** No entry in a filter opens the floor, so "under this filter,
   these things are never read" holds for every filter.
 
-This decision is for reading. A later write path makes its own, in its own specification
-(SPEC §12.4).
+Writing follows the same model: filters under a floor of their own, and the open policy as the
+way out ([WRITE.md](WRITE.md) §10).
 
 ## 8. What a consumer can allow
 

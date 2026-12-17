@@ -953,6 +953,10 @@ from reading.
   have to establish. Scheduled self-restore has known pitfalls [MI §10].
 - A decision, stated in its own specification, on whether writing needs any escape from the floor.
 
+The write path is specified in [WRITE.md](WRITE.md): compare before write, a drift check and
+verification, one change at a time; the open policy as the way out, as for reading; and a dead-man
+restore the crate offers on every write, required for a change that can cut the management path.
+
 ### 12.5 SNMP v3 configuration
 
 Reading the SNMP v3 configuration in full. The crate reads `/snmp/community` as SNMP v2c needs:
@@ -1013,5 +1017,7 @@ These are not gaps. They keep the crate small enough to reason about.
   MikroTik offers for automation, with sources (cited as MI).
 - [SURVEY-routeros-data-points.md](SURVEY-routeros-data-points.md) — where hostname, model,
   interfaces, bonding and addresses are found in v6 and v7, with sources (cited as DP).
+- [WRITE.md](WRITE.md) — the write path: the flow of a change, its outcomes, the write floor, the
+  dead-man restore and the order in which writing comes.
 - [FILTER.md](FILTER.md) — the policy model, the floor, the sensitive fields and the
   rationale.
