@@ -122,8 +122,11 @@ Diagnostics that make the device send (`ping`, `traceroute`, `bandwidth-test`, t
 `torch`, `fetch` into memory, and the actions of COMMANDS §5 that are not in the first table
 above were under this floor in 0.1.0; they are now operations a filter allows by name, each
 bounded by the crate (COMMANDS §2). Rebooting is allowed only by name; shutting down and releasing
-a DHCP lease are in the first table above (COMMANDS §5). Of the rest of the first table, the
-catalogue offers no operation yet; the open policy runs one when the catalogue offers it.
+a DHCP lease are in the first table above (COMMANDS §5). Of the first table, the catalogue offers
+shutting down, releasing a DHCP lease, resetting the configuration, installing the packages the
+update check found and upgrading the RouterBOARD firmware, each an action at the writing level that
+only the open policy runs; it offers none of the rest (backups, scripts, the sniffer, e-mail,
+`fetch` to a file).
 
 The settings menus of these tools — where the e-mail server or the sniffer is configured, for
 example — are not under the floor. They are readable like any other menu, with their secret

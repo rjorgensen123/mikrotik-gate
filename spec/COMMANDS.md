@@ -74,9 +74,12 @@ The principles of reading (SPEC §2.3) hold. Each operation added here:
   An operation that never ends on its own is a stream (section 6).
 - **has a class**, which the policy judges: it reads only; it makes the device send or receive
   traffic; it changes the device's state; or it takes the device away for a while (a reboot).
-- **is established on v6 and v7** before it is offered: that it ends, what it touches, and the form
-  of its output (section 2a), which the strict parser reads like any other (SPEC §6.4, §9.3).
-  Until then it is not offered.
+- **is built from MikroTik's documentation** — the command tree of the RouterOS release the crate
+  checks against, and the manual's description and examples — and its output is read by the
+  strict parser like any other (SPEC §6.4, §9.3). Where the documentation leaves a point open,
+  the crate takes the reading that fails closed, and the point is listed for verification on
+  equipment (section 9). Verifying is separate from building: an operation is offered once it is
+  built, and what the verification finds changes it.
 - **returns what the device reports, redacted** like any reply (FILTER §5, §6). A status operation
   or a diagnostic returns records, read by the strict parser. An action returns its outcome
   (section 5): as a reply when it was done, or sent and its connection ended; as an error when the
@@ -96,7 +99,7 @@ forms»; SPEC §6.4). The operations here add three; each is read as strictly as
 |---|---|---|---|
 | **list**, **properties** | As DEVELOPMENT.md, «The output forms» | Records | Listing, statistics, `monitor … once`, the status tables |
 | **count** | One line holding a non-negative whole number | One record with one field, `count` | `print count-only` |
-| **table** | A header line of column names, then one row per line with each value under its column, then an optional last line of `name=value` pairs | One record per row, its fields named by the header; the last line as one record of its own, the summary | `ping`, `traceroute`, the scans, `mac-scan`, `cable-test` |
+| **table** | An optional `Columns:` line naming the columns, a header line of column names, then one row per line with each value under its column, then an optional last line of `name=value` pairs | One record per row, its fields named by the header; the last line as one record of its own, the summary | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan` |
 | **empty** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
 | **fetched** | The properties form with `status`, `downloaded` and `data` | One record; `data` is the body as text, and when `data` is 64512 bytes long the reply says the body may be cut (section 4) | `fetch` into memory |
 
@@ -104,18 +107,21 @@ forms»; SPEC §6.4). The operations here add three; each is read as strictly as
   right, so a value can begin before its column's name. A run of text in a row — the characters
   between spaces — belongs to the column whose name it overlaps in the header line; the last
   column takes the rest of the row, spaces included. A run that overlaps no column's name, or
-  more than one, a second header line, or a header the catalogue does not expect for the
-  operation, fails the reply.
-- **What the device redraws is not a form.** An operation whose output redraws the terminal —
-  cursor movement, clearing a line — is refused as a control sequence (SPEC §6.4), and is offered
-  only once a form for it is established. `torch` and `bandwidth-test` are expected to redraw; each
-  is offered when its output over an exec channel, with `duration=`, is shown to be one table.
-  `traceroute`, `ip-scan` and `mac-scan` print a `Columns:` line before the header in MikroTik's
-  examples, their header holds only the columns that have a value, and each takes a
-  `freeze-frame-interval`, a sign that it redraws; each is offered when its output over an exec
-  channel is established.
-- **Each operation's form is established on v6 and v7**, with captured output as fixtures, before
-  it is offered (section 9); the catalogue names the form for each operation.
+  more than one, fails the reply.
+- **The header holds the columns that have a value.** `traceroute`, `torch` and the scans print
+  only the columns some row has a value for, and name them first on a `Columns:` line. The
+  catalogue holds every column each operation can print, in the device's order; a header whose
+  names are not among them, in that order, or that differs from its `Columns:` line, fails the
+  reply. `ping` prints its whole header and no `Columns:` line.
+- **What the device redraws is read as frames.** An operation that refreshes its output while it
+  runs — `traceroute`, `torch`, the scans, `bandwidth-test`, a monitor without `once` — is read as
+  a sequence of frames: in a table a new frame begins with a `Columns:` line or a header line, in
+  the properties form with a field name the frame already holds. Each frame is read as strictly
+  as one reply. A reply is the last frame, which holds the state when the operation ended; a
+  stream hands over each frame as one record. Cursor movement and clearing a line stay control
+  sequences and fail the reply (SPEC §6.4).
+- **The catalogue names the form for each operation**; how each prints over an exec channel on v6
+  and v7 is verified on equipment (section 9).
 
 ## 3. Status
 
@@ -162,17 +168,18 @@ they act on the network, and the policy allows each by name (section 7).
 | Operation | Bound | Target | What it does |
 |---|---|---|---|
 | `ping` | `count=` | an address | Sends ICMP or ARP echo |
-| `traceroute` | `count=` | an address | Sends probes with rising TTL |
-| `torch` | `duration=` | an interface | Reads traffic passing an interface, as totals per flow |
+| `traceroute` | `count=` | an address | Sends probes with rising TTL; a table of hops, refreshed each round |
+| `torch` | `duration=` | an interface | Reads traffic passing an interface, as rates per flow; while it runs the device turns off its fast path and FastTrack ([torch](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/torch/)) |
 | `ip-scan` | `duration=` | an interface and an address range | Probes a network for hosts by ARP and ICMP |
 | `mac-scan` | `duration=` | an interface | Lists the MAC addresses heard on an interface |
-| `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side |
-| `cable-test` | to be established; not offered until it is | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
+| `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side. TCP and the direction `receive` by default, the consumer may choose UDP and `transmit` or `both`; read in the properties form, the last frame |
+| `cable-test` | `once` | an Ethernet interface | Tests a cable, read in the properties form. The manual does not say whether it interrupts the link, so it is classed as changing state, an action at the writing level, until equipment shows it does not |
 | `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet as an Ethernet frame on the interface; it prints nothing. The interface is required: without it the device sends the packet as UDP to 255.255.255.255 through its default route, usually out to the internet ([wol](https://manual.mikrotik.com/docs/cli-reference/tool/wol/)) |
-| `fetch` into memory | a duration, set as the device's `idle-timeout` | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so: the sign is a `data` exactly 64512 bytes long, since `downloaded` and `total` count whole KiB ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)). `user`, `password`, `http-auth-scheme`, `dst-path`, `src-path`, `upload`, `http-data`, `http-header-field` and any method but `get` are never sent, nor a URL with credentials in it; how the device prints `output=user` over an exec channel is established before it is offered |
+| `fetch` into memory | a duration, set as the device's `idle-timeout` | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so: the sign is a `data` exactly 64512 bytes long, since `downloaded` and `total` count whole KiB ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)). `user`, `password`, `http-auth-scheme`, `dst-path`, `src-path`, `upload`, `http-data`, `http-header-field` and any method but `get` are never sent, nor a URL with credentials in it. An `https` certificate is checked by default (`check-certificate=yes`); the consumer may turn the check off. The reply is read in the properties form |
 
-`bandwidth-test` is offered only against a server that asks no login (`authenticate=no`), since a
-password for the other side is not a value the crate carries. Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
+`bandwidth-test` is offered only against a server that asks no login (`authenticate=no` on the
+server), since a password for the other side is not a value the crate carries: `user` and
+`password` are never sent. Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
 it stays under the floor for every filter (FILTER §4.1).
 
 ## 5. Actions
@@ -184,22 +191,21 @@ it costs:
 | Operation | Class |
 |---|---|
 | Resetting counters on an interface | Changes state |
-| Renewing a DHCP client lease | Changes state; comes with writing (section 8) |
-| Releasing a DHCP client lease | Cuts the management path when the device is reached over that lease |
-| Disconnecting an active PPP session | Changes state |
-| Checking for updates (`/system/package/update/check-for-updates`) | Makes the device reach the update server; changes nothing on the device |
-| Rebooting | Takes the device away for a while; it comes back by itself |
-| Shutting down | Takes the device away until someone powers it on |
-| Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is |
+| Renewing a DHCP client lease (`/ip/dhcp-client renew`) | Changes state |
+| Releasing a DHCP client lease (`/ip/dhcp-client release`) | Cuts the management path when the device is reached over that lease |
+| Disconnecting an active PPP session (`/ppp/active remove`) | Changes state |
+| Checking for updates (`/system/package/update/check-for-updates once`, the properties form) | Makes the device reach the update server and records what it found; classed as changing state |
+| Rebooting (`/system reboot`) | Takes the device away for a while; it comes back by itself |
+| Shutting down (`/system shutdown`) | Takes the device away until someone powers it on |
+| Resetting the configuration (`/system reset-configuration`), installing the newer packages the update check found (`/system/package/update install`), upgrading the RouterBOARD firmware (`/system routerboard upgrade`) | Takes the device away and changes what it is |
 
 **How an action is sent and what it returns.**
 
 - **The crate never answers a prompt.** Some actions ask for confirmation in the console
-  (`reboot`, `reset-configuration`). The crate sends no input after the command. An action is
-  offered only where the device runs it over an exec channel without a prompt, or where a
-  documented argument runs it without one; which, for each action, is established on v6 and v7.
-  A device that answers with a prompt is a refusal by the device, and the outcome says so;
-  nothing was done.
+  (`reboot`, `reset-configuration`), with a line that ends `[y/N]:`. The crate sends no input
+  after the command. A device that answers with such a prompt is a refusal by the device, and the
+  outcome says so; nothing was done. Whether each action prompts over an exec channel is verified
+  on equipment (section 9).
 - **Done** is the device ending the command with its success form (often empty; section 2a): a
   reply.
 - **Refused by the device** is the device's error in an established form: a device error
@@ -221,7 +227,7 @@ there the consumer chooses the risk (FILTER §7).
 
 ## 6. Operations that never end: streams
 
-`log print follow` and a monitor without `once` run until stopped
+`log print follow` and a monitor without `once` (each frame one record, section 2a) run until stopped
 ([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply.
 
 - **A stream is an operation of its own**, of the class that reads only, at read-only; allowed by
@@ -283,24 +289,27 @@ Reading and status come before writing, and each group before the next:
 
 1. Status (section 3), on the menus already catalogued and then on new ones.
 2. The named filters (section 7), each as its groups come.
-3. Diagnostics (section 4), starting with `ping` and `traceroute`, operations allowed by name
-   (FILTER §4.1).
-4. The actions that change state without risk (section 5).
-5. Writing (WRITE.md §15), and with it rebooting and renewing a lease.
-6. Streams (section 6), starting with `log print follow`.
+3. Diagnostics (section 4), operations allowed by name (FILTER §4.1).
+4. The actions (section 5).
+5. Streams (section 6), starting with `log print follow`.
+6. Writing (WRITE.md §15). Until it is built, every write goes to the one write call, which
+   answers that writing is not implemented yet (WRITE.md §0), whatever code for writing exists.
 
 ## 9. What must be established on devices
 
-What this section lists is the acceptance of each operation here, as SPEC §11.4 is of the first
-release: an operation is offered when its points are shown on v6 and v7, with captured output.
+What this section lists is verified when the crate is tested against equipment; it does not hold
+an operation back. Each point is recorded where the code depends on it
+(DEVELOPMENT.md, «Assumptions about device behaviour»), and what the verification finds changes
+the operation.
 
 For every operation, on v6 and v7: that it ends with the bound the crate sets; what it sends or
 changes; the form of its output (section 2a) and a captured example of it; and the error forms
 when the target is wrong. For every action: whether it prompts over an exec channel, and how it
 ends. For every stream: that closing the channel stops it on the device. In particular:
 whether `cable-test` interrupts the link; whether `torch` and the scans end with `duration=` on v6;
-what `check-for-updates` prints and whether it ends; and which status menus have `monitor`,
-`print stats-detail` and `print status`, on v6 and v7.
+what `check-for-updates` prints and whether it ends; how the frames of a refreshing operation
+appear over an exec channel; which actions prompt; and which status menus have `monitor` and
+`print stats-detail`, on v6 and v7.
 
 ## 10. References
 
