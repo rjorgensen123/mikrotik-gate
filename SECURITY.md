@@ -7,7 +7,7 @@ a vulnerability is to upgrade.
 
 | Version | Supported |
 |---------|-----------|
-| 0.2.x   | yes       |
+| 0.3.x   | yes       |
 
 ## Reporting a vulnerability
 
