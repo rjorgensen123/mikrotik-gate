@@ -96,9 +96,12 @@ forms»; SPEC §6.4). The operations here add three; each is read as strictly as
 | **empty** | Nothing on success | An empty reply | Actions that print nothing when they succeed |
 | **fetched** | The properties form with `status`, `downloaded` and `data` | One record; `data` is the body as text, and when `downloaded` reaches 64512 bytes the reply says the body may be cut | `fetch` into memory |
 
-- **A table is read by its header.** Each column begins where its name begins in the header line;
-  a row's value is the text under it, trimmed. A row with text outside every column, or a header
-  the catalogue does not expect for the operation, fails the reply.
+- **A table is read by its header.** The device aligns some columns to the left and some to the
+  right, so a value can begin before its column's name. A run of text in a row — the characters
+  between spaces — belongs to the column whose name it overlaps in the header line; the last
+  column takes the rest of the row, spaces included. A run that overlaps no column's name, or
+  more than one, a second header line, or a header the catalogue does not expect for the
+  operation, fails the reply.
 - **What the device redraws is not a form.** An operation whose output redraws the terminal —
   cursor movement, clearing a line — is refused as a control sequence (SPEC §6.4), and is offered
   only once a form for it is established. `torch` and `bandwidth-test` are expected to redraw; each
