@@ -18,4 +18,36 @@ WRITE and COMMANDS.
 | [7. The outcomes of a write](07-write-outcomes.md) | The outcomes a write can end in |
 | [8. Version and platform](08-version-and-platform.md) | The version read at open, the choice of catalogue entry, and absent by version |
 
-The diagrams are written in Mermaid, which GitHub shows as drawings.
+The drawings are PNG images, drawn from the SVG sources in [svg/](svg/).
+
+## [1. Overview](01-overview.md)
+
+![Overview](01-overview.png)
+
+## [2. The five groups](02-groups.md)
+
+![The five groups](02-groups.png)
+
+## [3. Filters and the open policy](03-filters-and-open-policy.md)
+
+![Filters and the open policy](03-filters-and-open-policy.png)
+
+## [4. The named filters](04-named-filters.md)
+
+![The named filters](04-named-filters.png)
+
+## [5. A request from start to end](05-request.md)
+
+![A request from start to end](05-request.png)
+
+## [6. One write from start to end](06-write.md)
+
+![One write from start to end](06-write.png)
+
+## [7. The outcomes of a write](07-write-outcomes.md)
+
+![The outcomes of a write](07-write-outcomes.png)
+
+## [8. Version and platform](08-version-and-platform.md)
+
+![Version and platform](08-version-and-platform.png)

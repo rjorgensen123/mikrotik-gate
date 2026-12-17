@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="988" viewBox="0 0 1400 988">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<polyline points="260.0,765.1 260.0,815.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1037.0,744.0 1037.0,795.1 1382.0,795.1 1382.0,101.6 757.7,101.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1262.0,580.8 1262.0,700.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1037.0,580.8 1037.0,700.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="815.0,580.8 815.0,700.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="815.0,580.8 1262.0,580.8" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="1180.0,513.6 1180.0,580.8" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="1180.0,370.5 1180.0,470.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="900.0,370.5 900.0,470.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="645.0,370.5 645.0,470.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="645.0,370.5 1180.0,370.5" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="900.0,340.5 900.0,370.5" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="390.0,349.4 390.0,470.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="110.0,349.4 110.0,470.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="110.0,349.4 390.0,349.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="260.0,319.4 260.0,349.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="822.9,184.7 900.0,184.7 900.0,276.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="577.1,184.7 260.0,184.7 260.0,276.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,123.1 700.0,163.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="642.3" y="80.0" width="115.3" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polygon points="577.1,184.7 595.1,163.1 804.9,163.1 822.9,184.7 804.9,206.2 595.1,206.2" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<polygon points="183.8,297.8 201.8,276.2 318.2,276.2 336.2,297.8 318.2,319.4 201.8,319.4" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<polygon points="781.8,308.4 799.8,276.2 1000.2,276.2 1018.2,308.4 1000.2,340.5 799.8,340.5" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="28.4" y="470.5" width="163.2" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="279.5" y="470.5" width="221.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="557.8" y="470.5" width="174.5" height="85.4" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="783.8" y="470.5" width="232.4" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<polygon points="1081.6,492.0 1099.6,470.5 1260.4,470.5 1278.4,492.0 1260.4,513.6 1099.6,513.6" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="712.8" y="700.8" width="204.4" height="43.1" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="929.6" y="700.8" width="214.8" height="43.1" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="1166.1" y="700.8" width="191.7" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="99.9" y="700.8" width="320.3" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="96.9" y="815.1" width="326.3" height="85.4" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">7. The outcomes of a write</tspan></text>
+<text x="700.0" y="108.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A change</tspan></text>
+<text x="700.0" y="191.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Was anything sent?</tspan></text>
+<text x="260.0" y="305.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Why not?</tspan></text>
+<text x="900.0" y="305.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A readable answer</tspan></text>
+<text x="900.0" y="326.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">from the device?</tspan></text>
+<rect x="246.3" y="218.2" width="27.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="260.0" y="236.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no</tspan></text>
+<rect x="882.9" y="218.2" width="34.2" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="900.0" y="236.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes</tspan></text>
+<text x="110.0" y="499.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
+<text x="110.0" y="520.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the policy or the</tspan></text>
+<text x="110.0" y="541.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">form said no</tspan></text>
+<text x="390.0" y="499.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Drift</tspan></text>
+<text x="390.0" y="520.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">carries the before-state</tspan></text>
+<text x="390.0" y="541.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and the fresh state</tspan></text>
+<rect x="53.6" y="388.4" width="112.8" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="110.0" y="407.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused before</tspan></text>
+<text x="110.0" y="425.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sending</tspan></text>
+<rect x="332.8" y="388.4" width="114.5" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="390.0" y="407.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the record was</tspan></text>
+<text x="390.0" y="425.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">not as judged</tspan></text>
+<text x="645.0" y="499.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Unknown</tspan></text>
+<text x="645.0" y="520.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the session sends</tspan></text>
+<text x="645.0" y="541.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing more</tspan></text>
+<text x="900.0" y="499.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused by the device</tspan></text>
+<text x="900.0" y="520.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">in an established</tspan></text>
+<text x="900.0" y="541.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">error form</tspan></text>
+<text x="1180.0" y="499.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The read-back</tspan></text>
+<rect x="603.8" y="408.2" width="82.5" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="645.0" y="426.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no answer</tspan></text>
+<rect x="830.8" y="408.2" width="138.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="900.0" y="426.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the device said no</tspan></text>
+<rect x="1149.2" y="408.2" width="61.6" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1180.0" y="426.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">applied</tspan></text>
+<text x="815.0" y="729.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Applied, unverified</tspan></text>
+<text x="1037.0" y="729.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Applied and verified</tspan></text>
+<text x="1262.0" y="729.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Applied, different</tspan></text>
+<text x="1262.0" y="750.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">carries both</tspan></text>
+<rect x="777.4" y="619.4" width="75.3" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="815.0" y="637.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">could not</tspan></text>
+<text x="815.0" y="656.4" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">be read</tspan></text>
+<rect x="999.2" y="628.6" width="75.5" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1037.0" y="647.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">as meant</tspan></text>
+<rect x="1222.7" y="628.6" width="78.5" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1262.0" y="647.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">otherwise</tspan></text>
+<rect x="975.4" y="89.3" width="209.3" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1080.0" y="107.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">next change in a change set</tspan></text>
+<text x="260.0" y="729.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">In a change set: a change that does</tspan></text>
+<text x="260.0" y="750.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">not end as applied and verified</tspan></text>
+<text x="260.0" y="843.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Applied in part</tspan></text>
+<text x="260.0" y="865.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">which changes went in, which failed,</tspan></text>
+<text x="260.0" y="886.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">which were not sent</tspan></text>
+<text x="30.0" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
+<rect x="115.8" y="940.4" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<text x="147.8" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
+<polygon points="243.9,949.4 248.9,940.4 262.9,940.4 267.9,949.4 262.9,958.4 248.9,958.4" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<text x="275.9" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a decision</tspan></text>
+<rect x="379.7" y="940.4" width="24" height="18" rx="4" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<text x="411.7" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
+<rect x="657.7" y="940.4" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="689.7" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+<rect x="923.8" y="940.4" width="24" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="955.8" y="954.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">absent, unknown, or one of several outcomes</tspan></text>
+</svg>

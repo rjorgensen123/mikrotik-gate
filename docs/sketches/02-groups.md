@@ -3,32 +3,7 @@
 Everything the crate does on a device falls into one of five groups (COMMANDS §1). A filter
 allows operation by operation; the named filters take a group at a time (COMMANDS §1, §7).
 
-```mermaid
-flowchart TB
-    request["Typed request<br/>catalogue entry + operation + checked values"]
-    subgraph readonly["Read-only access level"]
-        configuration["Configuration<br/>reads it"]
-        status["Status<br/>reads what the device reports about itself, and ends"]
-        diagnostics["Diagnostics<br/>makes the device send, listen or test, bounded, and ends"]
-    end
-    subgraph writinglevel["Writing level"]
-        actions["Actions<br/>changes the device's state, not its configuration"]
-        writing["Writing<br/>changes its configuration"]
-    end
-    records["Records<br/>read by the strict parser, redacted"]
-    actionOutcome["What the device did<br/>done, refused by the device, or unknown"]
-    writeOutcome["The outcome of the change<br/>see sketch 7"]
-    request --> configuration
-    request --> status
-    request --> diagnostics
-    request --> actions
-    request --> writing
-    configuration --> records
-    status --> records
-    diagnostics --> records
-    actions --> actionOutcome
-    writing --> writeOutcome
-```
+![The five groups](02-groups.png)
 
 | Group | What it does to the device | Examples | Specified in |
 |---|---|---|---|

@@ -2,37 +2,7 @@
 
 A write ends in one of these outcomes, told apart without reading text (WRITE §8).
 
-```mermaid
-flowchart TB
-    write["A change"]
-    sent{"Was anything sent?"}
-    why{"Why not?"}
-    answer{"A readable answer<br/>from the device?"}
-    readBack{"The read-back"}
-    refused["Refused<br/>the policy or the form said no"]
-    drift["Drift<br/>carries the before-state and the fresh state"]
-    unknown["Unknown<br/>the session sends nothing more"]
-    byDevice["Refused by the device<br/>in an established error form"]
-    unverified["Applied, unverified"]
-    verified["Applied and verified"]
-    different["Applied, different<br/>carries both"]
-    inPart["Applied in part<br/>which changes went in, which failed,<br/>which were not sent"]
-
-    write --> sent
-    sent -->|"no"| why
-    why -->|"refused before sending"| refused
-    why -->|"the record was not as judged"| drift
-    sent -->|"yes"| answer
-    answer -->|"no answer"| unknown
-    answer -->|"the device said no"| byDevice
-    answer -->|"applied"| readBack
-    readBack -->|"could not be read"| unverified
-    readBack -->|"as meant"| verified
-    readBack -->|"otherwise"| different
-    verified -->|"next change in a change set"| write
-    stops["In a change set: a change that does<br/>not end as applied and verified"]
-    stops --> inPart
-```
+![The outcomes of a write](07-write-outcomes.png)
 
 | Outcome | Sent | What it tells the consumer about the device |
 |---|---|---|

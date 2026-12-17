@@ -5,23 +5,7 @@ Both carry an access level: read-only, or the writing level (FILTER §1).
 
 ## What the policy decides for a request
 
-```mermaid
-flowchart TB
-    req["Request: catalogue entry + operation"]
-    kind{"Which policy?"}
-    judge{"The filter judges"}
-    byFloor["Refused by the floor<br/>nothing sent"]
-    byPolicy["Refused by the policy<br/>nothing sent"]
-    sentFilter["Sent<br/>reply: selections applied,<br/>secrets redacted unless shown for this menu"]
-    sentOpen["Sent<br/>reply: no selections,<br/>no field redacted"]
-
-    req --> kind
-    kind -->|"a filter"| judge
-    judge -->|"under the floor"| byFloor
-    judge -->|"not allowed by the filter"| byPolicy
-    judge -->|"allowed, and not under the floor"| sentFilter
-    kind -->|"all_free"| sentOpen
-```
+![Filters and the open policy](03-filters-and-open-policy.png)
 
 - The policy decides two things per request: whether it may be sent, and what of the reply may be
   seen. A refusal says which of the two refusals it is, and why (FILTER §1).
@@ -41,25 +25,6 @@ flowchart TB
   inventory set, `Menu::INVENTORY` (FILTER §8).
 
 ## What `all_free` lifts, and what still holds
-
-```mermaid
-flowchart LR
-    subgraph lifted["Lifted by all_free: the access"]
-        l1["Default-deny"]
-        l2["The floor, for what the catalogue offers:<br/>floor menus and floor operations"]
-        l3["Redaction of secret fields"]
-        l4["For writing: the write floor, and the<br/>dead-man restore as a requirement"]
-    end
-    subgraph holds["Still holds under all_free: the form"]
-        h1["The access level:<br/>read-only runs what the catalogue offers at read-only,<br/>the writing level runs everything"]
-        h2["The typed request: catalogue entries and operations,<br/>checked values in the places the catalogue defines"]
-        h3["What the catalogue does not offer stays inexpressible:<br/>import, undo, show-sensitive, file arguments, file transfer"]
-        h4["The strict parser and the bound on output,<br/>a read takes only its own command's output"]
-        h5["The masking of device text in errors"]
-        h6["What the device account itself withholds"]
-        h7["For writing: the value form and the flow of a change"]
-    end
-```
 
 - `all_free` allows everything the catalogue offers at its access level, the floor menus and floor
   operations among them, and shows secrets in every reply (SPEC §1, FILTER §1, §7).

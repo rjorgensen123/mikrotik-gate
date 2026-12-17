@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1849" viewBox="0 0 1400 1849">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<polyline points="430.0,1607.0 430.0,1697.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="130.0,1607.0 130.0,1697.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="130.0,1607.0 430.0,1607.0" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="250.0,1577.0 250.0,1607.0" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="250.0,1483.8 250.0,1533.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,1339.6 640.0,1419.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="250.0,1339.6 250.0,1419.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="250.0,1339.6 640.0,1339.6" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="430.0,1309.6 430.0,1339.6" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="795.8,1153.8 1100.0,1153.8 1100.0,1245.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="604.2,1153.8 430.0,1153.8 430.0,1245.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,1092.2 700.0,1132.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1048.7,912.0 781.2,912.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1150.0,789.9 1150.0,890.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,779.3 640.0,879.9" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="786.2,757.8 1003.7,757.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,675.1 640.0,736.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="972.0,653.5 786.3,653.5" fill="none" stroke="#444444" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#head)"/>
+<polyline points="640.0,542.0 640.0,632.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="432.4,509.8 236.4,509.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,407.7 640.0,477.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,303.5 640.0,343.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="640.0,179.2 640.0,239.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="431.3,147.1 236.4,147.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="431.3" y="115.0" width="417.3" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="103.6" y="115.0" width="132.8" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="470.4" y="239.2" width="339.1" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="453.2" y="343.5" width="373.6" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polygon points="432.4,509.8 450.4,477.7 829.6,477.7 847.6,509.8 829.6,542.0 450.4,542.0" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="103.6" y="477.7" width="132.8" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="493.7" y="632.0" width="292.6" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="972.0" y="610.8" width="356.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="493.8" y="736.2" width="292.3" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="1003.7" y="725.6" width="292.5" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="498.8" y="879.9" width="282.4" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="1048.7" y="890.4" width="202.7" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="642.3" y="1049.1" width="115.3" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polygon points="604.2,1153.8 622.2,1132.2 777.8,1132.2 795.8,1153.8 777.8,1175.4 622.2,1175.4" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<polygon points="277.8,1277.5 295.8,1245.4 564.2,1245.4 582.2,1277.5 564.2,1309.6 295.8,1309.6" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="917.9" y="1245.4" width="364.3" height="64.2" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<rect x="151.8" y="1419.6" width="196.4" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="509.2" y="1419.6" width="261.5" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polygon points="94.6,1555.4 112.6,1533.8 387.4,1533.8 405.4,1555.4 387.4,1577.0 112.6,1577.0" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="63.6" y="1697.0" width="132.8" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="324.0" y="1697.0" width="212.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">6. One write from start to end</tspan></text>
+<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The flow of one change</tspan></text>
+<text x="640.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 1: Compute and judge</tspan></text>
+<text x="640.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the change is a typed value, the policy judges it</tspan></text>
+<text x="170.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
+<text x="170.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<rect x="277.5" y="125.6" width="112.7" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="333.9" y="144.2" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">policy or value</tspan></text>
+<text x="333.9" y="162.7" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">form refuses</tspan></text>
+<text x="640.0" y="268.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 2: Read the before-state</tspan></text>
+<text x="640.0" y="289.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">kept inside the crate, secrets included</tspan></text>
+<rect x="608.1" y="197.0" width="63.9" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="640.0" y="215.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">allowed</tspan></text>
+<text x="640.0" y="372.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 3: Show</tspan></text>
+<text x="640.0" y="393.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the change and the before-state, redacted</tspan></text>
+<text x="640.0" y="506.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 4: Re-read and compare</tspan></text>
+<text x="640.0" y="527.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">with the before-state as the device wrote it</tspan></text>
+<rect x="524.7" y="430.5" width="230.6" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="640.0" y="449.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">in one call, or after an approval</tspan></text>
+<text x="170.0" y="506.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Drift</tspan></text>
+<text x="170.0" y="527.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<rect x="299.4" y="497.6" width="70.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="334.4" y="516.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">different</tspan></text>
+<text x="640.0" y="660.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 5: Send the one change</tspan></text>
+<rect x="602.2" y="574.7" width="75.5" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="640.0" y="593.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the same</tspan></text>
+<text x="1150.0" y="639.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">If used: place the dead-man restore</tspan></text>
+<text x="1150.0" y="660.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the inverse of the change,</tspan></text>
+<text x="1150.0" y="681.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">its time from the device's own clock</tspan></text>
+<rect x="825.9" y="632.0" width="106.4" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="879.1" y="650.6" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">placed before</tspan></text>
+<text x="879.1" y="669.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the change</tspan></text>
+<text x="640.0" y="765.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 6: Read back and verify</tspan></text>
+<text x="1150.0" y="754.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Check the management path</tspan></text>
+<text x="1150.0" y="775.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">over a new pinned connection</tspan></text>
+<rect x="835.2" y="736.3" width="119.4" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="895.0" y="754.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">verified,</tspan></text>
+<text x="895.0" y="773.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">restore in place</tspan></text>
+<text x="640.0" y="908.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 7: Report the outcome</tspan></text>
+<text x="640.0" y="929.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">with the inverse of the change</tspan></text>
+<rect x="600.7" y="817.4" width="78.5" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="640.0" y="835.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">otherwise</tspan></text>
+<text x="1150.0" y="919.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Call off the restore</tspan></text>
+<text x="30.0" y="1024.1" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">When the dead-man restore is used</tspan></text>
+<text x="700.0" y="1077.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A change</tspan></text>
+<text x="700.0" y="1161.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Which policy?</tspan></text>
+<text x="430.0" y="1274.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A menu marked as able to</tspan></text>
+<text x="430.0" y="1295.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">cut the management path?</tspan></text>
+<text x="1100.0" y="1274.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The consumer's choice,</tspan></text>
+<text x="1100.0" y="1295.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">for every change, the risky ones included</tspan></text>
+<rect x="402.2" y="1187.3" width="55.6" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="430.0" y="1205.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a filter</tspan></text>
+<rect x="1061.3" y="1187.3" width="77.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1100.0" y="1205.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">all_free</tspan></text>
+<text x="250.0" y="1448.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Required</tspan></text>
+<text x="250.0" y="1469.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">cannot be turned off</tspan></text>
+<text x="640.0" y="1448.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Off by default</tspan></text>
+<text x="640.0" y="1469.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer may turn it on</tspan></text>
+<rect x="232.9" y="1367.4" width="34.2" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="250.0" y="1385.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes</tspan></text>
+<rect x="626.3" y="1367.4" width="27.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="640.0" y="1385.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no</tspan></text>
+<text x="250.0" y="1562.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Can the restore be placed?</tspan></text>
+<text x="130.0" y="1725.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
+<text x="130.0" y="1746.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<text x="430.0" y="1725.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The change is made</tspan></text>
+<text x="430.0" y="1746.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">with the restore</tspan></text>
+<rect x="63.9" y="1630.5" width="132.3" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="130.0" y="1649.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no, the scheduler</tspan></text>
+<text x="130.0" y="1667.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">is disabled</tspan></text>
+<rect x="412.9" y="1639.7" width="34.2" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="430.0" y="1658.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes</tspan></text>
+<text x="30.0" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
+<rect x="115.8" y="1801.2" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<text x="147.8" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
+<rect x="279.4" y="1801.2" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<text x="311.4" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
+<polygon points="407.5,1810.2 412.5,1801.2 426.5,1801.2 431.5,1810.2 426.5,1819.2 412.5,1819.2" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<text x="439.5" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a decision</tspan></text>
+<rect x="543.3" y="1801.2" width="24" height="18" rx="4" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<text x="575.3" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
+<rect x="821.4" y="1801.2" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="853.4" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+</svg>

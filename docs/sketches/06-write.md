@@ -10,34 +10,7 @@ A change is one operation on one record of one menu. The record is named by its 
 checked value of its own form, an asterisk followed by hexadecimal digits (`*1A`), never by its
 position (SPEC §6.1, WRITE §6).
 
-```mermaid
-flowchart TB
-    s1["Step 1: Compute and judge<br/>the change is a typed value, the policy judges it"]
-    refused["Refused<br/>nothing sent"]
-    s2["Step 2: Read the before-state<br/>kept inside the crate, secrets included"]
-    s3["Step 3: Show<br/>the change and the before-state, redacted"]
-    s4{"Step 4: Re-read and compare<br/>with the before-state as the device wrote it"}
-    drift["Drift<br/>nothing sent"]
-    place["If used: place the dead-man restore<br/>the inverse of the change,<br/>its time from the device's own clock"]
-    s5["Step 5: Send the one change"]
-    s6["Step 6: Read back and verify"]
-    probe["Check the management path<br/>over a new pinned connection"]
-    callOff["Call off the restore"]
-    s7["Step 7: Report the outcome<br/>with the inverse of the change"]
-
-    s1 -->|"policy or value form refuses"| refused
-    s1 -->|"allowed"| s2
-    s2 --> s3
-    s3 -->|"in one call, or after an approval"| s4
-    s4 -->|"different"| drift
-    s4 -->|"the same"| s5
-    place -.->|"placed before the change"| s5
-    s5 --> s6
-    s6 -->|"verified, restore in place"| probe
-    s6 -->|"otherwise"| s7
-    probe --> callOff
-    callOff --> s7
-```
+![One write from start to end](06-write.png)
 
 - **Compute and judge.** Nothing is computed, widened or reordered after the judgement; what is
   sent is what was judged and shown (WRITE §3, §6).
@@ -58,28 +31,6 @@ flowchart TB
   itself (WRITE §6). The outcomes are in [sketch 7](07-write-outcomes.md).
 
 ## When the dead-man restore is used
-
-```mermaid
-flowchart TB
-    change["A change"]
-    policy{"Which policy?"}
-    marked{"A menu marked as able to<br/>cut the management path?"}
-    required["Required<br/>cannot be turned off"]
-    restoreOptional["Off by default<br/>the consumer may turn it on"]
-    placeable{"Can the restore be placed?"}
-    refused["Refused<br/>nothing sent"]
-    withRestore["The change is made<br/>with the restore"]
-    choice["The consumer's choice,<br/>for every change, the risky ones included"]
-
-    change --> policy
-    policy -->|"a filter"| marked
-    marked -->|"yes"| required
-    marked -->|"no"| restoreOptional
-    required --> placeable
-    placeable -->|"no, the scheduler is disabled"| refused
-    placeable -->|"yes"| withRestore
-    policy -->|"all_free"| choice
-```
 
 - The crate offers the restore on every write. Under a filter it is required for a change to a
   menu that can cut the management path, and the change is refused where the restore cannot be

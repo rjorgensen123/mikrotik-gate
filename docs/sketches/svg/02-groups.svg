@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="598" viewBox="0 0 1400 598">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<rect x="65.4" y="200.0" width="779.4" height="155.4" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="79.4" y="224.0" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Read-only access level</tspan></text>
+<rect x="884.8" y="200.0" width="449.8" height="155.4" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="898.8" y="224.0" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Writing level</tspan></text>
+<polyline points="1245.5,330.4 1245.5,425.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1030.6,330.4 1030.6,425.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="455.1,390.4 455.1,425.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="163.2,390.4 689.3,390.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="689.3,330.4 689.3,390.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="397.4,330.4 397.4,390.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="163.2,330.4 163.2,390.4" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="1245.5,169.2 1245.5,245.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1030.6,169.2 1030.6,245.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="689.3,169.2 689.3,245.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="397.4,169.2 397.4,245.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="163.2,169.2 163.2,245.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="163.2,169.2 1245.5,169.2" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="700.0,134.2 700.0,169.2" fill="none" stroke="#444444" stroke-width="1.8"/>
+<rect x="496.8" y="70.0" width="406.4" height="64.2" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<rect x="85.4" y="245.0" width="155.6" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="261.0" y="245.0" width="272.7" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="553.8" y="245.0" width="271.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="904.8" y="245.0" width="251.6" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="1176.4" y="245.0" width="138.1" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="301.0" y="425.4" width="308.2" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="924.1" y="425.4" width="213.0" height="85.4" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="1171.1" y="425.4" width="148.8" height="85.4" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">2. The five groups</tspan></text>
+<text x="700.0" y="98.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Typed request</tspan></text>
+<text x="700.0" y="119.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">catalogue entry + operation + checked values</tspan></text>
+<text x="163.2" y="273.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Configuration</tspan></text>
+<text x="163.2" y="294.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reads it</tspan></text>
+<text x="397.4" y="273.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Status</tspan></text>
+<text x="397.4" y="294.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reads what the device reports</tspan></text>
+<text x="397.4" y="316.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">about itself, and ends</tspan></text>
+<text x="689.3" y="273.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Diagnostics</tspan></text>
+<text x="689.3" y="294.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">makes the device send, listen</tspan></text>
+<text x="689.3" y="316.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">or test, bounded, and ends</tspan></text>
+<text x="1030.6" y="273.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Actions</tspan></text>
+<text x="1030.6" y="294.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">changes the device's state,</tspan></text>
+<text x="1030.6" y="316.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">not its configuration</tspan></text>
+<text x="1245.5" y="273.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Writing</tspan></text>
+<text x="1245.5" y="294.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">changes its</tspan></text>
+<text x="1245.5" y="316.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">configuration</tspan></text>
+<text x="455.1" y="454.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Records</tspan></text>
+<text x="455.1" y="475.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read by the strict parser, redacted</tspan></text>
+<text x="1030.6" y="454.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">What the device did</tspan></text>
+<text x="1030.6" y="475.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">done, refused by the</tspan></text>
+<text x="1030.6" y="496.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">device, or unknown</tspan></text>
+<text x="1245.5" y="454.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The outcome</tspan></text>
+<text x="1245.5" y="475.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">of the change</tspan></text>
+<text x="1245.5" y="496.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">see sketch 7</tspan></text>
+<text x="30.0" y="564.7" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
+<rect x="115.8" y="550.7" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<text x="147.8" y="564.7" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
+<rect x="279.4" y="550.7" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<text x="311.4" y="564.7" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
+<rect x="407.5" y="550.7" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="439.5" y="564.7" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+<rect x="673.6" y="550.7" width="24" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="705.6" y="564.7" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">absent, unknown, or one of several outcomes</tspan></text>
+</svg>

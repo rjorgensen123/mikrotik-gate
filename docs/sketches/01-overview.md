@@ -2,28 +2,7 @@
 
 What a consumer hands the crate, what the crate does with it, and what comes back.
 
-```mermaid
-flowchart LR
-    consumer["Consumer program<br/>states its policy in its own source"]
-    subgraph gate["mikrotik-gate"]
-        policy["Policy<br/>an access level and what it allows,<br/>fixed for the session"]
-        session["Session<br/>one device"]
-    end
-    ssh["SSH<br/>pinned host key"]
-    device["RouterOS device<br/>v6 or v7"]
-
-    consumer -->|"typed request"| policy
-    policy -->|"allowed"| session
-    policy -->|"refused: nothing sent"| consumer
-    session -->|"one command the crate built"| ssh
-    ssh --> device
-    device -->|"output"| ssh
-    ssh --> session
-    session -->|"reply: records"| consumer
-    session -->|"absent: no such menu"| consumer
-    session -->|"for an action: what the device did"| consumer
-    session -->|"error"| consumer
-```
+![Overview](01-overview.png)
 
 - The consumer opens a session with a policy: an access level, and the menus and operations it
   allows, what it selects and where it may see secrets. The policy is fixed for the session and

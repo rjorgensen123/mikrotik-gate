@@ -6,49 +6,7 @@ device did. A write has its own flow, in [sketch 6](06-write.md).
 
 ## A request that returns records
 
-```mermaid
-flowchart TB
-    start["Consumer: typed request<br/>catalogue entry + operation +<br/>checked values in the places the catalogue defines"]
-    judge{"The policy judges"}
-    refused["Policy error: refused<br/>the device sees nothing"]
-    entry{"The entry for the device's<br/>version and platform"}
-    absentVersion["Absent: the version is why<br/>nothing sent"]
-    notSent["Not sent<br/>the version, or on v7 the platform,<br/>cannot be told"]
-    command["The crate builds one command, one line,<br/>from its own text and the checked values"]
-    transport["SSH: the command goes to the device"]
-    transportError["Transport error"]
-    timeout["Timeout error"]
-    bound{"Within the bound on output?"}
-    tooLarge["Error: refused, not truncated"]
-    parse{"The strict parser"}
-    protocolError["Protocol error<br/>masked shape, never a value"]
-    deviceError["Device error<br/>recognised message, made printable"]
-    absentDevice["Absent: the device answered so"]
-    keepRecords["Keep the selected records"]
-    keepFields["Remove the fields outside the field selection"]
-    redact["Redact secret fields<br/>unless shown for this menu"]
-    reply["Reply: the path and its records,<br/>in the device's order"]
-
-    start --> judge
-    judge -->|"under the floor, or not allowed"| refused
-    judge -->|"allowed"| entry
-    entry -->|"no entry for this major version"| absentVersion
-    entry -->|"cannot choose"| notSent
-    entry -->|"entry found"| command
-    command --> transport
-    transport -->|"network, SSH or channel failure"| transportError
-    transport -->|"a time limit runs out"| timeout
-    transport -->|"output"| bound
-    bound -->|"no"| tooLarge
-    bound -->|"yes"| parse
-    parse -->|"output it cannot place"| protocolError
-    parse -->|"device error in an established form"| deviceError
-    parse -->|"bad command naming the path word<br/>the catalogue allows to be missing"| absentDevice
-    parse -->|"records"| keepRecords
-    keepRecords --> keepFields
-    keepFields --> redact
-    redact --> reply
-```
+![A request from start to end](05-request.png)
 
 - **The request** is typed values. The consumer gives a value only where the catalogue defines a
   place for one, one value per place: a target (an interface, an address, an address range, a MAC
@@ -75,22 +33,6 @@ flowchart TB
   consumer (SPEC §9.2).
 
 ## What an action returns
-
-```mermaid
-flowchart TB
-    sendAction["The action's command is sent"]
-    answer{"The device's answer"}
-    done["Done"]
-    byDevice["Refused by the device<br/>in an established error form"]
-    unknown["Unknown<br/>no answer came"]
-    wentAway["Sent, and the device went away"]
-
-    sendAction --> answer
-    answer -->|"done"| done
-    answer -->|"the device said no"| byDevice
-    answer -->|"no answer"| unknown
-    answer -->|"an action that takes the device away:<br/>the connection ends as it goes down"| wentAway
-```
 
 - An action is judged and built as above; what comes back is what the device did: done, refused by
   the device in an established error form, or unknown when no answer came (COMMANDS §2).

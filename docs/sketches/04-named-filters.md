@@ -3,21 +3,7 @@
 The named filters follow the groups as a staircase: each step allows what the one before it
 allows, and one group more (COMMANDS §7).
 
-```mermaid
-flowchart LR
-    subgraph filters["Filters: the floor holds, secrets redacted unless shown"]
-        nfNothing["nothing<br/>Policy::deny_all"]
-        nfConfiguration["configuration<br/>listing every allowable menu<br/>read-only"]
-        nfStatus["status<br/>and every status operation<br/>read-only"]
-        nfDiagnostics["diagnostics<br/>and every diagnostic<br/>read-only"]
-        nfOperations["operations<br/>and every action that neither cuts the<br/>management path nor takes the device away<br/>writing level"]
-        nfWriting["writing<br/>and writing as WRITE allows it under a filter<br/>writing level"]
-    end
-    subgraph wayOut["The open policy"]
-        nfEverything["everything<br/>all_free at the writing level"]
-    end
-    nfNothing --> nfConfiguration --> nfStatus --> nfDiagnostics --> nfOperations --> nfWriting --> nfEverything
-```
+![The named filters](04-named-filters.png)
 
 - **Each named filter is a filter.** The floor holds under it, secrets are redacted unless shown,
   and every guard of a filter applies. Only the last step, the open policy at the writing level,
