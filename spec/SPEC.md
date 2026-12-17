@@ -559,7 +559,8 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   absent names the path word that may be missing: for example `/system/routerboard`
   (`routerboard`), `/ipv6/address` (`ipv6`, or `address`, which output published from a v6
   device without the IPv6 package names) and `/system/ntp/key` (`key`, which v6 may lack); the
-  full list is FILTER §5. No other menu can give the absent outcome from the device's error.
+  full list is FILTER §5, and `/zerotier` (`zerotier`, without its package) among the floor menus
+  the open policy reads. No other menu can give the absent outcome from the device's error.
 - **It is given only when the device's error names exactly that path word**, in the error form
   the implementation has established. The implementation must establish the exact error text on
   v6 and v7.

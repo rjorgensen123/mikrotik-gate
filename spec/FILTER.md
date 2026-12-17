@@ -23,14 +23,14 @@ catalogue gives it, with a checked target where the operation has one (SPEC §6.
    is redacted, unless the filter shows secrets for that menu. The open policy shows them in every
    reply.
 
-**A policy carries an access level.** Read-only covers configuration, status and diagnostics. A
-writing level covers actions and writes as well; it is implemented with the first action
-(COMMANDS §8), and until then building a policy with it fails as not implemented. The open policy
-takes an access level too: at read-only it runs everything the catalogue offers at that level, at
-the writing level everything; an action or a write under it at read-only is refused for its level. Building a policy with
-any other level, read-write included, fails at once with an explicit error saying that the access
-level is not implemented. It fails before any connection is made. It is never a silent downgrade
-to read-only, and never a generic refusal. The floor and default-deny apply on top of the level.
+**A policy carries an access level.** Read-only covers configuration, status and diagnostics. The
+writing level covers actions and writes as well; it is the write filter, and a policy can be
+built with it now. Until the write path is built, the write filter leads to the one write call
+the crate offers, which answers that writing is not implemented yet (WRITE.md §0). The open
+policy takes an access level too: at read-only it runs everything the catalogue offers at that
+level, at the writing level everything; an action or a write under it at read-only is refused for
+its level. It is never a silent downgrade to read-only, and never a generic refusal. The floor and
+default-deny apply on top of the level.
 
 A request ends in one of these ways:
 

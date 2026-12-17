@@ -12,6 +12,22 @@ The crate's specification, [SPEC.md](SPEC.md), states in its section 12.4 why re
 and what a write path would have to satisfy. This document takes that section up. The policy model is in [FILTER.md](FILTER.md); this document names the
 points where the write path needs the policy, and leaves the model to that document.
 
+## 0. Until the write path is built
+
+Writing is the crate's direction, and every consumer reaches the device through the crate's API,
+so the API is where a write meets the crate. Until the write path is built:
+
+- **The crate offers one write call.** It is the only way to ask for a write, a change or an
+  action on the device.
+- **One write filter leads to it**: a policy at the writing level (FILTER §1), a filter or the
+  open policy. Under a read-only policy the write call is refused for its level before anything
+  else is looked at.
+- **The write call answers that writing is not implemented yet**, in one plain error, and sends
+  nothing. No other filter, rule or check is applied to it.
+- **Reading, status and diagnostics are not affected.**
+
+This section, the write call's answer and the error go when the first step of section 15 is built.
+
 ## 1. About this document
 
 **Facts about RouterOS** are cited from the surveys by section, or from a public source by URL:
