@@ -21,7 +21,8 @@ The session asks `Policy::authorize` before it touches the transport. A refused 
 `GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
 that holds the command the crate built. A request is a menu and a read operation, both typed
 values. There is no command text: a program
-cannot name a menu the catalogue lacks, an operation other than listing a menu, or an argument.
+cannot name a menu the catalogue lacks, an operation the catalogue does not give the menu, or an
+argument.
 
 ## Building a policy
 
@@ -45,6 +46,7 @@ let policy = Policy::builder(Access::ReadOnly)
 | A selection is made only in a menu the policy allows | `PolicyError::SelectionForMenuNotAllowed`, at build |
 | A selection names a field the catalogue knows for the menu | `PolicyError::UnknownField`, at build |
 | Records are selected by an ordinary field, never a secret one | `PolicyError::RecordSelectionOnSecretField`, at build |
+| An operation beyond listing is allowed only for a menu the policy allows, and only where the catalogue gives it | `PolicyError::OperationNotAllowed`, at build |
 
 RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
@@ -60,8 +62,31 @@ receive none from a v7 device.
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
 - **It answers for itself.** `is_all_free()`, `menus()`, `branches()`, `secrets_shown()`,
-  `allowed()`, `decide(menu)`, `selected_fields(menu)`, `selected_records(menu)` and
-  `describe()` read it back.
+  `allowed()`, `decide(menu)`, `operations(menu)`, `selected_fields(menu)`,
+  `selected_records(menu)` and `describe()` read it back.
+
+## Operations
+
+```rust
+use mikrotik_gate::{Access, Menu, Operation, Policy};
+
+let policy = Policy::builder(Access::ReadOnly)
+    .allow(Menu::Interface)                                // listing
+    .allow_operation(Menu::Interface, Operation::Stats)    // and its statistics, by name
+    .build()
+    .unwrap();
+```
+
+The catalogue says which read operations each menu has: listing, which every menu has, and
+statistics for `/interface` (`print stats-detail without-paging`).
+
+- **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
+  filter also allows, and only where the catalogue gives the menu that operation.
+- **A branch allows listing its menus**, nothing more.
+- **The open policy** allows every operation the catalogue gives each menu.
+- **A request for an operation the policy does not allow** is refused like a menu it does not
+  allow, `PolicyError::NotAllowed`, before anything is sent.
+- The selections and redaction apply to a statistics reply as to a list.
 
 ## Selecting fields and records
 
@@ -124,8 +149,8 @@ What it lifts: default-deny, the floor menus, and the redaction of fields. What 
 
 - the access level: `Access::ReadOnly`; `all_free(Access::ReadWrite)` fails with
   `PolicyError::AccessNotImplemented`, as `build` does;
-- the typed request: catalogue menus and the read operation, with no arguments and no command
-  text;
+- the typed request: catalogue menus and the read operations the catalogue gives them, with no
+  arguments and no command text;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream;
 - what the device itself withholds from the account.

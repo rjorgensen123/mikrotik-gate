@@ -143,9 +143,27 @@ let policy = Policy::builder(Access::ReadOnly)
 assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main"])]);
 ```
 
+Allowing a menu allows listing it. Any other read operation the catalogue gives the menu —
+statistics for `/interface`, `Operation::Stats` — is allowed by name, for one menu the filter also
+allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+or one the catalogue does not give the menu, fails at `build` with
+`PolicyError::OperationNotAllowed`; a request for an operation the policy does not allow is
+refused like a menu it does not allow. `operations(menu)` and `describe()` read them back.
+
+```rust
+use mikrotik_gate::{Access, Menu, Operation, Policy};
+
+let policy = Policy::builder(Access::ReadOnly)
+    .allow(Menu::Interface)
+    .allow_operation(Menu::Interface, Operation::Stats)
+    .build()
+    .expect("allowed menu, an operation the catalogue gives it");
+assert_eq!(policy.operations(Menu::Interface), [Operation::List, Operation::Stats]);
+```
+
 The one way out of these filters is the open policy, for a program that needs everything and
-chooses it on purpose. It allows every catalogued menu, the floor menus included, and redacts no
-field; `Access::ReadWrite` fails with `PolicyError::AccessNotImplemented`, as from `build`. The
+chooses it on purpose. It allows every catalogued menu, the floor menus included, and every
+operation the catalogue gives each, and redacts no field; `Access::ReadWrite` fails with `PolicyError::AccessNotImplemented`, as from `build`. The
 typed request, the parser, the bound on output and the masking of device text in errors hold
 under it as under every filter, and `describe()` writes `open policy: all_free`:
 
@@ -258,6 +276,10 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 - **Secrets are redacted** unless the policy shows them for that menu: the field keeps its name
   and place, its value is `Value::Redacted`. `unknown_fields()` lists fields the catalogue does
   not know.
+- **Statistics** are a request of their own,
+  `session.request(Request::new(Menu::Interface, Operation::Stats))`, which the policy must allow
+  (§4). The crate sends `/interface print stats-detail without-paging` and reads the output in
+  the list form, with the policy's selections and redaction, as a list.
 
 The program, not the crate, decides what the data means. The inventory example marks Ethernet
 ports by matching `/interface` names against `/interface/ethernet`, and takes the model from

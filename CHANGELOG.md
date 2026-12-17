@@ -49,6 +49,17 @@ Every notable change to this crate is recorded here. The format follows
 - BGP sessions in the catalogue, allowable and outside the inventory set: `Menu::RoutingBgpSession`,
   `/routing/bgp/session` on v7 and `/routing/bgp/peer` on v6. `/routing/bgp/peer` `tcp-md5-key`
   is on `SENSITIVE_FIELDS`, so the v6 entry is secret-bearing.
+- Read operations per menu, and statistics: the catalogue gives each menu its read operations,
+  listing, which every menu has, and statistics for `/interface`, `Operation::Stats`, sent as
+  `/interface print stats-detail without-paging` and read in the list form; another form is a
+  protocol error. Allowing a menu allows listing it; `PolicyBuilder::allow_operation` allows
+  another operation by name, for one menu the filter also allows, and only where the catalogue
+  gives the menu the operation, or the filter fails to build with
+  `PolicyError::OperationNotAllowed`. A branch allows listing, nothing more, and the open policy
+  every operation the catalogue gives. A request for an operation the policy does not allow is
+  refused as `PolicyError::NotAllowed`, before anything is sent. Selections and redaction apply
+  to a statistics reply as to a list. `Policy::operations` and `describe` read the operations
+  back.
 
 ### Changed
 

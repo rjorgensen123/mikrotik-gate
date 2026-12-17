@@ -17,13 +17,17 @@
 //!   only by naming it.
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
+//! - **Operations per menu.** Allowing a menu allows listing it. Any other operation the
+//!   catalogue gives the menu — statistics for `/interface` — is allowed by name, for one
+//!   menu the filter also allows ([`PolicyBuilder::allow_operation`]); a branch allows
+//!   listing, nothing more. The open policy allows every operation the catalogue gives.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
 //!   parsed: nothing goes on the command line. The open policy has none.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
-//!   out in plain text, the floor menus its branches do not cover and its selections
-//!   included.
+//!   out in plain text, the floor menus its branches do not cover, its operations and its
+//!   selections included.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -137,6 +141,8 @@ pub struct Policy {
     branches: BTreeSet<Branch>,
     secrets: BTreeSet<Menu>,
     selections: BTreeMap<Menu, Selection>,
+    /// The operations beyond listing the policy allows per menu, in catalogue order.
+    operations: BTreeMap<Menu, Vec<Operation>>,
 }
 
 /// Builds a [`Policy`]. The rules are checked in [`build`](Self::build), all of them,
@@ -150,6 +156,7 @@ pub struct PolicyBuilder {
     secrets: Vec<Menu>,
     field_selections: Vec<(Menu, Vec<&'static str>)>,
     record_selections: Vec<(Menu, &'static str, Vec<String>)>,
+    operations: Vec<(Menu, Operation)>,
 }
 
 impl Policy {
@@ -162,6 +169,7 @@ impl Policy {
             secrets: Vec::new(),
             field_selections: Vec::new(),
             record_selections: Vec::new(),
+            operations: Vec::new(),
         }
     }
 
@@ -175,6 +183,7 @@ impl Policy {
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
             selections: BTreeMap::new(),
+            operations: BTreeMap::new(),
         }
     }
 
@@ -210,6 +219,7 @@ impl Policy {
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
             selections: BTreeMap::new(),
+            operations: BTreeMap::new(),
         })
     }
 
@@ -262,6 +272,24 @@ impl Policy {
         })
     }
 
+    /// The operations the policy allows on `menu`, in catalogue order: listing when it allows
+    /// the menu, and the operations beyond it the policy names for the menu. Under the open
+    /// policy, every operation the catalogue gives the menu; empty when the policy does not
+    /// allow the menu.
+    pub fn operations(&self, menu: Menu) -> Vec<Operation> {
+        if self.open {
+            return menu.operations();
+        }
+        if !self.allows(menu) {
+            return Vec::new();
+        }
+        let named = self.operations.get(&menu);
+        menu.operations()
+            .into_iter()
+            .filter(|op| *op == Operation::List || named.is_some_and(|n| n.contains(op)))
+            .collect()
+    }
+
     /// Every menu the policy allows: those it names and those its branches cover.
     pub fn allowed(&self) -> Vec<Menu> {
         Menu::ALL
@@ -298,11 +326,12 @@ impl Policy {
     }
 
     /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
-    /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, logged as
+    /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, or for an
+    /// operation it does not allow on the menu ([`operations`](Self::operations)), logged as
     /// `request_refused` — or allowed, as an [`Authorized`] request that holds the one
-    /// command the crate builds for the menu, whether its secrets are shown, and what the
-    /// policy selects in it. This is the only way to obtain a command for a menu: a refused
-    /// request has none to send.
+    /// command the crate builds for the menu and the operation, whether its secrets are
+    /// shown, and what the policy selects in it. This is the only way to obtain a command for
+    /// a menu: a refused request has none to send.
     ///
     /// It knows no device, so it has no major version: a menu whose entry differs by major
     /// version is refused, after the policy has allowed it, with
@@ -345,6 +374,10 @@ impl Policy {
             Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
             Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
         };
+        let operation = request.operation();
+        if !self.operations(menu).contains(&operation) {
+            return Err(refused(PolicyError::NotAllowed(menu)));
+        }
         let variant = match variants.on(major) {
             Ok(variant) => variant,
             Err(NoVariant::NotOnMajor(major)) => {
@@ -354,12 +387,11 @@ impl Policy {
                 return Err(refused(PolicyError::MajorVersionUnknown(menu)));
             }
         };
-        let command = match request.operation() {
-            Operation::List => Command::new(variant.command()),
-        };
+        let command = Command::new(variant.command_for(operation));
         let selection = self.selections.get(&menu).cloned().unwrap_or_default();
         Ok(Judged::Send(Authorized::new(
             menu,
+            operation,
             variant,
             show_secrets,
             command,
@@ -369,16 +401,18 @@ impl Policy {
 
     /// The policy in plain text, for a log or an operator: the access level, each menu
     /// and branch it allows — with the menus a branch covers and the floor menus it does
-    /// not —, the menus it shows secrets for, and its selections, menu by menu. One item per
-    /// line; a selected value is written in quotes, its control characters escaped. The open
-    /// policy says
+    /// not —, the operations beyond listing it allows, menu by menu, the menus it shows
+    /// secrets for, and its selections, menu by menu. One item per line; a selected value is
+    /// written in quotes, its control characters escaped. The open policy says
     /// that it is open, that it allows every catalogued menu, the floor menus included,
-    /// and that it shows secrets in every menu.
+    /// and every operation the catalogue gives each menu, and that it shows secrets in every
+    /// menu.
     pub fn describe(&self) -> String {
         let mut out = format!("access: {}\n", self.access);
         if self.open {
             out.push_str("open policy: all_free\n");
             out.push_str("allows: every catalogued menu, the floor menus included\n");
+            out.push_str("allows operations: every operation the catalogue gives each menu\n");
             out.push_str("shows secrets: in every menu\n");
             return out;
         }
@@ -401,6 +435,11 @@ impl Policy {
             );
             for floor in branch.floor_menus() {
                 let _ = writeln!(out, "  not covered, under the floor: {floor}");
+            }
+        }
+        for (menu, operations) in &self.operations {
+            for operation in operations {
+                let _ = writeln!(out, "allows operation: {menu}: {}", operation.name());
             }
         }
         if self.secrets.is_empty() {
@@ -461,6 +500,16 @@ impl PolicyBuilder {
         self
     }
 
+    /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
+    /// [`Menu::Interface`]. `menu` must be one the policy allows, named or in a branch, and
+    /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
+    /// [`PolicyError::OperationNotAllowed`]. Allowing a menu, or a branch, allows listing,
+    /// and nothing more.
+    pub fn allow_operation(mut self, menu: Menu, operation: Operation) -> Self {
+        self.operations.push((menu, operation));
+        self
+    }
+
     /// Select the fields the policy reads from `menu`: every other field is removed from
     /// each of its records before the record leaves the crate, and the record's comment is
     /// kept only when `fields` names `comment`. The flags are kept. A secret field among
@@ -492,7 +541,8 @@ impl PolicyBuilder {
     /// access level, every allowed menu against the floor, every menu secrets are shown
     /// for against the floor and against what the policy allows, then every selection: its
     /// menu against the floor and against what the policy allows, and its field names
-    /// against the catalogue.
+    /// against the catalogue; then every operation: its menu against what the policy allows,
+    /// and against the operations the catalogue gives it.
     pub fn build(self) -> Result<Policy, PolicyError> {
         if self.access != Access::ReadOnly {
             return Err(PolicyError::AccessNotImplemented(self.access));
@@ -507,6 +557,7 @@ impl PolicyBuilder {
             branches: self.branches.into_iter().collect(),
             secrets: BTreeSet::new(),
             selections: BTreeMap::new(),
+            operations: BTreeMap::new(),
         };
         for menu in &self.secrets {
             if menu.is_floor() {
@@ -571,9 +622,29 @@ impl PolicyBuilder {
                 .records
                 .push((field, values));
         }
+        if let Some((menu, operation)) = self
+            .operations
+            .iter()
+            .find(|(menu, operation)| !policy.allows(*menu) || !menu.gives(*operation))
+        {
+            return Err(PolicyError::OperationNotAllowed(*menu, *operation));
+        }
+        // Each menu's operations beyond listing, once each, in catalogue order.
+        let mut operations: BTreeMap<Menu, Vec<Operation>> = BTreeMap::new();
+        for menu in policy.allowed() {
+            let named: Vec<Operation> = menu
+                .operations()
+                .into_iter()
+                .filter(|op| *op != Operation::List && self.operations.contains(&(menu, *op)))
+                .collect();
+            if !named.is_empty() {
+                operations.insert(menu, named);
+            }
+        }
         Ok(Policy {
             secrets: self.secrets.into_iter().collect(),
             selections,
+            operations,
             ..policy
         })
     }

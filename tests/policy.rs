@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The policy: default-deny, the floor no filter opens, the open policy that reads it,
-//! read-only as the only access level, secrets shown per single allowed menu, the fields
-//! and records a filter selects, and its account of itself. A refused request gets no
+//! read-only as the only access level, secrets shown per single allowed menu, the operations
+//! it allows per menu, the fields and records a filter selects, and its account of itself. A refused request gets no
 //! command, so nothing can be sent for it; the session asks the policy before it touches
 //! the transport. The output is CONSTRUCTED (see `tests/common/mod.rs`).
 
@@ -10,7 +10,7 @@ mod common;
 use common::*;
 
 use mikrotik_gate::{
-    Access, Branch, Decision, Menu, Output, OutputEnd, Policy, PolicyError, Request,
+    Access, Branch, Decision, Menu, Operation, Output, OutputEnd, Policy, PolicyError, Request,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -141,6 +141,7 @@ fn the_open_policy_says_it_is_open() {
         policy.describe(),
         "access: read-only\nopen policy: all_free\n\
          allows: every catalogued menu, the floor menus included\n\
+         allows operations: every operation the catalogue gives each menu\n\
          shows secrets: in every menu\n"
     );
 }
@@ -354,5 +355,118 @@ fn a_selection_on_a_secret_or_unknown_field_fails_to_build() {
             .select_fields(Menu::Interface, &["name"])
             .build(),
         Err(PolicyError::SelectionForMenuNotAllowed(Menu::Interface))
+    );
+}
+
+/// A request for statistics on `/interface`.
+fn interface_stats() -> Request {
+    Request::new(Menu::Interface, Operation::Stats)
+}
+
+/// Allowing a menu allows listing it, not its statistics: they are refused like a menu the
+/// filter does not allow.
+#[test]
+fn a_filter_that_allows_a_menu_refuses_its_statistics() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Interface)
+        .build()
+        .unwrap();
+    assert_eq!(policy.operations(Menu::Interface), [Operation::List]);
+    assert_eq!(
+        policy.authorize(interface_stats()),
+        Err(PolicyError::NotAllowed(Menu::Interface))
+    );
+    assert!(policy.authorize(Request::list(Menu::Interface)).is_ok());
+}
+
+/// Statistics are allowed only for a menu the filter allows and the catalogue gives them.
+#[test]
+fn statistics_on_a_menu_without_them_fail_to_build() {
+    let without = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .allow_operation(Menu::IpAddress, Operation::Stats)
+        .build();
+    assert_eq!(
+        without,
+        Err(PolicyError::OperationNotAllowed(
+            Menu::IpAddress,
+            Operation::Stats
+        ))
+    );
+    assert!(
+        without
+            .unwrap_err()
+            .to_string()
+            .contains("the catalogue does not give the menu")
+    );
+    let not_allowed = Policy::builder(Access::ReadOnly)
+        .allow_operation(Menu::Interface, Operation::Stats)
+        .build();
+    assert_eq!(
+        not_allowed,
+        Err(PolicyError::OperationNotAllowed(
+            Menu::Interface,
+            Operation::Stats
+        ))
+    );
+    assert!(
+        not_allowed
+            .unwrap_err()
+            .to_string()
+            .contains("which it does not allow")
+    );
+}
+
+/// A branch allows listing its menus, nothing more.
+#[test]
+fn a_branch_gives_no_statistics() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow_branch(Branch::Interface)
+        .build()
+        .unwrap();
+    assert_eq!(
+        policy.authorize(interface_stats()),
+        Err(PolicyError::NotAllowed(Menu::Interface))
+    );
+    assert!(policy.authorize(Request::list(Menu::Interface)).is_ok());
+}
+
+/// The open policy allows every operation the catalogue gives, and no other.
+#[test]
+fn the_open_policy_gives_statistics() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    assert_eq!(
+        policy.operations(Menu::Interface),
+        [Operation::List, Operation::Stats]
+    );
+    assert!(policy.authorize(interface_stats()).is_ok());
+    assert_eq!(
+        policy.authorize(Request::new(Menu::IpAddress, Operation::Stats)),
+        Err(PolicyError::NotAllowed(Menu::IpAddress))
+    );
+}
+
+/// Statistics allowed by name on `/interface`: the command, the read-back and the
+/// description.
+#[test]
+fn statistics_on_interface_have_their_own_command() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Interface)
+        .allow_operation(Menu::Interface, Operation::Stats)
+        .build()
+        .unwrap();
+    let authorized = policy.authorize(interface_stats()).unwrap();
+    assert_eq!(
+        authorized.command().as_str(),
+        "/interface print stats-detail without-paging"
+    );
+    assert_eq!(
+        policy.operations(Menu::Interface),
+        [Operation::List, Operation::Stats]
+    );
+    assert!(
+        policy
+            .describe()
+            .contains("allows operation: /interface: statistics\n")
     );
 }

@@ -12,7 +12,8 @@ their task from the lead as a brief, and report back to the lead. Only the lead 
    the test level and the gates.
 3. [`docs/API.md`](docs/API.md) — the contract with the outside world. You build against it and
    do not change it unless the brief opens it for exactly that change.
-4. [`CHANGELOG.md`](CHANGELOG.md) — entries go under `## [Unreleased]`, saying what changed and why.
+4. [`CHANGELOG.md`](CHANGELOG.md) — entries are added under the section of the version being worked
+   on, saying what changed and why; nothing already in the file is changed.
 
 ## The brief is the order
 

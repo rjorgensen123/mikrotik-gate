@@ -78,6 +78,7 @@ It does:
   `/routing/ospf/neighbor`, and the BGP sessions (`/routing/bgp/session` on v7,
   `/routing/bgp/peer` on v6, chosen by the device's major version) — through a policy the
   program builds in its own source;
+- read `/interface`'s statistics, an operation the policy allows by name for that menu;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,

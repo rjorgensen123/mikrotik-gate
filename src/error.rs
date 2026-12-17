@@ -25,6 +25,7 @@ use std::time::Duration;
 use crate::catalogue::Menu;
 use crate::policy::Access;
 use crate::reply::Record;
+use crate::session::Operation;
 use crate::transport::{ExtraAlgorithm, HostKey, HostKeyType};
 use crate::wire::printable;
 
@@ -68,9 +69,13 @@ pub enum PolicyError {
     /// The policy selects records by a secret field: which records are kept would tell what
     /// the secret is.
     RecordSelectionOnSecretField(Menu, &'static str),
+    /// The policy allows an operation for a menu it does not allow, or for a menu the
+    /// catalogue does not give that operation.
+    OperationNotAllowed(Menu, Operation),
     /// A request for a floor menu under a filter: refused under every filter.
     RefusedByFloor(Menu),
-    /// A request for a menu the policy does not allow.
+    /// A request for a menu the policy does not allow, or for an operation it does not allow
+    /// on the menu.
     NotAllowed(Menu),
     /// The read of a menu was handed the output of another command: it reads only the
     /// output of its own command, so one menu's output is never read, nor its secrets
@@ -125,6 +130,24 @@ impl fmt::Display for PolicyError {
                  records are kept would tell what the secret is, and the policy was not \
                  built — select records by an ordinary field"
             ),
+            PolicyError::OperationNotAllowed(menu, operation) => {
+                if menu.gives(*operation) {
+                    write!(
+                        f,
+                        "the policy allows {} in {menu}, which it does not allow; an operation \
+                         is allowed only for a menu the policy also allows, and the policy was \
+                         not built — allow the menu, or remove the operation",
+                        operation.name()
+                    )
+                } else {
+                    write!(
+                        f,
+                        "the policy allows {} in {menu}, which the catalogue does not give the \
+                         menu; the policy was not built — remove the operation",
+                        operation.name()
+                    )
+                }
+            }
             PolicyError::RefusedByFloor(menu) => write!(
                 f,
                 "{menu} is under the floor and refused under every filter ({}); nothing was \
@@ -134,8 +157,9 @@ impl fmt::Display for PolicyError {
             PolicyError::NotAllowed(menu) => {
                 write!(
                     f,
-                    "the policy does not allow {menu}; nothing was sent — add the menu to the \
-                     policy, if the application should read it"
+                    "the policy does not allow this request on {menu}; nothing was sent — add \
+                     the menu to the policy, or the operation with `allow_operation` where the \
+                     catalogue gives the menu that operation, if the application should read it"
                 )
             }
             PolicyError::OutputOfAnotherCommand(menu) => write!(

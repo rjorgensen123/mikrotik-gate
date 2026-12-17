@@ -222,7 +222,7 @@ so are the status and configuration menus from `SystemPackage` to `RoutingBgpSes
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
 
-**`command`** is the exact line the crate sends: the path with spaces, then
+**`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
 `/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7,
 but for a menu whose entry differs by major version (below). Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
@@ -257,6 +257,7 @@ impl Policy {
     pub fn secrets_shown(&self) -> Vec<Menu>;    // every menu under the open policy
     pub fn selected_fields(&self, menu: Menu) -> Option<Vec<&'static str>>; // None: every field
     pub fn selected_records(&self, menu: Menu) -> Vec<(&'static str, Vec<&str>)>; // field, values
+    pub fn operations(&self, menu: Menu) -> Vec<Operation>; // empty when the menu is not allowed
     pub fn allowed(&self) -> Vec<Menu>;          // named and covered by branches
     pub fn allows(&self, menu: Menu) -> bool;
     pub fn decide(&self, menu: Menu) -> Decision;
@@ -268,6 +269,7 @@ impl Policy {
 impl PolicyBuilder {
     pub fn allow(self, menu: Menu) -> Self;
     pub fn allow_branch(self, branch: Branch) -> Self;
+    pub fn allow_operation(self, menu: Menu, operation: Operation) -> Self;
     pub fn show_secrets(self, menu: Menu) -> Self;
     pub fn select_fields(self, menu: Menu, fields: &[&'static str]) -> Self;
     pub fn select_records(self, menu: Menu, field: &'static str, values: &[&str]) -> Self;
@@ -285,7 +287,9 @@ against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`),
 selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
 (`SelectionForMenuNotAllowed`), and its field names against the catalogue — a record selection
 by a secret field is `RecordSelectionOnSecretField`, a name the catalogue does not know for the
-menu `UnknownField`. A policy from `build` or `deny_all` is a filter: every one has passed these
+menu `UnknownField` — and last every operation `allow_operation` names, against what the policy
+allows and the operations the catalogue gives the menu (`OperationNotAllowed`). A policy from
+`build` or `deny_all` is a filter: every one has passed these
 rules. Under a filter `decide`
 refuses a floor menu as `RefusedByFloor`, before anything else.
 
@@ -296,7 +300,15 @@ every catalogued menu, the floor menus included, and redacts no field: `decide` 
 typed request, the strict parser, the bound on output, a read taking only the output of its own
 command, and the masking of device text in errors and in the device's error stream hold as under
 every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
-and `secrets_shown` are every menu.
+and `secrets_shown` are every menu. It allows every operation the catalogue gives each menu.
+
+**Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`; a
+branch allows listing its menus, nothing more. Any other operation is allowed by name with
+`allow_operation`, for one menu the policy also allows, named or by branch, and only where the
+catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface`. `operations`
+reads them back for a menu, in catalogue order: listing when the policy allows the menu, then
+the operations it names there; under the open policy, every operation the catalogue gives the
+menu; empty for a menu the policy does not allow.
 
 **Selections** (SPEC §6.9) narrow what a read of an allowed menu returns; the crate makes them
 on the records it has parsed, and nothing of them goes on the command line. `select_fields`
@@ -315,9 +327,10 @@ policy and `deny_all` have no selections: `selected_fields` is `None` and `selec
 empty for every menu.
 
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
-filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
-`request_refused` — and otherwise an `Authorized` (§5) holding the menu's command, whether its
-secrets are shown, and what the policy selects in it. It is the only public way to obtain a
+filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
+it does not allow on the menu — each logged as `request_refused` — and otherwise an `Authorized`
+(§5) holding the command for the menu and the operation, whether its secrets are shown, and what
+the policy selects in it. It is the only public way to obtain a
 command for a menu; the session asks the policy the same way, with the device's major version.
 It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
 once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
@@ -325,13 +338,16 @@ once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also l
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
-`  not covered, under the floor: /system/backup`, `shows secrets: in no menu` or
+`  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
+`shows secrets: in no menu` or
 `shows secrets: /radius`, then per menu its selections:
 `selects fields: /ip/address: address, interface` and
 `selects records: /ip/address: interface = "ether1"` or
 `selects records: /ip/address: interface is one of "ether1", "ether2"` — a value in quotes, its
 control characters escaped; an empty list is written `nothing`. The open policy writes `access: read-only`, `open policy: all_free`,
-`allows: every catalogued menu, the floor menus included` and `shows secrets: in every menu`.
+`allows: every catalogued menu, the floor menus included`,
+`allows operations: every operation the catalogue gives each menu` and
+`shows secrets: in every menu`.
 
 ---
 
@@ -440,7 +456,7 @@ version, `major` (§1); nothing was sent.
 ```rust
 pub const VERSION_COMMAND: &str = "/system resource print";
 
-#[non_exhaustive] pub enum Operation { List }
+#[non_exhaustive] pub enum Operation { List, Stats }
 
 pub struct Request { /* private */ }
 impl Request {
@@ -511,8 +527,9 @@ impl Facts {
   5. anything else on standard error → `Protocol`;
   6. an exit status other than 0 → `Protocol`, naming the status: never records, never
      `Reply::Absent`;
-  7. the menu's form, parsed → `Reply::Records`, selected (§2) and redacted; or `Protocol` with
-     the records that were complete before the failure.
+  7. the form of the menu and the operation, parsed → `Reply::Records`, selected (§2) and
+     redacted; or `Protocol` with the records that were complete before the failure. Statistics
+     are read in the list form, whatever the menu's shape.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -546,7 +563,14 @@ and, from the version read, with `Device`, `Protocol`, `Timeout(op: "request")` 
 the crate wipes it after the login, and `SecretString` is not `Clone`, so an application fetches
 the password from its store for each new session.
 
-`Operation` cannot express anything but listing a menu:
+**Operations.** `Operation::List` lists every record of the menu, with every field the device
+gives; every menu has it. `Operation::Stats` reads the menu's statistics, for the menus the
+catalogue gives it — `Menu::Interface` — with `print stats-detail without-paging` on the path:
+`/interface print stats-detail without-paging`. Its output is read in the list form; another
+form is a `Protocol` error, never a reply. `Request::new(menu, operation)` names it; the policy
+must allow it (§2).
+
+`Operation` cannot express anything but reading a menu:
 
 ```rust,compile_fail,E0599
 let op = mikrotik_gate::Operation::Set;
@@ -809,6 +833,7 @@ pub enum PolicyError {
     SelectionForMenuNotAllowed(Menu),
     UnknownField(Menu, &'static str),              // the field a selection names
     RecordSelectionOnSecretField(Menu, &'static str),
+    OperationNotAllowed(Menu, Operation), // allowed for a menu not allowed, or one without it
     RefusedByFloor(Menu),
     NotAllowed(Menu),
     OutputOfAnotherCommand(Menu), // a read handed the output of another command

@@ -74,9 +74,9 @@ impl Facts {
     }
 }
 
-/// A read operation. There is one: list every record of the menu, with every field the
-/// device gives; a filter's selections then narrow what is returned. The type cannot express
-/// anything else — no write, no argument:
+/// A read operation, one the catalogue gives the menu: listing, which every menu has, and
+/// statistics, for the menus the catalogue names — `/interface`. A filter's selections then
+/// narrow what is returned. The type cannot express anything else — no write, no argument:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -86,6 +86,19 @@ impl Facts {
 pub enum Operation {
     /// List every record in the menu, with every field the device gives.
     List,
+    /// Read the menu's statistics, with every field the device gives:
+    /// `print stats-detail without-paging`, read in the list form.
+    Stats,
+}
+
+impl Operation {
+    /// The operation's name in a policy's description and its errors.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Operation::List => "listing",
+            Operation::Stats => "statistics",
+        }
+    }
 }
 
 /// A request: a menu and a read operation, both typed values from the catalogue. Nothing
@@ -118,8 +131,8 @@ impl Request {
     }
 }
 
-/// A request the policy has allowed: the menu, whether its secrets are shown, what the
-/// policy selects in it, and the one command the crate built for it. Only the policy
+/// A request the policy has allowed: the menu, the operation, whether its secrets are shown,
+/// what the policy selects in it, and the one command the crate built for it. Only the policy
 /// makes one — [`Policy::authorize`], or the session for the device's major version — so a
 /// command for a menu exists only once the policy has said yes; it cannot be built outside
 /// the crate:
@@ -131,6 +144,7 @@ impl Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authorized {
     menu: Menu,
+    operation: Operation,
     variant: &'static Variant,
     show_secrets: bool,
     command: Command,
@@ -138,10 +152,12 @@ pub struct Authorized {
 }
 
 impl Authorized {
-    /// Called by [`Policy::authorize`] once the policy has allowed `menu`, with `variant`,
-    /// the catalogue entry for the device's major version, whose command `command` is.
+    /// Called by [`Policy::authorize`] once the policy has allowed `operation` on `menu`,
+    /// with `variant`, the catalogue entry for the device's major version, whose command for
+    /// the operation `command` is.
     pub(crate) fn new(
         menu: Menu,
+        operation: Operation,
         variant: &'static Variant,
         show_secrets: bool,
         command: Command,
@@ -149,6 +165,7 @@ impl Authorized {
     ) -> Authorized {
         Authorized {
             menu,
+            operation,
             variant,
             show_secrets,
             command,
@@ -192,8 +209,9 @@ impl Authorized {
     /// 5. anything else on standard error is a `Protocol` error;
     /// 6. an exit status other than 0 is a `Protocol` error that names the status, never
     ///    records and never [`Reply::Absent`];
-    /// 7. the menu's form is parsed into [`Reply::Records`], or a `Protocol` error with
-    ///    the records that were complete before the failure.
+    /// 7. the form of the menu and the operation is parsed into [`Reply::Records`] — the
+    ///    list form for statistics —, or a `Protocol` error with the records that were
+    ///    complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
     /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds
@@ -206,6 +224,7 @@ impl Authorized {
         let reply = interpret(
             menu,
             self.variant,
+            self.variant.shape_for(self.operation),
             output,
             self.show_secrets,
             &self.selection,
@@ -404,23 +423,23 @@ enum Selected<'a> {
 /// The steps the version read and a request's read share, in order: how the output
 /// ended, the bound on output, standard output or standard error, the console's error
 /// lines, and an exit status other than 0. `menu` is `None` for the version read; with a
-/// menu and the catalogue entry read for it, a timeout carries the complete records of
-/// what had arrived (list form only), selected under `selection` and redacted under
-/// `show_secrets`.
+/// menu, the catalogue entry read for it and the form the read parses, a timeout carries the
+/// complete records of what had arrived (list form only), selected under `selection` and
+/// redacted under `show_secrets`.
 fn select<'a>(
     output: &'a Output,
-    menu: Option<(Menu, &Variant)>,
+    menu: Option<(Menu, &Variant, Shape)>,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Selected<'a>, GateError> {
-    let variant = menu.map(|(_, variant)| variant);
-    let menu = menu.map(|(menu, _)| menu);
+    let variant = menu.map(|(_, variant, shape)| (variant, shape));
+    let menu = menu.map(|(menu, _, _)| menu);
     let total = output.stdout.len() + output.stderr.len();
     match output.end {
         OutputEnd::Complete => {}
         OutputEnd::TimedOut { op, limit } => {
             let (records, at) = match variant {
-                Some(variant) if variant.shape() == Shape::List && output.stderr.is_empty() => {
+                Some((variant, Shape::List)) if output.stderr.is_empty() => {
                     let (raw, at) = parse::parse_list_prefix(&output.stdout);
                     (redact_all(variant, raw, show_secrets, selection), at)
                 }
@@ -469,11 +488,12 @@ fn select<'a>(
         return Ok(Selected::Message(message));
     }
     if on_stderr {
-        let allow = variant.map_or_else(parse::ShapeAllow::none, |variant| parse::ShapeAllow {
-            secret_names: variant.secret_fields(),
-            secret_bearing: variant.is_secret_bearing(),
-            ..parse::ShapeAllow::none()
-        });
+        let allow =
+            variant.map_or_else(parse::ShapeAllow::none, |(variant, _)| parse::ShapeAllow {
+                secret_names: variant.secret_fields(),
+                secret_bearing: variant.is_secret_bearing(),
+                ..parse::ShapeAllow::none()
+            });
         return Err(with_shape(
             protocol(
                 menu,
@@ -559,17 +579,23 @@ fn read_version(command: &Command, output: Output) -> Result<String, GateError> 
     }
 }
 
-/// A request's output for `menu`, read through the parser by `variant`, the catalogue
-/// entry read for the device's major version, and redacted: a reply, or an error that
-/// carries only what the parser accepted.
+/// A request's output for `menu`, read through the parser in the form `shape` by `variant`,
+/// the catalogue entry read for the device's major version, and redacted: a reply, or an
+/// error that carries only what the parser accepted.
 fn interpret(
     menu: Menu,
     variant: &Variant,
+    shape: Shape,
     output: Output,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Reply, GateError> {
-    let text = match select(&output, Some((menu, variant)), show_secrets, selection)? {
+    let text = match select(
+        &output,
+        Some((menu, variant, shape)),
+        show_secrets,
+        selection,
+    )? {
         Selected::Form(text) => text,
         Selected::Message(message) => {
             let absent = message
@@ -582,7 +608,7 @@ fn interpret(
             return Err(device_error(Some(menu), message));
         }
     };
-    let parsed = match variant.shape() {
+    let parsed = match shape {
         Shape::List => parse::parse_list(text),
         Shape::Single => parse::parse_single(text),
     };
@@ -600,7 +626,7 @@ fn interpret(
             let mut names: Vec<&str> = variant.ordinary_fields().to_vec();
             names.extend(&secrets);
             let allow = parse::ShapeAllow {
-                list: variant.shape() == Shape::List,
+                list: shape == Shape::List,
                 names,
                 secret_names: secrets,
                 secret_bearing: variant.is_secret_bearing(),

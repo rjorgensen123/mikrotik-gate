@@ -15,7 +15,9 @@
 //!   neither list is unknown, and is treated with suspicion (see [`crate::redact`]);
 //! - whether it may be absent on some versions or platforms, and which path words the
 //!   device's error names when it is ([`Menu::may_be_absent`]);
-//! - whether it holds a list of records or exactly one ([`Shape`]).
+//! - whether it holds a list of records or exactly one ([`Shape`]);
+//! - which read operations it has: listing, which every menu has, and statistics for
+//!   `/interface` ([`Operation`](crate::Operation)).
 //!
 //! Where a menu's path or output form differs between v6 and v7, its entry holds one for
 //! each major version, and the menu is the same typed value to the consumer. A session
@@ -26,6 +28,8 @@
 //! [`Branch`] names a part of the menu tree a policy can allow as a whole.
 
 use std::fmt;
+
+use crate::session::Operation;
 
 /// A menu in the crate's catalogue. `#[non_exhaustive]`: the catalogue grows release by
 /// release, and every new menu is classified when it is added. A menu the catalogue lacks
@@ -199,13 +203,28 @@ impl Variant {
             .any(|s| s.menu == self.path)
     }
 
-    /// The command line that reads it: the path with spaces, and the fixed words of the
-    /// read and the output form.
+    /// The command line that lists it: [`command_for`](Self::command_for) listing.
     pub(crate) fn command(&self) -> String {
+        self.command_for(Operation::List)
+    }
+
+    /// The command line for `operation`: the path with spaces, and the fixed words of the
+    /// operation and the output form.
+    pub(crate) fn command_for(&self, operation: Operation) -> String {
         let words = self.path.trim_start_matches('/').replace('/', " ");
-        match self.shape {
-            Shape::List => format!("/{words} print detail without-paging"),
-            Shape::Single => format!("/{words} print"),
+        match (operation, self.shape) {
+            (Operation::List, Shape::List) => format!("/{words} print detail without-paging"),
+            (Operation::List, Shape::Single) => format!("/{words} print"),
+            (Operation::Stats, _) => format!("/{words} print stats-detail without-paging"),
+        }
+    }
+
+    /// The form the output of `operation` is read in: the shape for listing, the list form
+    /// for statistics.
+    pub(crate) fn shape_for(&self, operation: Operation) -> Shape {
+        match operation {
+            Operation::List => self.shape,
+            Operation::Stats => Shape::List,
         }
     }
 }
@@ -284,6 +303,8 @@ struct Entry {
     menu: Menu,
     class: MenuClass,
     variants: Variants,
+    /// The read operations the menu has beyond listing.
+    operations: &'static [Operation],
 }
 
 const ACCOUNTS: &str = "the device's own access control: passwords, the keys that log in, and \
@@ -851,6 +872,7 @@ const fn allowable(
         menu,
         class: MenuClass::Allowable,
         variants: Variants::Same(variant(path, shape, may_be_absent, ordinary)),
+        operations: &[],
     }
 }
 
@@ -860,6 +882,7 @@ const fn allowable_per_major(menu: Menu, v6: Option<Variant>, v7: Option<Variant
         menu,
         class: MenuClass::Allowable,
         variants: Variants::PerMajor { v6, v7 },
+        operations: &[],
     }
 }
 
@@ -868,6 +891,7 @@ const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
         menu,
         class: MenuClass::Floor(reason),
         variants: Variants::Same(variant(path, Shape::List, &[], &[])),
+        operations: &[],
     }
 }
 
@@ -894,13 +918,16 @@ const CATALOGUE: &[Entry] = &[
         &["routerboard"],
         ROUTERBOARD_FIELDS,
     ),
-    allowable(
-        Menu::Interface,
-        "/interface",
-        Shape::List,
-        &[],
-        INTERFACE_FIELDS,
-    ),
+    Entry {
+        operations: &[Operation::Stats],
+        ..allowable(
+            Menu::Interface,
+            "/interface",
+            Shape::List,
+            &[],
+            INTERFACE_FIELDS,
+        )
+    },
     allowable(
         Menu::InterfaceEthernet,
         "/interface/ethernet",
@@ -1176,6 +1203,18 @@ impl Menu {
         &self.entry().variants
     }
 
+    /// The read operations the menu has: listing, then those its entry gives beyond it.
+    pub(crate) fn operations(self) -> Vec<Operation> {
+        std::iter::once(Operation::List)
+            .chain(self.entry().operations.iter().copied())
+            .collect()
+    }
+
+    /// Whether the menu has `operation`.
+    pub(crate) fn gives(self, operation: Operation) -> bool {
+        operation == Operation::List || self.entry().operations.contains(&operation)
+    }
+
     /// The variant the methods below describe.
     fn described(self) -> &'static Variant {
         self.entry().variants.described()
@@ -1239,7 +1278,7 @@ impl Menu {
         self.described().ordinary_fields()
     }
 
-    /// The command the crate sends to read the menu, exactly as it is sent; `Some` for
+    /// The command the crate sends to list the menu, exactly as it is sent; `Some` for
     /// every menu, the floor menus included, which the open policy reads
     /// ([`Policy::all_free`](crate::Policy::all_free)). Under a filter a floor menu is
     /// refused before its command is used.
