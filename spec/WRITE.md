@@ -74,10 +74,11 @@ narrowed and reported truthfully. That is the frame for everything below.
 
 ## 3. Principles
 
-**Better safe than sorry.** The write path is there to keep a change from going wrong. Where a
-change carries risk, the crate guards it, and the guard is not optional; where the crate is in
-doubt, it refuses. A refusal too many is seen at once and costs a line; a change that should not
-have gone through may cost the device.
+**Better safe than sorry, under a filter.** The write path is there to keep a change from going
+wrong. Under a filter, where a change carries risk, the crate guards it, and the guard is not
+optional; where the crate is in doubt, it refuses. A refusal too many is seen at once and costs a line; a change that should not
+have gone through may cost the device. The open policy is the deliberate exception: there the
+consumer chooses the risk (section 10.4).
 
 The principles of reading (SPEC §2.3) hold for writing unchanged: the policy is the product;
 filters the consumer chooses, each under a floor, and the open policy as the one deliberate way
@@ -146,7 +147,7 @@ developer's to decide, under the requirement that the outcome is right.
 | **Applied, and the record holds something else** | A concurrent change, a value the device normalised, or a change that did more than was meant | Reported as applied with a difference, carrying both, redacted; never as success and never as nothing sent |
 | **Applied, and the verification could not be read** | The change is live | Reported as applied, unverified; never as verified |
 | **A change set stops part-way** | The earlier changes are live | Reported as applied in part: which changes went in, which failed, which were not sent, with the inverse of those that went in |
-| **The change cut the management path** | The device is out of reach for this crate — possibly only for new connections, while the session's own goes on working | Such a change is always made with the dead-man restore (sections 10.3, 11); the restore is then the remedy |
+| **The change cut the management path** | The device is out of reach for this crate — possibly only for new connections, while the session's own goes on working | Under a filter such a change is always made with the dead-man restore (sections 10.3, 11), which is then the remedy; under the open policy, as the consumer chose |
 | **The device rebooted during the write** | The history is cleared [MI §9]; a scheduled restore persists or not, to be established | The outcome is unknown; the history cannot be used as evidence across the reboot |
 | **Another administrator works at the same time** | RouterOS has no lock | Seen through drift, through verification, and through entries in the history by another user; reported, never resolved by the crate |
 
@@ -335,9 +336,9 @@ may not be written. Beyond it, **no policy can open these for writing**:
 The catalogue marks each writable menu whose changes can cut the management path. The first are
 `/ip/address`, `/ip/route`, enabling and disabling in `/interface`, and `/ip/firewall/filter`; the
 implementation must establish the list on v6 and v7, and a menu it has not established is not
-marked writable. A change to a marked menu is always made with the dead-man restore, under every
-policy, the open policy included; where the restore cannot be placed (section 11) the change is
-refused before anything is sent.
+marked writable. Under a filter, a change to a marked menu is always made with the dead-man
+restore, and cannot be made without it; where the restore cannot be placed (section 11) the change
+is refused before anything is sent. Under the open policy the consumer decides (section 10.4).
 
 ### 10.4 The way out, and the crate's own restore
 
@@ -346,8 +347,13 @@ level allows every write the catalogue offers, on every menu the catalogue holds
 of section 10.3 and its menus included, and redacts nothing. What still holds under it is the
 form, not the access: the change is a typed value; a value is held to its form (section 7.2);
 the flow of section 6 — the before-state, the drift check, the verification, the outcome — runs as
-under a filter; a change that can cut the management path is made with the dead-man restore
-(section 11); and the operations of FILTER §4.1 stay inexpressible. What the open policy lets
+under a filter; and the operations of FILTER §4.1 stay inexpressible.
+
+**Under the open policy everything is free, and the crate does not hold the consumer's hand.** The
+consumer chooses what risk it takes: the dead-man restore is offered, and the consumer decides
+whether to use it, also for a change that can cut the management path; the write floor does not
+apply. A change that goes wrong under the open policy is the consumer's choice, never a fault of
+the crate. What the open policy lets
 through is the consumer's choice, never a fault of the crate.
 
 **The crate places its own dead-man restore** (section 11). It is a scheduler entry the crate
@@ -363,9 +369,10 @@ goes wrong, the session that would repair it is gone. On equipment with a commit
 that must be confirmed covers this. On RouterOS only a restore the device runs by itself can.
 
 **The crate offers the restore on every write, and the consumer chooses.** Any change, or change
-set, can be made with the restore in place. Where there is risk — a change to a menu that can cut
-the management path (section 10.3) — it is always used, under every policy, and cannot be turned
-off. Every other change has it off by default, and the consumer turns it on when it wants it. The consumer sets how long the
+set, can be made with the restore in place. Under a filter, where there is risk — a change to a
+menu that can cut the management path (section 10.3) — it is always used and cannot be turned off;
+every other change has it off by default, and the consumer turns it on when it wants it. Under the
+open policy the consumer decides for every change, the risky ones included (section 10.4). The consumer sets how long the
 device waits before it restores; the default is 600 seconds, the default time a confirmed commit
 waits on equipment that has one (RFC 6241).
 

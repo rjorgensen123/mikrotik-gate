@@ -291,7 +291,10 @@ of fields (sections 5, 6 and 9).
 - what the device itself withholds: the crate cannot show what the device account may not see
   (section 9).
 
-What the open policy lets through is the consumer's choice, never a fault of the crate.
+What the open policy lets through is the consumer's choice, never a fault of the crate. **Under
+the open policy everything is free: the crate does not hold the consumer's hand.** The consumer
+chooses what it reads and what risk it takes; the guards that make a filter safe are its own to
+use or not.
 
 The reasons:
 
