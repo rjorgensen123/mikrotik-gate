@@ -10,141 +10,139 @@ Every notable change to this crate is recorded here. The format follows
 
 ### Added
 
-- `Policy::all_free(access)`, the open policy: the one deliberate way out of the filters, for a
-  program that needs everything and chooses it on purpose. With `Access::ReadOnly` it allows
-  every catalogued menu, the floor menus included, and redacts no field; any other level fails
-  with `PolicyError::AccessNotImplemented`, as `build` does. The access level, the typed request,
-  the parser, the bound on output, a read taking only the output of its own command, and the
-  masking of device text in errors still hold under it. `Policy::is_all_free` and `describe` say
-  that a policy is the open policy, so a reviewer sees it in one line.
-- Status and configuration menus in the catalogue, allowable and outside the inventory set, each
-  classified: `/system/package` (`Menu::SystemPackage`), `/system/device-mode`
+- 2026-12-17 — `Policy::all_free(access)`, the open policy: the one deliberate way out of the
+  filters, for a program that needs everything and chooses it on purpose. With `Access::ReadOnly`
+  it allows every catalogued menu, the floor menus included, and redacts no field; any other level
+  fails with `PolicyError::AccessNotImplemented`, as `build` does. The access level, the typed
+  request, the parser, the bound on output, a read taking only the output of its own command, and
+  the masking of device text in errors still hold under it. `Policy::is_all_free` and `describe`
+  say that a policy is the open policy, so a reviewer sees it in one line.
+- 2026-12-17 — Status and configuration menus in the catalogue, allowable and outside the
+  inventory set, each classified: `/system/package` (`Menu::SystemPackage`), `/system/device-mode`
   (`SystemDeviceMode`, may be absent: `device-mode`), `/system/history` (`SystemHistory`,
   secret-bearing: `action`, `undo`, `redo`), `/log` (`Log`), `/interface/bridge/host`
   (`InterfaceBridgeHost`), `/interface/bridge/vlan` (`InterfaceBridgeVlan`), `/ip/arp` (`IpArp`),
   `/ip/route` (`IpRoute`), `/ipv6/route` (`Ipv6Route`, may be absent: `ipv6`), `/ip/neighbor`
   (`IpNeighbor`) and `/routing/ospf/neighbor` (`RoutingOspfNeighbor`). `Branch::System`,
   `Branch::Interface`, `Branch::Ip` and `Branch::Ipv6` cover those below them.
-- `/log` `message` on `SENSITIVE_FIELDS`: a log line is free text and can quote a command that
-  sets a secret, so `/log` is secret-bearing.
-- Field and record selection per allowed menu: `PolicyBuilder::select_fields` keeps only the named
-  fields of each record — the flags stay, the comment only when the selection names `comment` —
-  and `PolicyBuilder::select_records` keeps the records whose ordinary field equals a value or one
-  of a list. The crate does both on the records it has parsed, before redaction, so nothing goes
-  on the command line. A selection in a menu the policy does not allow, on a field the catalogue
-  does not know for the menu, or of records by a secret field fails to build
+- 2026-12-17 — `/log` `message` on `SENSITIVE_FIELDS`: a log line is free text and can quote a
+  command that sets a secret, so `/log` is secret-bearing.
+- 2026-12-17 — Field and record selection per allowed menu: `PolicyBuilder::select_fields` keeps
+  only the named fields of each record — the flags stay, the comment only when the selection names
+  `comment` — and `PolicyBuilder::select_records` keeps the records whose ordinary field equals a
+  value or one of a list. The crate does both on the records it has parsed, before redaction, so
+  nothing goes on the command line. A selection in a menu the policy does not allow, on a field
+  the catalogue does not know for the menu, or of records by a secret field fails to build
   (`PolicyError::SelectionForMenuNotAllowed`, `UnknownField`, `RecordSelectionOnSecretField`).
   `Policy::selected_fields`, `selected_records` and `describe` read the selections back. The open
   policy has none.
-- `/mpls/ldp` `tcp-md5-key` on `SENSITIVE_FIELDS`, next to `/mpls/ldp/neighbor` `tcp-md5-key`:
-  the LDP TCP MD5 key is a secret in both menus.
-- Catalogue entries per major version: where a menu's path or output form differs between v6 and
-  v7, its entry holds one for each, each classified on its own, and the menu stays one `Menu`
-  value. The session chooses the entry by the major version it read at open (`Facts::major`). A
-  menu the catalogue does not hold on that major version is not sent and gives the absent
-  outcome, `Absence::Version(major)`; when the major version is not known, a menu whose entry
-  differs is not sent and the request fails with `PolicyError::MajorVersionUnknown`, as does
+- 2026-12-17 — `/mpls/ldp` `tcp-md5-key` on `SENSITIVE_FIELDS`, next to `/mpls/ldp/neighbor`
+  `tcp-md5-key`: the LDP TCP MD5 key is a secret in both menus.
+- 2026-12-17 — Catalogue entries per major version: where a menu's path or output form differs
+  between v6 and v7, its entry holds one for each, each classified on its own, and the menu stays
+  one `Menu` value. The session chooses the entry by the major version it read at open
+  (`Facts::major`). A menu the catalogue does not hold on that major version is not sent and gives
+  the absent outcome, `Absence::Version(major)`; when the major version is not known, a menu whose
+  entry differs is not sent and the request fails with `PolicyError::MajorVersionUnknown`, as does
   `Policy::authorize`, which has no device. The methods of `Menu` describe the v7 entry. Entries
   the same on v6 and v7 are unchanged.
-- BGP sessions in the catalogue, allowable and outside the inventory set: `Menu::RoutingBgpSession`,
-  `/routing/bgp/session` on v7 and `/routing/bgp/peer` on v6. `/routing/bgp/peer` `tcp-md5-key`
-  is on `SENSITIVE_FIELDS`, so the v6 entry is secret-bearing.
-- Read operations per menu, and statistics: the catalogue gives each menu its read operations,
-  listing, which every menu has, and statistics for `/interface`, `Operation::Stats`, sent as
-  `/interface print stats-detail without-paging` and read in the list form; another form is a
-  protocol error. Allowing a menu allows listing it; `PolicyBuilder::allow_operation` allows
+- 2026-12-17 — BGP sessions in the catalogue, allowable and outside the inventory set:
+  `Menu::RoutingBgpSession`, `/routing/bgp/session` on v7 and `/routing/bgp/peer` on v6.
+  `/routing/bgp/peer` `tcp-md5-key` is on `SENSITIVE_FIELDS`, so the v6 entry is secret-bearing.
+- 2026-12-17 — Read operations per menu, and statistics: the catalogue gives each menu its read
+  operations, listing, which every menu has, and statistics for `/interface`, `Operation::Stats`,
+  sent as `/interface print stats-detail without-paging` and read in the list form; another form
+  is a protocol error. Allowing a menu allows listing it; `PolicyBuilder::allow_operation` allows
   another operation by name, for one menu the filter also allows, and only where the catalogue
   gives the menu the operation, or the filter fails to build with
   `PolicyError::OperationNotAllowed`. A branch allows listing, nothing more, and the open policy
   every operation the catalogue gives. A request for an operation the policy does not allow is
-  refused as `PolicyError::NotAllowed`, before anything is sent. Selections and redaction apply
-  to a statistics reply as to a list. `Policy::operations` and `describe` read the operations
-  back.
-- Target values, and monitoring once. `Target::new` makes a target value, the name of what an
-  operation reads as the device writes it, from only `A–Z a–z 0–9`, the space and
-  `- _ . , : / @ + =`, not empty; anything else is refused with a `ConfigError` that does not
-  quote the value, and there is no other way to make one. The crate writes it in double quotes,
-  where the catalogue puts it, and escapes nothing: the set leaves out `"`, `\` and `$`, which
-  RouterOS reads specially inside a quoted string. Monitoring once uses it:
-  `Operation::Monitor` on `/interface/ethernet` (`/interface ethernet monitor "<name>" once`),
-  `Operation::MonitorTraffic` on `/interface` (`/interface monitor-traffic "<name>" once`) and
-  `Operation::MonitorSlaves` on `/interface/bonding`
-  (`/interface bonding monitor-slaves bond="<name>" once`), each read in the properties form.
-  `Request::monitor`, `Request::monitor_traffic` and `Request::monitor_slaves` make the request
-  with its target, so an operation that names none cannot be given one; a request made with
-  `Request::new` for an operation that names a target is refused as
-  `PolicyError::TargetMissing`, before anything is sent. The policy allows them as statistics:
-  by name with `allow_operation`, for one menu the filter allows; a branch does not, and the open
+  refused as `PolicyError::NotAllowed`, before anything is sent. Selections and redaction apply to
+  a statistics reply as to a list. `Policy::operations` and `describe` read the operations back.
+- 2026-12-17 — Target values, and monitoring once. `Target::new` makes a target value, the name of
+  what an operation reads as the device writes it, from only `A–Z a–z 0–9`, the space and `- _ . ,
+  : / @ + =`, not empty; anything else is refused with a `ConfigError` that does not quote the
+  value, and there is no other way to make one. The crate writes it in double quotes, where the
+  catalogue puts it, and escapes nothing: the set leaves out `"`, `\` and `$`, which RouterOS
+  reads specially inside a quoted string. Monitoring once uses it: `Operation::Monitor` on
+  `/interface/ethernet` (`/interface ethernet monitor "<name>" once`), `Operation::MonitorTraffic`
+  on `/interface` (`/interface monitor-traffic "<name>" once`) and `Operation::MonitorSlaves` on
+  `/interface/bonding` (`/interface bonding monitor-slaves bond="<name>" once`), each read in the
+  properties form. `Request::monitor`, `Request::monitor_traffic` and `Request::monitor_slaves`
+  make the request with its target, so an operation that names none cannot be given one; a request
+  made with `Request::new` for an operation that names a target is refused as
+  `PolicyError::TargetMissing`, before anything is sent. The policy allows them as statistics: by
+  name with `allow_operation`, for one menu the filter allows; a branch does not, and the open
   policy does, so its `operations(Menu::Interface)` holds `Operation::MonitorTraffic` too.
   Selections and redaction apply to the reply. A read takes only the output of the command with
   its own target.
-- The platform, and catalogue entries by platform on v7. The session keeps `architecture-name`
-  from the version read at open, next to the version, as `Facts::architecture`; it is `None`
-  when the read gave none, or one that is empty or holds anything but printable ASCII without
-  spaces, and the session opens either way. Where a menu's output form differs between
-  platforms within v7, its entry holds one for v6, on every platform, and on v7 one for x86
-  (`x86` and `x86_64`, CHR among them) and one for hardware, every other platform; the menu
-  stays one `Menu` value, and its methods describe the v7 hardware entry. On v7, when the
-  platform is not known, such a menu is not sent and the request fails with
+- 2026-12-17 — The platform, and catalogue entries by platform on v7. The session keeps
+  `architecture-name` from the version read at open, next to the version, as
+  `Facts::architecture`; it is `None` when the read gave none, or one that is empty or holds
+  anything but printable ASCII without spaces, and the session opens either way. Where a menu's
+  output form differs between platforms within v7, its entry holds one for v6, on every platform,
+  and on v7 one for x86 (`x86` and `x86_64`, CHR among them) and one for hardware, every other
+  platform; the menu stays one `Menu` value, and its methods describe the v7 hardware entry. On
+  v7, when the platform is not known, such a menu is not sent and the request fails with
   `PolicyError::PlatformUnknown`; on v6 the platform is not needed.
-- `/system/health` in the catalogue, allowable and outside the inventory set:
+- 2026-12-17 — `/system/health` in the catalogue, allowable and outside the inventory set:
   `Menu::SystemHealth`, voltages, temperatures and fans. On v7 hardware it is a list of records
-  with `name`, `value` and `type`, sent as `/system health print detail without-paging`; on v7
-  x86 and on v6 it is one record, sent as `/system health print`. The v7 x86 entry knows the
-  fields of MikroTik's manual; the v6 entry lists none. It is not secret-bearing.
-- The write call, `Session::write(menu)`, the crate's one way to ask for a write, which stands
-  until the write path is built. Under a policy at the writing level, `Access::ReadWrite`, it
-  fails with `GateError::WriteNotImplemented`: writing is not implemented yet. Under a read-only
-  policy it fails with `PolicyError::RefusedForLevel`. It sends nothing and applies no other
-  check. Actions are not writes.
-- Named filters, `Policy::named(Named)`: a whole group in one call, as a builder the consumer
-  narrows or extends. `Named::Configuration` allows listing every catalogue menu that is not under
-  the floor; `Named::Status` adds every status operation the catalogue gives those menus. Both are
-  read-only filters, filled from the catalogue, so each grows with it: the floor, redaction and
-  every guard of a filter hold. `Policy::named_filter` and `describe` (`named filter: status`) say
-  which a policy was started from.
-- Status menus in the catalogue, allowable and outside the inventory set, not secret-bearing, each
-  read in the list form: `/system/resource/cpu` (`Menu::SystemResourceCpu`),
+  with `name`, `value` and `type`, sent as `/system health print detail without-paging`; on v7 x86
+  and on v6 it is one record, sent as `/system health print`. The v7 x86 entry knows the fields of
+  MikroTik's manual; the v6 entry lists none. It is not secret-bearing.
+- 2026-12-17 — The write call, `Session::write(menu)`, the crate's one way to ask for a write,
+  which stands until the write path is built. Under a policy at the writing level,
+  `Access::ReadWrite`, it fails with `GateError::WriteNotImplemented`: writing is not implemented
+  yet. Under a read-only policy it fails with `PolicyError::RefusedForLevel`. It sends nothing and
+  applies no other check. Actions are not writes.
+- 2026-12-17 — Named filters, `Policy::named(Named)`: a whole group in one call, as a builder the
+  consumer narrows or extends. `Named::Configuration` allows listing every catalogue menu that is
+  not under the floor; `Named::Status` adds every status operation the catalogue gives those
+  menus. Both are read-only filters, filled from the catalogue, so each grows with it: the floor,
+  redaction and every guard of a filter hold. `Policy::named_filter` and `describe` (`named
+  filter: status`) say which a policy was started from.
+- 2026-12-17 — Status menus in the catalogue, allowable and outside the inventory set, not
+  secret-bearing, each read in the list form: `/system/resource/cpu` (`Menu::SystemResourceCpu`),
   `/ip/dhcp-server/lease` (`IpDhcpServerLease`), `/interface/wireless/registration-table`
   (`InterfaceWirelessRegistrationTable`, may be absent: `wireless`) and
   `/interface/wifi/registration-table` (`InterfaceWifiRegistrationTable`, v7 only, may be absent:
-  `wifi`). On `/ip/dhcp-server/lease`, `reconfigure-key` is not on the catalogue's field list,
-  so the name rule for unknown fields redacts it. `Branch::System`, `Branch::Interface` and
+  `wifi`). On `/ip/dhcp-server/lease`, `reconfigure-key` is not on the catalogue's field list, so
+  the name rule for unknown fields redacts it. `Branch::System`, `Branch::Interface` and
   `Branch::Ip` cover them, and `Named::Configuration` and `Named::Status` include them.
-- Statistics for `/interface/ethernet`, `Operation::Stats`, sent as
-  `/interface ethernet print stats-detail without-paging` and read in the list form.
-- List fields: a record selection on a field the catalogue marks as a list keeps a record whose
-  comma-separated value holds the selected value, or one of the values, as one whole item.
-  `/log` `topics` is the first, so `select_records(Menu::Log, "topics", &["info"])` keeps the
-  log by topic. `describe` writes such a selection as `topics holds "info"`.
-- Counting, `Operation::Count`, a status operation: `print count-only`, read in the count form,
-  one line holding a non-negative whole number in ASCII digits; anything else is a protocol
-  error. The reply is one record with one field, `count`, never redacted, and no selection
-  applies to it. It is given for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`
-  (`Menu::IpFirewallConnection`, allowable, outside the inventory set, not secret-bearing),
-  which is counted only and never listed. A filter that selects records in a menu and allows
-  counting it fails to build with `PolicyError::CountUnderRecordSelection`: the count would tell
-  how many records the selection leaves out. `Named::Status` covers every menu with a status
-  operation, `/ip/firewall/connection` included.
-- `ping`, the first diagnostic: `Menu::Ping` with its one operation, `Operation::Ping`, made with
-  `Request::ping(address, count)`, sent as `/tool ping "<address>" count=<n>` on v7 and
-  `/ping "<address>" count=<n>` on v6, and read in the table form. `Address::new` makes the
-  address, an IPv4 or IPv6 address or a DNS name whose last label holds a letter, and refuses
-  anything else with a `ConfigError` that does not quote the value; `Count::new` makes the count,
-  1 to 100, 4 by default, refused outside and never clamped. A ping request made otherwise is
-  refused as `PolicyError::TargetMissing`. A filter allows it by name, at read-only, as counting
-  is allowed; `Named::Diagnostics` holds everything `Named::Status` does and every diagnostic.
-  The device account needs the `test` policy for it.
-- The table form: a header line holding exactly the column names the catalogue expects, one
-  record per row, each run of text placed in the column whose name it overlaps and the last
-  column taking the rest of the row, and an optional summary line of `name=value` pairs, read as
-  a record of its own and given by `Records::summary`. Another header, a second header line, a
-  blank line, or a run that overlaps no name or two is a protocol error.
-- Actions, starting with resetting an interface's counters: `Operation::ResetCounters` on
-  `/interface`, made with `Request::reset_counters(menu, target)`, sent as
-  `/interface reset-counters "<name>"` and read in the empty form: no output when it succeeds, a
-  reply with no records; any other output is a protocol error, and the device's refusal a
-  device error. Each operation has a class, `Operation::class`: `Class::Reads`,
+- 2026-12-17 — Statistics for `/interface/ethernet`, `Operation::Stats`, sent as `/interface
+  ethernet print stats-detail without-paging` and read in the list form.
+- 2026-12-17 — List fields: a record selection on a field the catalogue marks as a list keeps a
+  record whose comma-separated value holds the selected value, or one of the values, as one whole
+  item. `/log` `topics` is the first, so `select_records(Menu::Log, "topics", &["info"])` keeps
+  the log by topic. `describe` writes such a selection as `topics holds "info"`.
+- 2026-12-17 — Counting, `Operation::Count`, a status operation: `print count-only`, read in the
+  count form, one line holding a non-negative whole number in ASCII digits; anything else is a
+  protocol error. The reply is one record with one field, `count`, never redacted, and no
+  selection applies to it. It is given for `/ip/route`, `/ipv6/route` and
+  `/ip/firewall/connection` (`Menu::IpFirewallConnection`, allowable, outside the inventory set,
+  not secret-bearing), which is counted only and never listed. A filter that selects records in a
+  menu and allows counting it fails to build with `PolicyError::CountUnderRecordSelection`: the
+  count would tell how many records the selection leaves out. `Named::Status` covers every menu
+  with a status operation, `/ip/firewall/connection` included.
+- 2026-12-17 — `ping`, the first diagnostic: `Menu::Ping` with its one operation,
+  `Operation::Ping`, made with `Request::ping(address, count)`, sent as `/tool ping "<address>"
+  count=<n>` on v7 and `/ping "<address>" count=<n>` on v6, and read in the table form.
+  `Address::new` makes the address, an IPv4 or IPv6 address or a DNS name whose last label holds a
+  letter, and refuses anything else with a `ConfigError` that does not quote the value;
+  `Count::new` makes the count, 1 to 100, 4 by default, refused outside and never clamped. A ping
+  request made otherwise is refused as `PolicyError::TargetMissing`. A filter allows it by name,
+  at read-only, as counting is allowed; `Named::Diagnostics` holds everything `Named::Status` does
+  and every diagnostic. The device account needs the `test` policy for it.
+- 2026-12-17 — The table form: a header line holding exactly the column names the catalogue
+  expects, one record per row, each run of text placed in the column whose name it overlaps and
+  the last column taking the rest of the row, and an optional summary line of `name=value` pairs,
+  read as a record of its own and given by `Records::summary`. Another header, a second header
+  line, a blank line, or a run that overlaps no name or two is a protocol error.
+- 2026-12-17 — Actions, starting with resetting an interface's counters:
+  `Operation::ResetCounters` on `/interface`, made with `Request::reset_counters(menu, target)`,
+  sent as `/interface reset-counters "<name>"` and read in the empty form: no output when it
+  succeeds, a reply with no records; any other output is a protocol error, and the device's
+  refusal a device error. Each operation has a class, `Operation::class`: `Class::Reads`,
   `SendsTraffic`, `ChangesState` or `TakesDeviceAway`; the last two are actions and need the
   writing level. A filter at read-only that allows an action fails to build with
   `PolicyError::NeedsWritingLevel`; the open policy at read-only refuses one for its level,
@@ -152,124 +150,130 @@ Every notable change to this crate is recorded here. The format follows
   `operations` and `describe`. `Named::Actions`, at the writing level, holds everything
   `Named::Diagnostics` does and every action that changes state. The device account needs the
   `write` policy for it.
-- Streams, starting with the log as it is written: `Operation::Follow` on `/log`, sent as
-  `/log print detail follow without-paging` and read with `Session::stream(request, limits)`.
-  The `Stream` holds the session, so nothing else is sent while it is open; `Stream::next` hands
-  over each record once the next has begun or the device has ended the command, read by the
-  strict parser, selected and redacted under the policy as a reply's records are. It ends at
-  the first of its bounds, `StreamLimits`: a duration (`StreamDuration`, 1 to 3600 seconds, 60
-  by default), a number of records (`StreamRecords`, 1 to 10000, 1000 by default), the bound on
-  output over the whole stream, or the session's lifetime; `Stream::end` says which
-  (`StreamEnd`), and the crate closes the channel so the device stops. `Stream::close` ends it
-  at any record. A record the parser cannot read, or a console error, ends it with that error.
-  A stream is allowed by name, at read-only, under no named filter; the open policy allows it.
-  `Session::request` with a stream, or `Session::stream` with anything else, fails before
-  anything is sent with `PolicyError::WrongCall`. `Transport` gains `open_stream`,
-  `read_stream` and `close_stream`, with defaults for a transport that cannot stream, and
-  `RusshTransport` implements them on one exec channel.
-- `TimeoutError::ACTION`: an action that runs past its request time limit may or may not have
-  been done, so its timeout says so and its `recovery()` is `Reconnect`, to find out on a new
-  session; a read's timeout is unchanged.
-- The crate's documentation states the thought behind its choices: safe defaults, upper bounds
-  the crate keeps, and overrides the consumer makes on purpose in its own code.
-- A ping count is 5 by default, where it was 4; a count raised beyond what
+- 2026-12-17 — Streams, starting with the log as it is written: `Operation::Follow` on `/log`,
+  sent as `/log print detail follow without-paging` and read with `Session::stream(request,
+  limits)`. The `Stream` holds the session, so nothing else is sent while it is open;
+  `Stream::next` hands over each record once the next has begun or the device has ended the
+  command, read by the strict parser, selected and redacted under the policy as a reply's records
+  are. It ends at the first of its bounds, `StreamLimits`: a duration (`StreamDuration`, 1 to 3600
+  seconds, 60 by default), a number of records (`StreamRecords`, 1 to 10000, 1000 by default), the
+  bound on output over the whole stream, or the session's lifetime; `Stream::end` says which
+  (`StreamEnd`), and the crate closes the channel so the device stops. `Stream::close` ends it at
+  any record. A record the parser cannot read, or a console error, ends it with that error. A
+  stream is allowed by name, at read-only, under no named filter; the open policy allows it.
+  `Session::request` with a stream, or `Session::stream` with anything else, fails before anything
+  is sent with `PolicyError::WrongCall`. `Transport` gains `open_stream`, `read_stream` and
+  `close_stream`, with defaults for a transport that cannot stream, and `RusshTransport`
+  implements them on one exec channel.
+- 2026-12-17 — `TimeoutError::ACTION`: an action that runs past its request time limit may or may
+  not have been done, so its timeout says so and its `recovery()` is `Reconnect`, to find out on a
+  new session; a read's timeout is unchanged.
+- 2026-12-17 — The crate's documentation states the thought behind its choices: safe defaults,
+  upper bounds the crate keeps, and overrides the consumer makes on purpose in its own code.
+- 2026-12-17 — A ping count is 5 by default, where it was 4; a count raised beyond what
   `Timeouts::per_request` covers needs that limit raised too, since a ping takes about a second
   per count.
-- Monitoring once on more status menus, each allowable, outside the inventory set, listed and
-  monitored with `Operation::Monitor` and a `Target`: `/interface/wifi` (`Menu::InterfaceWifi`,
-  v7, may be absent: `wifi`), `/interface/wireless` (`InterfaceWireless`, may be absent:
-  `wireless`), `/interface/lte` (`InterfaceLte`, may be absent: `lte`; its monitor is the LTE
-  information), the PPP clients `/interface/pppoe-client`, `l2tp-client`, `sstp-client`,
-  `ovpn-client` and `pptp-client`, and the tunnels `/interface/l2tp-ether` (v7),
-  `/interface/vpls` and `/interface/macsec` (v7). All but `/interface/vpls` are secret-bearing,
-  so every field the catalogue does not know is redacted in their replies.
-- `/system/resource/irq` (`Menu::SystemResourceIrq`), a status table in the list form.
-- `wol`: `Menu::ToolWol` with `Operation::Wol`, made with `Request::wol(mac, interface)`, sent as
-  `/tool wol mac=<mac> interface="<name>"` and read in the empty form; the interface is required,
-  so the packet goes out on it and not through the default route. `MacAddress::new` makes the
-  MAC address, six pairs of hexadecimal digits joined by `:`, and refuses anything else with a
-  `ConfigError` that does not quote the value. `Named::Diagnostics` covers it.
-- The remaining diagnostics, each its own catalogue entry with its one operation, allowed by name
-  at read-only and covered by `Named::Diagnostics`: `traceroute` (`Request::traceroute(address,
-  count)`), `torch` (`Request::torch(interface, duration)`), `ip-scan` (`Request::ip_scan(
-  interface, range, duration)`, with `AddressRange::new`), `mac-scan`, `bandwidth-test`
-  (`Request::bandwidth_test`, TCP and the direction `receive` by default, `BandwidthProtocol`
-  and `BandwidthDirection` to choose others, `user` and `password` never sent) and `fetch` into
-  memory (`Request::fetch(url, idle_timeout, check_certificate)`, with `Url::new`, which refuses
-  credentials, `?`, `&` and `%`; the certificate of an `https` URL checked by default; the
-  arguments that would write a file, send credentials or send data never sent;
-  `Records::body_may_be_cut` when `data` is 64512 bytes long). `DiagnosticDuration` (1 to 60
+- 2026-12-17 — Monitoring once on more status menus, each allowable, outside the inventory set,
+  listed and monitored with `Operation::Monitor` and a `Target`: `/interface/wifi`
+  (`Menu::InterfaceWifi`, v7, may be absent: `wifi`), `/interface/wireless` (`InterfaceWireless`,
+  may be absent: `wireless`), `/interface/lte` (`InterfaceLte`, may be absent: `lte`; its monitor
+  is the LTE information), the PPP clients `/interface/pppoe-client`, `l2tp-client`,
+  `sstp-client`, `ovpn-client` and `pptp-client`, and the tunnels `/interface/l2tp-ether` (v7),
+  `/interface/vpls` and `/interface/macsec` (v7). All but `/interface/vpls` are secret-bearing, so
+  every field the catalogue does not know is redacted in their replies.
+- 2026-12-17 — `/system/resource/irq` (`Menu::SystemResourceIrq`), a status table in the list
+  form.
+- 2026-12-17 — `wol`: `Menu::ToolWol` with `Operation::Wol`, made with `Request::wol(mac,
+  interface)`, sent as `/tool wol mac=<mac> interface="<name>"` and read in the empty form; the
+  interface is required, so the packet goes out on it and not through the default route.
+  `MacAddress::new` makes the MAC address, six pairs of hexadecimal digits joined by `:`, and
+  refuses anything else with a `ConfigError` that does not quote the value. `Named::Diagnostics`
+  covers it.
+- 2026-12-17 — The remaining diagnostics, each its own catalogue entry with its one operation,
+  allowed by name at read-only and covered by `Named::Diagnostics`: `traceroute`
+  (`Request::traceroute(address, count)`), `torch` (`Request::torch(interface, duration)`),
+  `ip-scan` (`Request::ip_scan( interface, range, duration)`, with `AddressRange::new`),
+  `mac-scan`, `bandwidth-test` (`Request::bandwidth_test`, TCP and the direction `receive` by
+  default, `BandwidthProtocol` and `BandwidthDirection` to choose others, `user` and `password`
+  never sent) and `fetch` into memory (`Request::fetch(url, idle_timeout, check_certificate)`,
+  with `Url::new`, which refuses credentials, `?`, `&` and `%`; the certificate of an `https` URL
+  checked by default; the arguments that would write a file, send credentials or send data never
+  sent; `Records::body_may_be_cut` when `data` is 64512 bytes long). `DiagnosticDuration` (1 to 60
   seconds, 10 by default) and `BandwidthDuration` (1 to 30 seconds, 10 by default) bound them,
   refused outside their range.
-- The table form takes an optional `Columns:` line and a header of only the columns that have a
-  value, from the operation's full list in the catalogue in its order; output that refreshes is
-  read as frames, each as strictly as one reply, and the reply is the last frame, in a table and
-  in the properties form. Runs of text that follow each other in one column form one value.
-- The remaining actions, each needing the writing level: `cable-test` on `/interface/ethernet`
-  (properties form, the last frame), disconnecting an active PPP session on `/ppp/active`
-  (`Operation::Disconnect`), checking for updates on `/system/package/update`, renewing a DHCP
-  client lease on `/ip/dhcp-client`, and rebooting (`/system/reboot`), which a filter allows only
-  by name. The new menus `/ppp/active`, `/ip/dhcp-client` (secret-bearing by `script`) and
-  `/system/package/update` are allowable and listed. `Named::Actions` holds the actions that
-  change state; `Named::Writing`, at the writing level, holds the same and leads to the write
-  call; neither holds rebooting.
-- Floor operations: shutting down (`/system/shutdown`) and resetting the configuration
-  (`/system/reset-configuration`) are floor menus, and releasing a DHCP lease, installing the
-  packages an update check found and upgrading the RouterBOARD firmware are floor operations of
-  allowable menus (`Operation::is_floor`). A filter that names one fails to build with
-  `PolicyError::FloorOperationNamed`, a request for one under a filter is refused with
+- 2026-12-17 — The table form takes an optional `Columns:` line and a header of only the columns
+  that have a value, from the operation's full list in the catalogue in its order; output that
+  refreshes is read as frames, each as strictly as one reply, and the reply is the last frame, in
+  a table and in the properties form. Runs of text that follow each other in one column form one
+  value.
+- 2026-12-17 — The remaining actions, each needing the writing level: `cable-test` on
+  `/interface/ethernet` (properties form, the last frame), disconnecting an active PPP session on
+  `/ppp/active` (`Operation::Disconnect`), checking for updates on `/system/package/update`,
+  renewing a DHCP client lease on `/ip/dhcp-client`, and rebooting (`/system/reboot`), which a
+  filter allows only by name. The new menus `/ppp/active`, `/ip/dhcp-client` (secret-bearing by
+  `script`) and `/system/package/update` are allowable and listed. `Named::Actions` holds the
+  actions that change state; `Named::Writing`, at the writing level, holds the same and leads to
+  the write call; neither holds rebooting.
+- 2026-12-17 — Floor operations: shutting down (`/system/shutdown`) and resetting the
+  configuration (`/system/reset-configuration`) are floor menus, and releasing a DHCP lease,
+  installing the packages an update check found and upgrading the RouterBOARD firmware are floor
+  operations of allowable menus (`Operation::is_floor`). A filter that names one fails to build
+  with `PolicyError::FloorOperationNamed`, a request for one under a filter is refused with
   `PolicyError::OperationRefusedByFloor`, and only the open policy at the writing level runs them.
-- A confirmation prompt (a last line ending `[y/N]:`) is a device error of kind
+- 2026-12-17 — A confirmation prompt (a last line ending `[y/N]:`) is a device error of kind
   `DeviceErrorKind::Prompted`: the crate answers none, and nothing was done.
-- `Reply::Disconnected(menu)`: an action that takes the device away whose connection ended after
-  the command was sent, as the transport confirms with `Transport::command_sent`; it says the
-  command was sent and the connection ended, never that the device rebooted.
-- A monitor without `once` as a stream: `Operation::MonitorFollow` on every menu that is
-  monitored once, and `Operation::MonitorTrafficFollow` on `/interface`, made with
+- 2026-12-17 — `Reply::Disconnected(menu)`: an action that takes the device away whose connection
+  ended after the command was sent, as the transport confirms with `Transport::command_sent`; it
+  says the command was sent and the connection ended, never that the device rebooted.
+- 2026-12-17 — A monitor without `once` as a stream: `Operation::MonitorFollow` on every menu that
+  is monitored once, and `Operation::MonitorTrafficFollow` on `/interface`, made with
   `Request::monitor_follow` and `Request::monitor_traffic_follow`, read with `Session::stream`;
   each refresh, a frame of the properties form, is one record, selected and redacted as a
   monitor's reply is. In no named filter; the open policy allows them.
-- `StreamEnd::Absent`: a stream on a menu the device does not have, by the catalogue for its
-  major version or by the device's own answer, ends with the reason, as a read's
+- 2026-12-17 — `StreamEnd::Absent`: a stream on a menu the device does not have, by the catalogue
+  for its major version or by the device's own answer, ends with the reason, as a read's
   `Reply::Absent`. A command counts as sent, for `Transport::command_sent` and
   `Reply::Disconnected`, only once the device has accepted the exec request.
 
 ### Changed
 
-- **Breaking:** `Menu::command` is `Some` for every menu, where it was `None` for a floor menu;
-  code that read `None` as a floor menu asks `Menu::is_floor` instead. Each floor menu has a read
-  command of the same form as the other menus (`/user print detail without-paging`), which the
-  open policy sends. Under a filter a floor menu is refused before its command is used, as before.
-- The text of `PolicyError::RefusedByFloor` says the menu is refused under every filter and that
-  no filter can allow it, where it said every policy and no policy: the open policy reads it.
-- Two more floor menus in the catalogue, refused under every filter: `/ip/ipsec/installed-sa`
-  (`Menu::IpIpsecInstalledSa`), the live security associations with the keys that encrypt the
-  traffic now, and `/zerotier` (`Menu::Zerotier`), the device's ZeroTier identity, whose secret
-  half lets anyone act as the device. Both are new in the catalogue, so no filter can have named
-  them. Each has a read command of the same form as the other floor menus, which only the open
-  policy sends. `Branch::Ip` does not cover `/ip/ipsec/installed-sa`, and a policy's description
-  names it among the floor menus the branch skips.
-- **Breaking:** `Reply::Absent` carries why the menu is absent, `Reply::Absent(Menu, Absence)`:
-  `Absence::Device` when the device's error named a word the catalogue allows to be missing, as
-  before, and `Absence::Version(major)` when the catalogue holds no entry for the menu on the
-  device's major version and nothing was sent. A pattern `Reply::Absent(menu)` becomes
+- 2026-12-17 — **Breaking:** `Menu::command` is `Some` for every menu, where it was `None` for a
+  floor menu; code that read `None` as a floor menu asks `Menu::is_floor` instead. Each floor menu
+  has a read command of the same form as the other menus (`/user print detail without-paging`),
+  which the open policy sends. Under a filter a floor menu is refused before its command is used,
+  as before.
+- 2026-12-17 — The text of `PolicyError::RefusedByFloor` says the menu is refused under every
+  filter and that no filter can allow it, where it said every policy and no policy: the open
+  policy reads it.
+- 2026-12-17 — Two more floor menus in the catalogue, refused under every filter:
+  `/ip/ipsec/installed-sa` (`Menu::IpIpsecInstalledSa`), the live security associations with the
+  keys that encrypt the traffic now, and `/zerotier` (`Menu::Zerotier`), the device's ZeroTier
+  identity, whose secret half lets anyone act as the device. Both are new in the catalogue, so no
+  filter can have named them. Each has a read command of the same form as the other floor menus,
+  which only the open policy sends. `Branch::Ip` does not cover `/ip/ipsec/installed-sa`, and a
+  policy's description names it among the floor menus the branch skips.
+- 2026-12-17 — **Breaking:** `Reply::Absent` carries why the menu is absent, `Reply::Absent(Menu,
+  Absence)`: `Absence::Device` when the device's error named a word the catalogue allows to be
+  missing, as before, and `Absence::Version(major)` when the catalogue holds no entry for the menu
+  on the device's major version and nothing was sent. A pattern `Reply::Absent(menu)` becomes
   `Reply::Absent(menu, _)`; `is_absent`, `menu`, `records` and `rows` are unchanged.
-- **Breaking:** `Request` is no longer `Copy`, as it may hold a `Target`; it is `Clone`. Code that
-  uses a request after passing it to `authorize` or `request` passes a clone.
-- `/system/backup` (`Menu::SystemBackup`) has no read operation, under any policy: the device has
-  no `print` for it. `Menu::command` is `None` for it, the open policy's `operations` holds
-  nothing for it, and its request is refused as `PolicyError::NotAllowed`, before anything is
-  sent. It stays under the floor for every filter.
-- `/zerotier` (`Menu::Zerotier`) may be absent, with the path word `zerotier`: it is a package
-  of its own, and the device's `bad command name zerotier` gives the absent outcome.
-- **Breaking:** a policy builds at the writing level, `Access::ReadWrite`, as a filter and as the
-  open policy, and `PolicyError::AccessNotImplemented` is gone. Reads under it are as under
-  read-only; the level leads to the write call. Code that matched the removed variant drops that
-  arm.
-- **Breaking:** `PolicyError::RefusedForLevel` carries the operation refused for its level,
-  `RefusedForLevel(Menu, Option<Operation>)`: `None` for the write call, `Some` for an action.
-- The text of a `DeviceError` says the device refused the request for the menu, where it said the
-  read: an action is not a read.
+- 2026-12-17 — **Breaking:** `Request` is no longer `Copy`, as it may hold a `Target`; it is
+  `Clone`. Code that uses a request after passing it to `authorize` or `request` passes a clone.
+- 2026-12-17 — `/system/backup` (`Menu::SystemBackup`) has no read operation, under any policy:
+  the device has no `print` for it. `Menu::command` is `None` for it, the open policy's
+  `operations` holds nothing for it, and its request is refused as `PolicyError::NotAllowed`,
+  before anything is sent. It stays under the floor for every filter.
+- 2026-12-17 — `/zerotier` (`Menu::Zerotier`) may be absent, with the path word `zerotier`: it is
+  a package of its own, and the device's `bad command name zerotier` gives the absent outcome.
+- 2026-12-17 — **Breaking:** a policy builds at the writing level, `Access::ReadWrite`, as a
+  filter and as the open policy, and `PolicyError::AccessNotImplemented` is gone. Reads under it
+  are as under read-only; the level leads to the write call. Code that matched the removed variant
+  drops that arm.
+- 2026-12-17 — **Breaking:** `PolicyError::RefusedForLevel` carries the operation refused for its
+  level, `RefusedForLevel(Menu, Option<Operation>)`: `None` for the write call, `Some` for an
+  action.
+- 2026-12-17 — The text of a `DeviceError` says the device refused the request for the menu, where
+  it said the read: an action is not a read.
 
 ## [0.2.0-rc4]
 
