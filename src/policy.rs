@@ -25,7 +25,9 @@
 //!   `/interface/ethernet`, monitoring once for `/interface/ethernet`, `/interface`,
 //!   `/interface/bonding`, and the Wi-Fi, wireless, LTE, PPP client and tunnel menus that have a
 //!   monitor, counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, the
-//!   diagnostics `ping` for [`Menu::Ping`] and `wol` for [`Menu::ToolWol`], the action
+//!   diagnostics, each on its command — `ping` for [`Menu::Ping`], `traceroute`, `torch`,
+//!   `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch` for their `/tool` commands, `wol` for
+//!   [`Menu::ToolWol`] —, the action
 //!   `reset-counters` for `/interface`, the stream `follow` for `/log` — is allowed by name,
 //!   for one menu the filter also allows ([`PolicyBuilder::allow_operation`]), and an action
 //!   only at the writing level; a branch allows listing, nothing more. The open policy allows
@@ -155,7 +157,10 @@ pub enum Named {
     /// ([`Operation::Follow`]).
     Status,
     /// Status, and every diagnostic operation the catalogue gives a menu that is not under
-    /// the floor: `ping` on [`Menu::Ping`], `wol` on [`Menu::ToolWol`].
+    /// the floor: `ping` on [`Menu::Ping`], `traceroute` on [`Menu::ToolTraceroute`], `torch`
+    /// on [`Menu::ToolTorch`], `ip-scan` on [`Menu::ToolIpScan`], `mac-scan` on
+    /// [`Menu::ToolMacScan`], `bandwidth-test` on [`Menu::ToolBandwidthTest`], `fetch` on
+    /// [`Menu::ToolFetch`], `wol` on [`Menu::ToolWol`].
     Diagnostics,
     /// Diagnostics, and every action that changes state ([`Class::ChangesState`]) the
     /// catalogue gives a menu that is not under the floor: `reset-counters` on
@@ -252,8 +257,12 @@ impl Policy {
     ///   counting fails to build ([`PolicyError::CountUnderRecordSelection`]).
     /// - [`Named::Diagnostics`] allows what [`Named::Status`] allows, and every other menu
     ///   that is not under the floor and has a diagnostic operation — [`Menu::Ping`],
+    ///   [`Menu::ToolTraceroute`], [`Menu::ToolTorch`], [`Menu::ToolIpScan`],
+    ///   [`Menu::ToolMacScan`], [`Menu::ToolBandwidthTest`], [`Menu::ToolFetch`],
     ///   [`Menu::ToolWol`] —, with every diagnostic operation the catalogue gives it, of
-    ///   [`Class::SendsTraffic`]: [`Operation::Ping`], [`Operation::Wol`].
+    ///   [`Class::SendsTraffic`]: [`Operation::Ping`], [`Operation::Traceroute`],
+    ///   [`Operation::Torch`], [`Operation::IpScan`], [`Operation::MacScan`],
+    ///   [`Operation::BandwidthTest`], [`Operation::Fetch`], [`Operation::Wol`].
     /// - [`Named::Actions`] allows what [`Named::Diagnostics`] allows, and every operation of
     ///   [`Class::ChangesState`] the catalogue gives a menu that is not under the floor:
     ///   [`Operation::ResetCounters`] on [`Menu::Interface`]. It never allows an operation of
@@ -689,7 +698,11 @@ impl PolicyBuilder {
     /// and tunnel menus that have a monitor, [`Operation::MonitorTraffic`] on [`Menu::Interface`],
     /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`], [`Operation::Count`] on
     /// [`Menu::IpRoute`], [`Menu::Ipv6Route`] and [`Menu::IpFirewallConnection`], the
-    /// diagnostics [`Operation::Ping`] on [`Menu::Ping`] and [`Operation::Wol`] on
+    /// diagnostics [`Operation::Ping`] on [`Menu::Ping`], [`Operation::Traceroute`] on
+    /// [`Menu::ToolTraceroute`], [`Operation::Torch`] on [`Menu::ToolTorch`],
+    /// [`Operation::IpScan`] on [`Menu::ToolIpScan`], [`Operation::MacScan`] on
+    /// [`Menu::ToolMacScan`], [`Operation::BandwidthTest`] on [`Menu::ToolBandwidthTest`],
+    /// [`Operation::Fetch`] on [`Menu::ToolFetch`] and [`Operation::Wol`] on
     /// [`Menu::ToolWol`], the action
     /// [`Operation::ResetCounters`] on [`Menu::Interface`], or the stream
     /// [`Operation::Follow`] on [`Menu::Log`]. `menu` must be one the policy allows, named or

@@ -2,7 +2,7 @@
 //! The strict parser for RouterOS console output. Crate-internal, and kept in this one
 //! module so the forms it reads can be adjusted without touching anything else.
 //!
-//! It reads five forms (`DEVELOPMENT.md` says why these):
+//! It reads these forms (`DEVELOPMENT.md` says why these):
 //!
 //! - **The list form**, `print detail without-paging`, for a menu that holds a list. An
 //!   optional `Flags:` legend, which may wrap onto further lines of `L - meaning`
@@ -30,16 +30,24 @@
 //! - **The properties form**, `print`, for a menu that holds one record: one `name: value`
 //!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
 //!   before the first property is the record's comment.
+//!   Read as frames ([`parse_frames`]), for an operation that redraws its output, a field name
+//!   the frame already holds begins a new frame, and the reply is the last frame. The fetched
+//!   form ([`parse_fetched`]) is that, whose last frame holds `status`, `downloaded` and
+//!   `data`.
 //! - **The count form**, `print count-only`: exactly one line holding a non-negative whole
 //!   number in ASCII digits, no greater than `u64` holds, nothing before or after it on the
 //!   line. It is read as one record with one field, `count`.
-//! - **The table form**, for `ping`: a header line holding exactly the column names the
-//!   catalogue expects for the operation, then one row per line, then an optional last line
-//!   of `name=value` pairs, the summary. A run of text in a row — the characters between
-//!   spaces — belongs to the column whose name it overlaps in the header line; the last
-//!   column takes the rest of the row. Each row is one record, its fields named by the
-//!   header; the summary is a record of its own. Another header, a second header line, a
-//!   blank line, a run that overlaps no name or two, or two runs in one column fail.
+//! - **The table form**: an optional `Columns:` line, a header line of column names from the
+//!   catalogue's list for the operation, in its order — all of them, for `ping`, which prints
+//!   no `Columns:` line —, then one row per line, then an optional last line of `name=value`
+//!   pairs, the summary. A run of text in a row — the characters between spaces — belongs to
+//!   the column whose name it overlaps in the header line; runs one after another in one
+//!   column are its value; the last column takes the rest of the row. Each row is one record,
+//!   its fields named by the header; the summary is a record of its own. For an operation
+//!   that redraws the table, a `Columns:` line or a header line begins a new frame, and the
+//!   reply is the last frame. Another header, a header that differs from its `Columns:`
+//!   line, a second header line where the table is not redrawn, a blank line, or a run that
+//!   overlaps no name or two, or one left of the run before it, fail.
 //! - **The empty form**, an action's success, and `wol`'s: no output at all, read as no
 //!   records. Any output fails, a line end alone included.
 //!
@@ -1054,6 +1062,45 @@ fn unescape(after: &[u8]) -> Result<(u8, usize), &'static str> {
 
 /// Read the properties form: `print` of a menu that holds one record.
 pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
+    parse_properties(out, false)
+}
+
+/// Read the properties form as frames, the output of an operation that redraws it while it
+/// runs (`bandwidth-test`): a field name the frame already holds begins a new frame, each
+/// frame is read as strictly as [`parse_single`] reads one record, and the reply is one
+/// record, the last frame.
+pub(crate) fn parse_frames(out: &[u8]) -> Result<Parsed, Failure> {
+    parse_properties(out, true)
+}
+
+/// The fields the last frame of `fetch` must hold.
+const FETCHED: &[&str] = &["status", "downloaded", "data"];
+
+/// Read the fetched form, `fetch` into memory: the properties form as frames
+/// ([`parse_frames`]), whose last frame holds `status`, `downloaded` and `data`. A last frame
+/// without one of them fails.
+pub(crate) fn parse_fetched(out: &[u8]) -> Result<Parsed, Failure> {
+    let parsed = parse_frames(out)?;
+    let whole = parsed.records.iter().all(|record| {
+        FETCHED
+            .iter()
+            .all(|name| record.fields.iter().any(|(held, _)| held == name))
+    });
+    if !whole {
+        return Err(Failure {
+            reason: "the last frame of a fetch lacks status, downloaded or data",
+            accepted: Vec::new(),
+            at: 0,
+            line: 0,
+            starts: Vec::new(),
+            stop: 0,
+        });
+    }
+    Ok(parsed)
+}
+
+/// Read the properties form, one record, or, with `frames`, the last of its frames.
+fn parse_properties(out: &[u8], frames: bool) -> Result<Parsed, Failure> {
     // The last two lines accepted, with what was read on them, for the shape.
     let mut lines: VecDeque<Accepted> = VecDeque::new();
     let keep = |lines: &mut VecDeque<Accepted>, line: Accepted| {
@@ -1128,6 +1175,11 @@ pub(crate) fn parse_single(out: &[u8]) -> Result<Parsed, Failure> {
             }
         };
         let name = String::from_utf8_lossy(&trimmed[..name_len]).into_owned();
+        if frames && names.contains(&name) {
+            // A name the frame already holds begins the next frame.
+            record = RawRecord::default();
+            names.clear();
+        }
         if !names.insert(name.clone()) {
             return Err(fail("a property that appears twice", at, at, &lines));
         }
@@ -1265,6 +1317,57 @@ fn runs(line: &[u8]) -> Vec<(usize, usize)> {
     found
 }
 
+/// The word a table's `Columns:` line begins with.
+const COLUMNS_LINE: &[u8] = b"Columns:";
+
+/// The names of a `Columns:` line: `Columns: ` and the names joined by `, `, trailing spaces
+/// removed. `None` when the line is not in that form.
+fn columns_names(line: &[u8]) -> Option<Vec<&[u8]>> {
+    let names = trim_end(line).strip_prefix(b"Columns: ")?;
+    let mut found = Vec::new();
+    let mut rest = names;
+    loop {
+        let (name, after) = match rest.windows(2).position(|pair| pair == b", ") {
+            Some(at) => (&rest[..at], Some(&rest[at + 2..])),
+            None => (rest, None),
+        };
+        if name.is_empty() || name.contains(&b' ') || name.contains(&b',') {
+            return None;
+        }
+        found.push(name);
+        match after {
+            Some(after) => rest = after,
+            None => return Some(found),
+        }
+    }
+}
+
+/// The columns of `line`, when it is a header line for an operation that can print
+/// `columns`, in the device's order: one or more runs of text, each one of `columns`, in their
+/// order — every one of them, when `whole`. `None` for any other line.
+fn header<'a>(line: &'a [u8], columns: &[&str], whole: bool) -> Option<Vec<Column<'a>>> {
+    let found = runs(line);
+    if found.is_empty() {
+        return None;
+    }
+    let mut next = 0;
+    let mut read = Vec::new();
+    for (start, end) in found {
+        let name = &line[start..end];
+        let at = next
+            + columns
+                .get(next..)?
+                .iter()
+                .position(|column| column.as_bytes() == name)?;
+        if whole && at != next {
+            return None;
+        }
+        next = at + 1;
+        read.push(Column { name, start, end });
+    }
+    (!whole || next == columns.len()).then_some(read)
+}
+
 /// Whether `line` is a table's summary: one or more runs, each a field name, `=` and a
 /// value.
 fn is_summary(line: &[u8]) -> bool {
@@ -1276,16 +1379,20 @@ fn is_summary(line: &[u8]) -> bool {
 }
 
 /// One row of a table as a record: each run of text belongs to the column whose name it
-/// overlaps, and the last column takes the rest of the row, trailing spaces removed. A
-/// column with no run gives no field. `Err` holds why the row cannot be read and the offset
-/// in the line where that is.
+/// overlaps; runs one after another in one column are its value, the spaces between them
+/// included; the last column takes the rest of the row, trailing spaces removed. A column with
+/// no run gives no field. `Err` holds why the row cannot be read and the offset in the line
+/// where that is.
 fn table_row(line: &[u8], columns: &[Column<'_>]) -> Result<RawRecord, (&'static str, usize)> {
     let found = runs(line);
     if found.is_empty() {
         return Err(("a blank line in a table", 0));
     }
     let last = columns.len().saturating_sub(1);
+    let name = |n: usize| String::from_utf8_lossy(columns[n].name).into_owned();
     let mut fields: Vec<(String, Vec<u8>)> = Vec::new();
+    // The column being read, and where its value begins and ends so far.
+    let mut current: Option<(usize, usize, usize)> = None;
     for (start, end) in found {
         let overlapped: Vec<usize> = columns
             .iter()
@@ -1303,15 +1410,30 @@ fn table_row(line: &[u8], columns: &[Column<'_>]) -> Result<RawRecord, (&'static
                 ));
             }
         };
-        let name = String::from_utf8_lossy(columns[n].name).into_owned();
-        if fields.iter().any(|(held, _)| *held == name) {
-            return Err(("two runs of text in one column of a row", start));
+        match current {
+            Some((held, from, _)) if held == n => current = Some((n, from, end)),
+            Some((held, _, _)) if n < held => {
+                return Err((
+                    "a run of text in a row overlaps a column's name left of the run before it",
+                    start,
+                ));
+            }
+            _ => {
+                if let Some((held, from, to)) = current {
+                    fields.push((name(held), line[from..to].to_vec()));
+                }
+                current = Some((n, start, end));
+            }
         }
         if n == last {
-            fields.push((name, trim_end(&line[start..]).to_vec()));
+            let from = current.map_or(start, |(_, from, _)| from);
+            fields.push((name(n), trim_end(&line[from..]).to_vec()));
+            current = None;
             break;
         }
-        fields.push((name, line[start..end].to_vec()));
+    }
+    if let Some((held, from, to)) = current {
+        fields.push((name(held), line[from..to].to_vec()));
     }
     Ok(RawRecord {
         fields,
@@ -1341,18 +1463,31 @@ fn table_summary(line: &[u8]) -> Result<RawRecord, (&'static str, usize)> {
     })
 }
 
-/// Read the table form (`DEVELOPMENT.md`, «The output forms»): a header line holding
-/// exactly the column names of `header`, in that order, then one row per line, then an
-/// optional last line of `name=value` pairs, the summary. A run of text in a row — the
-/// characters between spaces — belongs to the column whose name it overlaps in the header
-/// line, since the device aligns some columns to the right; the last column takes the rest
-/// of the row, spaces included, trailing spaces removed. Each row is one record, its fields
-/// named by the header as the device wrote it; a column with no run gives no field. The
-/// summary is a record of its own. Empty output, another header, a second header line, a
-/// blank line, a run that overlaps no column's name or more than one, two runs in one
-/// column, and a field twice in the summary fail; the rows read before the failure are
-/// handed back.
-pub(crate) fn parse_table(out: &[u8], header: &[&str]) -> Result<Parsed, Failure> {
+/// Read the table form (`DEVELOPMENT.md`, «The output forms») of an operation that can print
+/// `columns`, in the device's order.
+///
+/// When the operation does not `refresh` (`ping`), the output is one table: a header line
+/// holding exactly `columns`, in that order, then one row per line, then an optional last line
+/// of `name=value` pairs, the summary; a second header line fails.
+///
+/// When it refreshes (`traceroute`, `torch`, the scans), the output is a sequence of frames.
+/// A frame is an optional `Columns:` line, a header line, its rows and an optional last line
+/// of `name=value` pairs; a `Columns:` line, or a header line that does not follow one, begins
+/// the next frame. A header line names one or more of `columns`, in their order; a `Columns:`
+/// line names the header's columns but `#`, joined by `, `. Each frame is read as strictly as
+/// one table, and the reply is the last frame: its rows, and its summary.
+///
+/// A run of text in a row — the characters between spaces — belongs to the column whose name
+/// it overlaps in the header line, since the device aligns some columns to the right; runs one
+/// after another in one column are its value, the spaces between them included, and the last
+/// column takes the rest of the row, trailing spaces removed. Each row is one record, its
+/// fields named by the header as the device wrote it; a column with no run gives no field.
+/// The summary is a record of its own. Empty output, another header, a `Columns:` line not in
+/// its form, not followed by a header line or naming other columns than the header, a blank
+/// line, a run that overlaps no column's name or more than one, or one left of the run before
+/// it, and a field twice in the summary fail; the rows of the frame read before the failure
+/// are handed back.
+pub(crate) fn parse_table(out: &[u8], columns: &[&str], refresh: bool) -> Result<Parsed, Failure> {
     let fail = |reason, accepted, line, stop| Failure {
         reason,
         accepted,
@@ -1372,66 +1507,106 @@ pub(crate) fn parse_table(out: &[u8], header: &[&str]) -> Result<Parsed, Failure
             }
         }
     }
-    let Some(((first_at, first), rest)) = read.split_first() else {
+    if read.is_empty() {
         let (reason, line, stop) =
             broken.unwrap_or(("no header line in the output: it is empty", 0, 0));
         return Err(fail(reason, Vec::new(), line, stop));
+    }
+    // Where a frame begins, in a table the device redraws.
+    let begins_frame = |line: &[u8]| {
+        refresh && (line.starts_with(COLUMNS_LINE) || header(line, columns, false).is_some())
     };
-    let columns: Vec<Column<'_>> = runs(first)
-        .into_iter()
-        .map(|(start, end)| Column {
-            name: &first[start..end],
-            start,
-            end,
-        })
-        .collect();
-    let names_are_header = |line: &[u8]| {
-        let found = runs(line);
-        found.len() == header.len()
-            && found
+    let mut next = 0;
+    loop {
+        let (begin_at, begin) = read[next];
+        let listed = if refresh && begin.starts_with(COLUMNS_LINE) {
+            let Some(names) = columns_names(begin) else {
+                return Err(fail(
+                    "a Columns: line not in the form Columns: NAME, NAME",
+                    Vec::new(),
+                    begin_at,
+                    begin_at,
+                ));
+            };
+            next += 1;
+            if next == read.len() {
+                let (reason, line, stop) = broken.unwrap_or((
+                    "a Columns: line with no header line after it",
+                    begin_at,
+                    begin_at,
+                ));
+                return Err(fail(reason, Vec::new(), line, stop));
+            }
+            Some(names)
+        } else {
+            None
+        };
+        let (header_at, header_line) = read[next];
+        let Some(head) = header(header_line, columns, !refresh) else {
+            return Err(fail(
+                "a table header the catalogue does not expect for the operation",
+                Vec::new(),
+                header_at,
+                header_at,
+            ));
+        };
+        if let Some(listed) = listed {
+            let named: Vec<&[u8]> = head
                 .iter()
-                .zip(header)
-                .all(|((start, end), name)| &line[*start..*end] == name.as_bytes())
-    };
-    if !names_are_header(first) {
-        return Err(fail(
-            "a table header the catalogue does not expect for the operation",
-            Vec::new(),
-            *first_at,
-            *first_at,
-        ));
-    }
-    // The summary is the last line, and only when the output ends there.
-    let summary_line = match (broken, rest.last()) {
-        (None, Some(last)) if is_summary(last.1) => Some(*last),
-        _ => None,
-    };
-    let rows = &rest[..rest.len() - usize::from(summary_line.is_some())];
-    let mut records = Vec::new();
-    for (at, line) in rows {
-        if names_are_header(line) {
-            return Err(fail("a second header line in a table", records, *at, *at));
+                .map(|column| column.name)
+                .filter(|name| *name != b"#")
+                .collect();
+            if named != listed {
+                return Err(fail(
+                    "a table header that differs from its Columns: line",
+                    Vec::new(),
+                    header_at,
+                    header_at,
+                ));
+            }
         }
-        match table_row(line, &columns) {
-            Ok(record) => records.push(record),
-            Err((reason, offset)) => return Err(fail(reason, records, *at, at + offset)),
+        next += 1;
+        let end = (next..read.len())
+            .find(|k| begins_frame(read[*k].1))
+            .unwrap_or(read.len());
+        let last_frame = end == read.len();
+        let lines = &read[next..end];
+        // The summary is the frame's last line; in the last frame, only when the output ends
+        // there.
+        let summary_line = match lines.last() {
+            Some(line) if is_summary(line.1) && !(last_frame && broken.is_some()) => Some(*line),
+            _ => None,
+        };
+        let rows = &lines[..lines.len() - usize::from(summary_line.is_some())];
+        let mut records = Vec::new();
+        for (at, line) in rows {
+            if !refresh && header(line, columns, true).is_some() {
+                return Err(fail("a second header line in a table", records, *at, *at));
+            }
+            match table_row(line, &head) {
+                Ok(record) => records.push(record),
+                Err((reason, offset)) => return Err(fail(reason, records, *at, at + offset)),
+            }
         }
+        if last_frame && let Some((reason, line, stop)) = broken {
+            return Err(fail(reason, records, line, stop));
+        }
+        let summary = match summary_line {
+            None => None,
+            Some((at, line)) => match table_summary(line) {
+                Ok(summary) => Some(summary),
+                Err((reason, offset)) => return Err(fail(reason, records, at, at + offset)),
+            },
+        };
+        if last_frame {
+            return Ok(Parsed {
+                legend: Vec::new(),
+                records,
+                summary,
+            });
+        }
+        next = end;
     }
-    if let Some((reason, line, stop)) = broken {
-        return Err(fail(reason, records, line, stop));
-    }
-    let summary = match summary_line {
-        None => None,
-        Some((at, line)) => match table_summary(line) {
-            Ok(summary) => Some(summary),
-            Err((reason, offset)) => return Err(fail(reason, records, at, at + offset)),
-        },
-    };
-    Ok(Parsed {
-        legend: Vec::new(),
-        records,
-        summary,
-    })
 }
 
 /// One of the console's error lines, when the output is exactly that: one line, apart

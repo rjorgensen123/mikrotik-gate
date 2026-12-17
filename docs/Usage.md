@@ -32,7 +32,8 @@ the parser and redaction, and a `Session` over a transport of your own.
 The crate logs in as a RouterOS user over SSH, with a password.
 
 - **Make the account narrow.** The policies `ssh` and `read` describe what the crate does,
-  `test` as well for `ping`, and `write` for actions that change state, such as
+  `test` as well for `ping` and `traceroute`, `sniff` for `torch`, and `write` for actions that
+  change state, such as
   `reset-counters`. The
   device's own group policy is a second wall under the crate's; the default `read` group also
   carries `sensitive` and `reboot`, and MikroTik recommends custom groups. The crate's policy and
@@ -100,7 +101,9 @@ menus monitored once — `/interface/wifi` (`wifi`, v7 only, which may be absent
 and `/interface/macsec` (v7 only) —, `/ip/firewall/connection`,
 which is counted only and never listed, `Menu::Ping` (`/tool/ping` on v7, `/ping` on v6), a
 command whose one operation is the diagnostic `ping`, `Menu::ToolWol` (`/tool/wol`), a command
-whose one operation is the diagnostic `wol`, and the BGP sessions
+whose one operation is the diagnostic `wol`, the other diagnostics' commands under `/tool` —
+`Menu::ToolTraceroute`, `Menu::ToolTorch`, `Menu::ToolIpScan`, `Menu::ToolMacScan`,
+`Menu::ToolBandwidthTest`, `Menu::ToolFetch` —, and the BGP sessions
 (`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
 sending the one for the device's major version), and `/system/health` (`Menu::SystemHealth`: on
 v7 a list of `name`, `value` and `type` on hardware and one record on x86, CHR among them, the
@@ -165,8 +168,9 @@ Allowing a menu allows listing it, where the menu has listing. Any other operati
 statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monitoring once: `Operation::Monitor` for
 `/interface/ethernet` and the Wi-Fi, wireless, LTE, PPP client and tunnel menus above, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
 for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
-`/ip/firewall/connection`, the diagnostics `Operation::Ping` for `Menu::Ping` and
-`Operation::Wol` for `Menu::ToolWol`, the action
+`/ip/firewall/connection`, the diagnostics `Operation::Ping` for `Menu::Ping`,
+`Operation::Traceroute`, `Torch`, `IpScan`, `MacScan`, `BandwidthTest` and `Fetch` for their
+`/tool` commands, and `Operation::Wol` for `Menu::ToolWol`, the action
 `Operation::ResetCounters` for `/interface`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
@@ -355,6 +359,39 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   `/tool wol mac=00:00:5E:00:53:01 interface="ether1"`. The device prints nothing when it
   succeeds: no output, with exit status 0, is a reply with no records. A console error the crate
   recognises is a `Device` error; any other output is a `Protocol` error.
+- **Traceroute** names an `Address` and a `Count`, the number of rounds:
+  `Request::traceroute(address, count)` sends `/tool traceroute "198.51.100.10" count=3`.
+  **Torch** and **MAC scan** name the interface, a `Target`, and a `DiagnosticDuration`, 1 to 60
+  whole seconds, 10 by default: `Request::torch(interface, duration)` sends
+  `/tool torch interface="bridge" duration=10s`, `Request::mac_scan(interface, duration)`
+  `/tool mac-scan interface="ether2" duration=10s`. **IP scan** names an `AddressRange` as well,
+  made with `AddressRange::new("192.0.2.0/24")` or `AddressRange::new("192.0.2.1-192.0.2.254")`:
+  `Request::ip_scan(interface, range, duration)` sends
+  `/tool ip-scan interface="bridge" address-range=192.0.2.0/24 duration=10s`. The device redraws
+  each of these tables while it runs; the reply is the last frame, one record per row, its fields
+  named by the header as the device wrote them (`ADDRESS`, `LOSS`, `SENT`, … for `traceroute`).
+  The header must name columns the catalogue knows for the operation, in its order, and match the
+  `Columns:` line before it; any other header is a `Protocol` error. `torch` turns off the
+  device's fast path and FastTrack while it runs, and needs the `sniff` policy on the account.
+- **Bandwidth test** names the server's `Address`, a `BandwidthDuration`, 1 to 30 whole seconds,
+  10 by default, a `BandwidthProtocol`, `Tcp` by default, and a `BandwidthDirection`, `Receive`
+  by default: `Request::bandwidth_test(address, duration, protocol, direction)` sends
+  `/tool bandwidth-test address=192.0.2.2 duration=10s protocol=tcp direction=receive`. The
+  crate never sends `user` or `password`, so the server must ask no login. The reply is one
+  record, the state when the test ended (`status`, `tx-current`, `rx-total-average`, …).
+- **Fetch** into memory names a `Url`, made with `Url::new("https://example.com/state.txt")` —
+  `http://` or `https://`, a host and an optional port, and a path of `A–Z a–z 0–9 - . _ ~ /`;
+  a query, `&`, a `%` escape, a user name or password and anything else are refused with a
+  `ConfigError` that does not quote it —, an idle timeout, a `DiagnosticDuration`, and whether an
+  `https` certificate is checked: `Request::fetch(url, idle_timeout, true)` sends
+  `/tool fetch url="https://example.com/state.txt" output=user idle-timeout=10s
+  check-certificate=yes`; `false` sends `check-certificate=no`, and an `http` URL sends neither.
+  The reply is one record with `status`, `downloaded` and `data`, the body as text. The device
+  cuts a body longer than 64512 bytes without an error: `records.body_may_be_cut()` is `true`
+  when `data` is exactly that long.
+- Each of these is allowed by name (§4), `allow(menu)` and `allow_operation(menu, operation)`,
+  or with `Policy::named(Named::Diagnostics)`; a duration raised beyond what
+  `Timeouts::per_request` covers needs that limit raised too.
 - **Resetting counters** is an action: it changes the device's state, not its configuration. It
   names its target, a `Target`; the request is
   `Request::reset_counters(Menu::Interface, target)`, which the policy must allow at

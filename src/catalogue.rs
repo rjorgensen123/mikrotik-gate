@@ -18,13 +18,16 @@
 //! - whether it holds a list of records or exactly one ([`Shape`]);
 //! - which operations it has: listing, which every menu has but `/system/backup`, which
 //!   the device cannot print, `/ip/firewall/connection`, which is counted only, and
-//!   [`Menu::Ping`] and [`Menu::ToolWol`], statistics for `/interface` and
+//!   [`Menu::Ping`], [`Menu::ToolWol`] and the other diagnostics' commands, statistics for
+//!   `/interface` and
 //!   `/interface/ethernet`, monitoring once, which names its target
 //!   ([`Target`](crate::Target)), for `/interface/ethernet`, `/interface`,
 //!   `/interface/bonding`, and the Wi-Fi, wireless, LTE, PPP client and tunnel menus that have a
 //!   monitor, counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, the
 //!   diagnostic `ping`, the one operation of [`Menu::Ping`], a command without a menu of its
-//!   own — `/tool/ping` on v7, `/ping` on v6 —, the diagnostic `wol`, the one operation of
+//!   own — `/tool/ping` on v7, `/ping` on v6 —, the diagnostics `traceroute`, `torch`,
+//!   `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch`, each the one operation of a command
+//!   without a menu of its own under `/tool`, the diagnostic `wol`, the one operation of
 //!   [`Menu::ToolWol`], `/tool/wol`, the action `reset-counters` for `/interface`, which names
 //!   its target, and the stream `follow` for `/log` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
@@ -197,6 +200,26 @@ pub enum Menu {
     /// `wol` — a command without a menu of its own, a diagnostic: its one operation is
     /// [`Operation::Wol`], and it has no listing. `/tool/wol` on v6 and v7.
     ToolWol,
+    /// `traceroute` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::Traceroute`], and it has no listing. `/tool/traceroute` on v6 and v7.
+    ToolTraceroute,
+    /// `torch` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::Torch`], and it has no listing. `/tool/torch` on v6 and v7.
+    ToolTorch,
+    /// `ip-scan` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::IpScan`], and it has no listing. `/tool/ip-scan` on v6 and v7.
+    ToolIpScan,
+    /// `mac-scan` — a command without a menu of its own, a diagnostic: its one operation is
+    /// [`Operation::MacScan`], and it has no listing. `/tool/mac-scan` on v6 and v7.
+    ToolMacScan,
+    /// `bandwidth-test` — a command without a menu of its own, a diagnostic: its one operation
+    /// is [`Operation::BandwidthTest`], and it has no listing. `/tool/bandwidth-test` on v6 and
+    /// v7.
+    ToolBandwidthTest,
+    /// `fetch` into memory — a command without a menu of its own, a diagnostic: its one
+    /// operation is [`Operation::Fetch`], and it has no listing. `/tool/fetch` on v6 and v7.
+    /// `fetch` to a file is not offered (FILTER §4.1).
+    ToolFetch,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -297,9 +320,12 @@ impl Variant {
     /// The command line for `operation`: the path with spaces, the fixed words of the
     /// operation and the output form, and, for an operation that names a target, the checked
     /// values of `argument` where the operation puts them: a monitoring operation's target,
-    /// `reset-counters`' target, `ping`'s address and `wol`'s interface, each in double
-    /// quotes, `ping`'s count and `wol`'s MAC address; `follow` adds `follow` to the list
-    /// form's words. `None` for an
+    /// `reset-counters`' target, the address of `ping` and `traceroute`, the interface of
+    /// `torch`, `ip-scan`, `mac-scan` and `wol`, and `fetch`'s URL, each in double quotes; the
+    /// count of `ping` and `traceroute`, a duration as `<n>s`, `ip-scan`'s address range,
+    /// `bandwidth-test`'s address, protocol and direction, `fetch`'s `output=user` and, for an
+    /// `https` URL, its certificate check, and `wol`'s MAC address, each without quotes;
+    /// `follow` adds `follow` to the list form's words. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
     pub(crate) fn command_for(
@@ -324,9 +350,51 @@ impl Variant {
                 format!("/{words} monitor-slaves bond={} once", quoted()?)
             }
             (Operation::Count, _) => format!("/{words} print count-only"),
-            (Operation::Ping, _) => match argument {
+            (Operation::Ping | Operation::Traceroute, _) => match argument {
                 Some(Argument::Address(address, count)) => {
                     format!("/{words} \"{}\" count={}", address.as_str(), count.get())
+                }
+                _ => return None,
+            },
+            (Operation::Torch | Operation::MacScan, _) => match argument {
+                Some(Argument::Interface(interface, duration)) => format!(
+                    "/{words} interface=\"{}\" duration={}s",
+                    interface.as_str(),
+                    duration.seconds()
+                ),
+                _ => return None,
+            },
+            (Operation::IpScan, _) => match argument {
+                Some(Argument::IpScan(interface, range, duration)) => format!(
+                    "/{words} interface=\"{}\" address-range={} duration={}s",
+                    interface.as_str(),
+                    range.as_str(),
+                    duration.seconds()
+                ),
+                _ => return None,
+            },
+            (Operation::BandwidthTest, _) => match argument {
+                Some(Argument::BandwidthTest(address, duration, protocol, direction)) => format!(
+                    "/{words} address={} duration={}s protocol={} direction={}",
+                    address.as_str(),
+                    duration.seconds(),
+                    protocol.word(),
+                    direction.word()
+                ),
+                _ => return None,
+            },
+            (Operation::Fetch, _) => match argument {
+                Some(Argument::Fetch(url, idle_timeout, check_certificate)) => {
+                    let check = match (url.is_https(), check_certificate) {
+                        (false, _) => "",
+                        (true, true) => " check-certificate=yes",
+                        (true, false) => " check-certificate=no",
+                    };
+                    format!(
+                        "/{words} url=\"{}\" output=user idle-timeout={}s{check}",
+                        url.as_str(),
+                        idle_timeout.seconds()
+                    )
                 }
                 _ => return None,
             },
@@ -345,8 +413,10 @@ impl Variant {
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
     /// for statistics, the properties form for monitoring once, the count form for counting,
-    /// the table form with `ping`'s header for `ping`, the empty form for `wol` and
-    /// `reset-counters`, the list form for `follow`, each record as it comes.
+    /// the table form with `ping`'s fixed header for `ping`, the table form as frames, with the
+    /// operation's columns, for `traceroute`, `torch`, `ip-scan` and `mac-scan`, the properties
+    /// form as frames for `bandwidth-test`, the fetched form for `fetch`, the empty form for
+    /// `wol` and `reset-counters`, the list form for `follow`, each record as it comes.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -355,7 +425,28 @@ impl Variant {
                 Form::Records(Shape::Single)
             }
             Operation::Count => Form::Count,
-            Operation::Ping => Form::Table(PING_HEADER),
+            Operation::Ping => Form::Table(Table {
+                columns: PING_HEADER,
+                refreshes: false,
+            }),
+            Operation::Traceroute => Form::Table(Table {
+                columns: TRACEROUTE_COLUMNS,
+                refreshes: true,
+            }),
+            Operation::Torch => Form::Table(Table {
+                columns: TORCH_COLUMNS,
+                refreshes: true,
+            }),
+            Operation::IpScan => Form::Table(Table {
+                columns: IP_SCAN_COLUMNS,
+                refreshes: true,
+            }),
+            Operation::MacScan => Form::Table(Table {
+                columns: MAC_SCAN_COLUMNS,
+                refreshes: true,
+            }),
+            Operation::BandwidthTest => Form::Frames,
+            Operation::Fetch => Form::Fetched,
             Operation::Wol | Operation::ResetCounters => Form::Empty,
         }
     }
@@ -367,19 +458,110 @@ pub(crate) enum Form {
     /// Records: the list form for [`Shape::List`], the properties form for
     /// [`Shape::Single`].
     Records(Shape),
+    /// The properties form, as frames: a field name the frame already holds begins a new
+    /// frame, and the reply is one record, the last frame.
+    Frames,
     /// The count form: one line holding a non-negative whole number.
     Count,
-    /// The table form: a header line of exactly these column names, in this order, then one
-    /// row per line, then an optional last line of `name=value` pairs, the summary.
-    Table(&'static [&'static str]),
+    /// The table form, with the columns the operation can print.
+    Table(Table),
     /// The empty form, an action's success: no output at all.
     Empty,
+    /// The fetched form: the properties form, as frames, whose last frame holds `status`,
+    /// `downloaded` and `data`.
+    Fetched,
+}
+
+/// The columns an operation read in the table form can print, and how its header is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Table {
+    /// Every column the operation can print, in the device's order.
+    pub(crate) columns: &'static [&'static str],
+    /// Whether the device redraws the table while the operation runs. When it does, the
+    /// header names the columns some row has a value for, in the order of `columns`, after an
+    /// optional `Columns:` line that names the same columns but `#`; a `Columns:` line or a
+    /// header line begins a new frame, and the reply is the last frame. When it does not, the
+    /// header is exactly `columns`, with no `Columns:` line, and a second header line fails.
+    pub(crate) refreshes: bool,
 }
 
 /// The header `ping` prints, the column names in their order, as MikroTik's manual shows it
 /// in every example of [Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/):
 /// `SEQ HOST SIZE TTL TIME STATUS`.
 const PING_HEADER: &[&str] = &["SEQ", "HOST", "SIZE", "TTL", "TIME", "STATUS"];
+
+/// The columns `traceroute` can print, in the device's order: the hop's number, `#`, then
+/// those the manual's [Traceroute](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/traceroute/)
+/// shows. Its `Columns:` line names them without `#`. They are its fields the crate knows, all
+/// ordinary.
+const TRACEROUTE_COLUMNS: &[&str] = &[
+    "#", "ADDRESS", "LOSS", "SENT", "LAST", "AVG", "BEST", "WORST", "STD-DEV", "STATUS",
+];
+
+/// The columns `torch` can print, in the device's order: the order of the examples of
+/// [Torch](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/torch/),
+/// which show `CPU` and `VLAN-ID` first, each in its own example, and `CPU` before `VLAN-ID`
+/// as the [torch](https://manual.mikrotik.com/docs/cli-reference/tool/torch/) reference lists
+/// them. They are its fields the crate knows, all ordinary.
+const TORCH_COLUMNS: &[&str] = &[
+    "CPU",
+    "VLAN-ID",
+    "MAC-PROTOCOL",
+    "IP-PROTOCOL",
+    "DSCP",
+    "SRC-ADDRESS",
+    "SRC-PORT",
+    "DST-ADDRESS",
+    "DST-PORT",
+    "TX",
+    "RX",
+    "TX-PACKETS",
+    "RX-PACKETS",
+];
+
+/// The columns `ip-scan` can print, in the device's order, as the manual's
+/// [IP Scan](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ip-scan/)
+/// describes them. They are its fields the crate knows, all ordinary.
+const IP_SCAN_COLUMNS: &[&str] = &["ADDRESS", "MAC-ADDRESS", "TIME", "DNS", "SNMP", "NETBIOS"];
+
+/// The columns `mac-scan` can print, in the device's order, as the manual's example in
+/// [MAC server](https://manual.mikrotik.com/docs/management-tools/mac-server/) shows them.
+/// They are its fields the crate knows, all ordinary.
+const MAC_SCAN_COLUMNS: &[&str] = &["MAC-ADDRESS", "ADDRESS", "AGE"];
+
+/// The fields of `bandwidth-test` the crate knows, all ordinary: the names the saved 7.25.3
+/// tree gives its `proplist`.
+const BANDWIDTH_TEST_FIELDS: &[&str] = &[
+    "connection-count",
+    "direction",
+    "duration",
+    "local-cpu-load",
+    "lost-packets",
+    "random-data",
+    "remote-cpu-load",
+    "rx-10-second-average",
+    "rx-current",
+    "rx-size",
+    "rx-total-average",
+    "status",
+    "tcp-info",
+    "tx-10-second-average",
+    "tx-current",
+    "tx-size",
+    "tx-total-average",
+];
+
+/// The fields of `fetch` the crate knows, all ordinary: the names the saved 7.25.3 tree gives
+/// its `proplist`, but `http-headers`, which `output=user` does not print.
+const FETCH_FIELDS: &[&str] = &[
+    "code",
+    "data",
+    "downloaded",
+    "duration",
+    "status",
+    "total",
+    "uploaded",
+];
 
 /// The fields of `ping` the crate knows, all ordinary: the columns of its header, then the
 /// names its summary line gives, as the manual's [ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/)
@@ -2161,6 +2343,74 @@ const CATALOGUE: &[Entry] = &[
         operations: &[Operation::Wol],
         ..allowable(Menu::ToolWol, "/tool/wol", Shape::List, &[], &[])
     },
+    // The other diagnostics are commands without a menu of their own, each under `/tool`,
+    // the same on v6 and v7: the one operation of each is the command.
+    Entry {
+        lists: false,
+        operations: &[Operation::Traceroute],
+        ..allowable(
+            Menu::ToolTraceroute,
+            "/tool/traceroute",
+            Shape::List,
+            &[],
+            TRACEROUTE_COLUMNS,
+        )
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::Torch],
+        ..allowable(
+            Menu::ToolTorch,
+            "/tool/torch",
+            Shape::List,
+            &[],
+            TORCH_COLUMNS,
+        )
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::IpScan],
+        ..allowable(
+            Menu::ToolIpScan,
+            "/tool/ip-scan",
+            Shape::List,
+            &[],
+            IP_SCAN_COLUMNS,
+        )
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::MacScan],
+        ..allowable(
+            Menu::ToolMacScan,
+            "/tool/mac-scan",
+            Shape::List,
+            &[],
+            MAC_SCAN_COLUMNS,
+        )
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::BandwidthTest],
+        ..allowable(
+            Menu::ToolBandwidthTest,
+            "/tool/bandwidth-test",
+            Shape::Single,
+            &[],
+            BANDWIDTH_TEST_FIELDS,
+        )
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::Fetch],
+        ..allowable(
+            Menu::ToolFetch,
+            "/tool/fetch",
+            Shape::Single,
+            &[],
+            FETCH_FIELDS,
+        )
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -2256,6 +2506,12 @@ impl Menu {
         Menu::InterfaceMacsec,
         Menu::SystemResourceIrq,
         Menu::ToolWol,
+        Menu::ToolTraceroute,
+        Menu::ToolTorch,
+        Menu::ToolIpScan,
+        Menu::ToolMacScan,
+        Menu::ToolBandwidthTest,
+        Menu::ToolFetch,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -2414,8 +2670,9 @@ impl Menu {
     /// every menu, the floor menus included, which the open policy reads
     /// ([`Policy::all_free`](crate::Policy::all_free)), but `None` for `/system/backup`,
     /// which the device cannot print, and which has no read under any policy, for
-    /// `/ip/firewall/connection`, which is counted only, and for `ping` and `wol`, commands
-    /// whose one operation is the command. Under a filter a floor menu is refused before its
+    /// `/ip/firewall/connection`, which is counted only, and for the diagnostics' commands —
+    /// `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and
+    /// `wol` —, commands whose one operation is the command. Under a filter a floor menu is refused before its
     /// command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
@@ -2545,11 +2802,17 @@ mod tests {
                         Menu::SystemBackup,
                         Menu::IpFirewallConnection,
                         Menu::Ping,
-                        Menu::ToolWol
+                        Menu::ToolWol,
+                        Menu::ToolTraceroute,
+                        Menu::ToolTorch,
+                        Menu::ToolIpScan,
+                        Menu::ToolMacScan,
+                        Menu::ToolBandwidthTest,
+                        Menu::ToolFetch,
                     ]
                     .contains(menu),
-                    "only /system/backup, /ip/firewall/connection, ping and wol have no listing \
-                     command"
+                    "only /system/backup, /ip/firewall/connection and the diagnostics' commands \
+                     have no listing command"
                 ),
             }
         }
@@ -2567,7 +2830,10 @@ mod inspect_trees {
     use std::path::Path;
 
     use super::{CATALOGUE, Platform, Variants};
-    use crate::session::{Address, Argument, Count, MacAddress, Operation, Target};
+    use crate::session::{
+        Address, AddressRange, Argument, BandwidthDirection, BandwidthDuration, BandwidthProtocol,
+        Count, DiagnosticDuration, MacAddress, Operation, Target, Url,
+    };
 
     /// The list of every catalogue path per major version, which the tool reads.
     const PATHS_FILE: &str = "paths.txt";
@@ -2700,9 +2966,20 @@ mod inspect_trees {
     }
 
     /// Whether `operation` is the operation of a command without a menu of its own: the
-    /// path's last word is then the command — `ping` and `wol`.
+    /// path's last word is then the command — the diagnostics, `ping`, `traceroute`, `torch`,
+    /// `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`.
     fn is_command_entry(operation: Operation) -> bool {
-        matches!(operation, Operation::Ping | Operation::Wol)
+        matches!(
+            operation,
+            Operation::Ping
+                | Operation::Traceroute
+                | Operation::Torch
+                | Operation::IpScan
+                | Operation::MacScan
+                | Operation::BandwidthTest
+                | Operation::Fetch
+                | Operation::Wol
+        )
     }
 
     /// The name the tree gives the value in quotes of `operation`, when it is the operation of a
@@ -2710,7 +2987,7 @@ mod inspect_trees {
     /// `None` for any other operation.
     fn command_entry_argument(operation: Operation) -> Option<&'static str> {
         match operation {
-            Operation::Ping => Some("address"),
+            Operation::Ping | Operation::Traceroute => Some("address"),
             _ => None,
         }
     }
@@ -2775,6 +3052,27 @@ mod inspect_trees {
             MacAddress::new("00:00:5E:00:53:01").expect("a valid MAC address"),
             Target::new("example").expect("a valid target"),
         );
+        let interface = Argument::Interface(
+            Target::new("example").expect("a valid target"),
+            DiagnosticDuration::default(),
+        );
+        let ip_scan = Argument::IpScan(
+            Target::new("example").expect("a valid target"),
+            AddressRange::new("192.0.2.0/24").expect("a valid address range"),
+            DiagnosticDuration::default(),
+        );
+        let bandwidth_test = Argument::BandwidthTest(
+            Address::new("192.0.2.1").expect("a valid address"),
+            BandwidthDuration::default(),
+            BandwidthProtocol::default(),
+            BandwidthDirection::default(),
+        );
+        // An `https` URL, so the command holds `check-certificate` too.
+        let fetch = Argument::Fetch(
+            Url::new("https://example.com/index.html").expect("a valid URL"),
+            DiagnosticDuration::default(),
+            true,
+        );
         let mut found = Vec::new();
         let mut fields_missing = Vec::new();
         for entry in CATALOGUE {
@@ -2797,7 +3095,11 @@ mod inspect_trees {
             };
             for operation in entry.menu.operations() {
                 let argument = match operation {
-                    Operation::Ping => &address,
+                    Operation::Ping | Operation::Traceroute => &address,
+                    Operation::Torch | Operation::MacScan => &interface,
+                    Operation::IpScan => &ip_scan,
+                    Operation::BandwidthTest => &bandwidth_test,
+                    Operation::Fetch => &fetch,
                     Operation::Wol => &wol,
                     _ => &target,
                 };
@@ -3015,6 +3317,60 @@ mod inspect_trees {
         assert_eq!(found, ["/tool/wol: wol has no argument mac"]);
         let (found, _) = differences(&Tree::parse(name, &without(" interface")));
         assert_eq!(found, ["/tool/wol: wol has no argument interface"]);
+    }
+
+    /// The other diagnostics are each checked as the command of its own path, with every
+    /// argument word its command line uses: a saved tree whose command lacks one of them fails
+    /// the check, one argument at a time.
+    #[test]
+    fn the_check_holds_each_diagnostic_to_its_argument_words() {
+        let name = "7.25.3-x86_64.txt";
+        let text = fs::read_to_string(inspect_dir().join(name))
+            .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+        for (path, command, arguments) in [
+            ("/tool/traceroute", "traceroute", &["address", "count"][..]),
+            ("/tool/torch", "torch", &["interface", "duration"][..]),
+            (
+                "/tool/ip-scan",
+                "ip-scan",
+                &["interface", "address-range", "duration"][..],
+            ),
+            ("/tool/mac-scan", "mac-scan", &["interface", "duration"][..]),
+            (
+                "/tool/bandwidth-test",
+                "bandwidth-test",
+                &["address", "duration", "protocol", "direction"][..],
+            ),
+            (
+                "/tool/fetch",
+                "fetch",
+                &["url", "output", "idle-timeout", "check-certificate"][..],
+            ),
+        ] {
+            let line = format!("command {path} {command} ");
+            for argument in arguments {
+                let without: String = text
+                    .lines()
+                    .map(|held| {
+                        if held.starts_with(&line) {
+                            held.replace(&format!(" {argument} "), " ")
+                                .trim_end_matches(&format!(" {argument}"))
+                                .to_string()
+                        } else {
+                            held.to_string()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert_ne!(without, text.trim_end(), "{path} {argument}");
+                let (found, _) = differences(&Tree::parse(name, &without));
+                assert_eq!(
+                    found,
+                    [format!("{path}: {command} has no argument {argument}")],
+                    "{path} {argument}"
+                );
+            }
+        }
     }
 
     /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue

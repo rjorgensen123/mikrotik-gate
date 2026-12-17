@@ -28,9 +28,12 @@
 //!   has a read and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`], an [`Operation`] and, for a monitor, a checked
-//!   [`Target`], for `ping` a checked [`Address`] and [`Count`], for `wol` a checked
-//!   [`MacAddress`] and [`Target`], for `reset-counters` a checked [`Target`], and the crate
-//!   builds the command.
+//!   [`Target`], for `ping` and `traceroute` a checked [`Address`] and [`Count`], for `torch`
+//!   and `mac-scan` a checked [`Target`] and [`DiagnosticDuration`], for `ip-scan` those and a
+//!   checked [`AddressRange`], for `bandwidth-test` a checked [`Address`],
+//!   [`BandwidthDuration`], [`BandwidthProtocol`] and [`BandwidthDirection`], for `fetch` a
+//!   checked [`Url`] and [`DiagnosticDuration`], for `wol` a checked [`MacAddress`] and
+//!   [`Target`], for `reset-counters` a checked [`Target`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
@@ -61,9 +64,9 @@
 //!
 //! 1. Give the application a RouterOS account whose group has the `ssh` and `read`
 //!    policies — the crate assumes they suffice to read every catalogued menu —, `test` as
-//!    well to run `ping` and `write` for actions that change state, such as
-//!    `reset-counters` (COMMANDS §2), and no SSH key assigned to the account (RouterOS
-//!    then refuses its password). The user name may not hold `+`.
+//!    well to run `ping` and `traceroute`, `sniff` to run `torch`, and `write` for actions
+//!    that change state, such as `reset-counters` (COMMANDS §2), and no SSH key assigned to
+//!    the account (RouterOS then refuses its password). The user name may not hold `+`.
 //! 2. Enroll each device once: read its host key with no credential, have an operator
 //!    confirm it, store it with the device (section 3).
 //! 3. Store per device: host, user, the pin (`HostKey` as text), the SSH policy
@@ -485,8 +488,9 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, MacAddress, Operation, Request, Session, Stream,
-    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
+    Address, AddressRange, Authorized, BandwidthDirection, BandwidthDuration, BandwidthProtocol,
+    Class, Count, DiagnosticDuration, Facts, MacAddress, Operation, Request, Session, Stream,
+    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, Url, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,

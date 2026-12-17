@@ -2,16 +2,18 @@
 //! Corrupted input: no output makes the crate panic, an error carries no device text, and
 //! reading stays linear in time.
 //!
-//! For each form a reply reads — the list form, the properties form, the count form and the
-//! empty form — a valid CONSTRUCTED sample (see `tests/common/mod.rs`) is corrupted in four
+//! For each form a reply reads — the list form, the properties form, the count form, the
+//! empty form, the table form as frames (`traceroute`), the properties form as frames
+//! (`bandwidth-test`) and the fetched form (`fetch`) — a valid sample, CONSTRUCTED (see
+//! `tests/common/mod.rs`) or from MikroTik's manual, is corrupted in four
 //! ways (a byte flipped, the output cut, a control byte inserted, a line duplicated), and
 //! each corrupted output is read as the session reads it: the policy's authorization, then
 //! `Authorized::read`. The read gives a reply or an error, never a panic, and an error's
 //! text holds none of the sample's own words. Then one long output of a pathological shape
 //! per form is read within a generous time. The corruptions come from a generator with a
-//! fixed seed, so every run reads the same outputs. The table form (`ping`) and the stream
-//! reader are reached only inside the crate; their part is in the unit tests of
-//! `src/session.rs`.
+//! fixed seed, so every run reads the same outputs. The table form with a fixed header
+//! (`ping`) and the stream reader are reached only inside the crate; their part is in the unit
+//! tests of `src/session.rs`.
 
 mod common;
 
@@ -20,7 +22,9 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use mikrotik_gate::{
-    Access, GateError, Menu, Operation, Output, OutputEnd, Policy, Reply, Request, Target,
+    Access, Address, BandwidthDirection, BandwidthDuration, BandwidthProtocol, Count,
+    DiagnosticDuration, GateError, Menu, Named, Operation, Output, OutputEnd, Policy, Reply,
+    Request, Target, Url,
 };
 
 /// The seed the generator starts from for every sample.
@@ -159,6 +163,102 @@ fn empty(stdout: Vec<u8>) -> Result<Reply, GateError> {
     authorized.read(output)
 }
 
+/// `stdout` read as the answer to the diagnostic `request`, under the diagnostics named filter.
+fn diagnostic(request: Request, stdout: Vec<u8>) -> Result<Reply, GateError> {
+    let policy = Policy::named(Named::Diagnostics).build().unwrap();
+    let authorized = policy.authorize(request).unwrap();
+    let output = Output::new(
+        authorized.command(),
+        stdout,
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    authorized.read(output)
+}
+
+/// The table form as frames: `/tool traceroute "198.51.100.10" count=3`.
+fn table(stdout: Vec<u8>) -> Result<Reply, GateError> {
+    let request = Request::traceroute(
+        Address::new("198.51.100.10").unwrap(),
+        Count::new(3).unwrap(),
+    );
+    diagnostic(request, stdout)
+}
+
+/// The properties form as frames: `/tool bandwidth-test address=192.0.2.2 …`.
+fn frames(stdout: Vec<u8>) -> Result<Reply, GateError> {
+    let request = Request::bandwidth_test(
+        Address::new("192.0.2.2").unwrap(),
+        BandwidthDuration::default(),
+        BandwidthProtocol::default(),
+        BandwidthDirection::default(),
+    );
+    diagnostic(request, stdout)
+}
+
+/// The fetched form: `/tool fetch url="https://example.com/state.txt" output=user …`.
+fn fetched(stdout: Vec<u8>) -> Result<Reply, GateError> {
+    let request = Request::fetch(
+        Url::new("https://example.com/state.txt").unwrap(),
+        DiagnosticDuration::default(),
+        true,
+    );
+    diagnostic(request, stdout)
+}
+
+/// FROM THE MANUAL: a trace of three hops, redrawn once, [Traceroute].
+///
+/// [Traceroute]: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/traceroute/
+const TRACE: &str = concat!(
+    "Columns: ADDRESS, LOSS, SENT, LAST, AVG, BEST, WORST, STD-DEV
+",
+    "#  ADDRESS        LOSS  SENT  LAST   AVG  BEST  WORST  STD-DEV
+",
+    "0  203.0.113.1    0%       1  0.3ms  0.3  0.3   0.3          0
+",
+    "Columns: ADDRESS, LOSS, SENT, LAST, AVG, BEST, WORST, STD-DEV
+",
+    "#  ADDRESS        LOSS  SENT  LAST   AVG  BEST  WORST  STD-DEV
+",
+    "0  203.0.113.1    0%       3  0.3ms  0.4  0.3   0.4          0
+",
+    "1  203.0.113.6    0%       3  0.4ms  0.4  0.4   0.4          0
+",
+    "2  198.51.100.10  0%       3  0.5ms  0.5  0.5   0.5          0
+",
+);
+
+/// CONSTRUCTED from the manual's bandwidth test: redrawn while it runs, then as it ends.
+const BANDWIDTH: &str = concat!(
+    "      status: running
+",
+    "    duration: 1s
+",
+    "  rx-current: 47.2Mbps
+",
+    "      status: done testing
+",
+    "    duration: 11s
+",
+    "  rx-current: 51.3Mbps
+",
+    "   direction: both
+",
+);
+
+/// CONSTRUCTED: `fetch` into memory of a short body.
+const FETCHED: &str = concat!(
+    "      status: connecting
+",
+    "      status: finished
+",
+    "  downloaded: 1KiB
+",
+    "        data: Kestrel ready
+",
+);
+
 const FORMS: &[Form] = &[
     Form {
         name: "list",
@@ -183,6 +283,24 @@ const FORMS: &[Form] = &[
         read: empty,
         sample: "",
         words: &[],
+    },
+    Form {
+        name: "table",
+        read: table,
+        sample: TRACE,
+        words: &["203.0.113.6", "198.51.100.10", "0.5ms"],
+    },
+    Form {
+        name: "frames",
+        read: frames,
+        sample: BANDWIDTH,
+        words: &["47.2Mbps", "51.3Mbps", "done testing"],
+    },
+    Form {
+        name: "fetched",
+        read: fetched,
+        sample: FETCHED,
+        words: &["Kestrel", "1KiB"],
     },
 ];
 
@@ -232,8 +350,9 @@ fn timed(read: Read, output: Vec<u8>) -> (Duration, bool) {
 
 /// One long output of a pathological shape per form, about 1 MiB, reads within a generous
 /// time: one quoted value of the whole length, many short records, and one value cut over
-/// many lines for the list form; many short properties; one number of the whole length; and
-/// many short lines where the empty form expects none.
+/// many lines for the list form; many short properties; one number of the whole length;
+/// many short lines where the empty form expects none; many short frames of a table; many
+/// short frames of properties; and one `data` of the whole length.
 #[test]
 fn a_long_output_reads_in_linear_time() {
     let mut huge_value = b" 0  R name=\"".to_vec();
@@ -269,6 +388,15 @@ fn a_long_output_reads_in_linear_time() {
 
     let short_lines = b"x\r\n".repeat(LONG / 3);
 
+    let frame = "Columns: ADDRESS\n#  ADDRESS\n0  203.0.113.1\n";
+    let table_frames = frame.repeat(LONG / frame.len()).into_bytes();
+
+    let property_frames = b"  status: running\r\n".repeat(LONG / 19);
+
+    let mut long_data = b"  status: finished\r\n  downloaded: 1024KiB\r\n  data: ".to_vec();
+    long_data.extend(std::iter::repeat_n(b'x', LONG));
+    long_data.extend_from_slice(b"\r\n");
+
     let long: Vec<(&str, Read, Vec<u8>)> = vec![
         ("list, one huge quoted value", list, huge_value),
         ("list, many short records", list, short_records),
@@ -280,6 +408,9 @@ fn a_long_output_reads_in_linear_time() {
         ),
         ("count, one long number", count, digits),
         ("empty, many short lines", empty, short_lines),
+        ("table, many short frames", table, table_frames),
+        ("frames, many short frames", frames, property_frames),
+        ("fetched, one long data", fetched, long_data),
     ];
     for (name, read, output) in long {
         let len = output.len();

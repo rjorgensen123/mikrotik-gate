@@ -1780,6 +1780,18 @@ field /system/resource/irq read-only
 field /system/resource/irq users
 path /tool/wol
 command /tool/wol wol as-value interface mac
+path /tool/traceroute
+command /tool/traceroute traceroute address as-value count do-not-fragment dscp duration freeze-frame-interval interface max-hops port proplist protocol size src-address timeout use-dns vrf without-paging
+path /tool/torch
+command /tool/torch torch as-value cpu dscp dst-address dst-address6 duration freeze-frame-interval interface ip-protocol mac-protocol port proplist src-address src-address6 vlan-id without-paging
+path /tool/ip-scan
+command /tool/ip-scan ip-scan address-range as-value duration freeze-frame-interval interface proplist without-paging
+path /tool/mac-scan
+command /tool/mac-scan mac-scan as-value duration freeze-frame-interval interface proplist without-paging
+path /tool/bandwidth-test
+command /tool/bandwidth-test bandwidth-test address append as-value connection-count direction do duration file freeze-frame-interval interval local-tx-speed local-udp-tx-size once password proplist protocol random-data remote-tx-speed remote-udp-tx-size user without-paging
+path /tool/fetch
+command /tool/fetch fetch address as-value ascii certificate check-certificate dst-path duration host http-auth-scheme http-content-encoding http-data http-header-field http-max-redirect-count http-method http-percent-encoding http-version idle-timeout ip-type keep-result mode once output password port proplist sftp-known-hosts-ignore src-address src-path upload url user without-paging
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers

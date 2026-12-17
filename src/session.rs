@@ -33,7 +33,7 @@ use crate::error::{
 };
 use crate::parse::{self, RawRecord};
 use crate::policy::{Access, Judged, Policy, Selection};
-use crate::reply::{Absence, Record, Records, Reply};
+use crate::reply::{Absence, Record, Records, Reply, Value};
 use crate::transport::{
     Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, StreamOutput,
     StreamOutputEnd, Transport,
@@ -107,16 +107,20 @@ impl Facts {
 /// `/interface` and `/interface/ethernet` —, monitoring once, which names its target
 /// ([`Target`]): `/interface/ethernet`, `/interface`, `/interface/bonding`, and the Wi-Fi,
 /// wireless, LTE, PPP client and tunnel menus that have a monitor, counting, for `/ip/route`,
-/// `/ipv6/route` and `/ip/firewall/connection`, the diagnostic `ping`, the one operation of
-/// [`Menu::Ping`], which names its address ([`Address`]) and its count ([`Count`]), the
-/// diagnostic `wol`, the one operation of [`Menu::ToolWol`], which names its MAC address
-/// ([`MacAddress`]) and its interface ([`Target`]), the action `reset-counters`, for
+/// `/ipv6/route` and `/ip/firewall/connection`, the diagnostics — each the one operation of a
+/// command without a menu of its own: `ping` and `traceroute`, which name an address
+/// ([`Address`]) and a count ([`Count`]), `torch` and `mac-scan`, which name an interface
+/// ([`Target`]) and a duration ([`DiagnosticDuration`]), `ip-scan`, which names an interface,
+/// an address range ([`AddressRange`]) and a duration, `bandwidth-test`, which names an
+/// address, a duration ([`BandwidthDuration`]), a protocol ([`BandwidthProtocol`]) and a
+/// direction ([`BandwidthDirection`]), `fetch` into memory, which names a URL ([`Url`]) and
+/// an idle timeout, a [`DiagnosticDuration`], and `wol`, which names its MAC address
+/// ([`MacAddress`]) and its interface ([`Target`]) —, the action `reset-counters`, for
 /// `/interface`, which names its target, and the stream `follow`, for `/log`, read with
 /// [`Session::stream`]. Each has a [`Class`] ([`Operation::class`]). A filter's selections
 /// then narrow what is returned, but for a count, which they never narrow. These are the
-/// operations it holds today; none takes an argument but its target and, for `ping`, its
-/// count, for `wol`, its MAC address, and a write goes through [`Session::write`], not an
-/// operation:
+/// operations it holds today; none takes an argument but the checked values its request
+/// constructor gives it, and a write goes through [`Session::write`], not an operation:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -151,6 +155,50 @@ pub enum Operation {
     /// the summary ([`Records::summary`]). It names its address and its count;
     /// [`Request::ping`] makes the request.
     Ping,
+    /// Trace the path to an address, a diagnostic: `/tool traceroute "<address>" count=<n>`,
+    /// read in the table form, as frames: the reply is the last frame, the state when the
+    /// trace ended. Each row is one hop, its fields named by the header — `#`, `ADDRESS`,
+    /// `LOSS`, `SENT`, `LAST`, `AVG`, `BEST`, `WORST`, `STD-DEV`, `STATUS`, those the device
+    /// prints. It names its address and its count, the number of rounds;
+    /// [`Request::traceroute`] makes the request.
+    Traceroute,
+    /// Read the traffic passing an interface, as rates per flow, a diagnostic:
+    /// `/tool torch interface="<name>" duration=<n>s`, read in the table form, as frames: the
+    /// reply is the last frame. Each row is one flow, its fields named by the header — `CPU`,
+    /// `VLAN-ID`, `MAC-PROTOCOL`, `IP-PROTOCOL`, `DSCP`, `SRC-ADDRESS`, `SRC-PORT`,
+    /// `DST-ADDRESS`, `DST-PORT`, `TX`, `RX`, `TX-PACKETS`, `RX-PACKETS`, those the device
+    /// prints. While it runs the device turns off its fast path and FastTrack. It names its
+    /// interface and its duration; [`Request::torch`] makes the request.
+    Torch,
+    /// Probe an address range for hosts, a diagnostic:
+    /// `/tool ip-scan interface="<name>" address-range=<range> duration=<n>s`, read in the
+    /// table form, as frames: the reply is the last frame. Each row is one host, its fields
+    /// named by the header — `ADDRESS`, `MAC-ADDRESS`, `TIME`, `DNS`, `SNMP`, `NETBIOS`, those
+    /// the device prints. It names its interface, its address range and its duration;
+    /// [`Request::ip_scan`] makes the request.
+    IpScan,
+    /// List the devices heard on an interface by neighbour discovery, a diagnostic:
+    /// `/tool mac-scan interface="<name>" duration=<n>s`, read in the table form, as frames:
+    /// the reply is the last frame. Each row is one device, its fields named by the header —
+    /// `MAC-ADDRESS`, `ADDRESS`, `AGE`, those the device prints. It names its interface and its
+    /// duration; [`Request::mac_scan`] makes the request.
+    MacScan,
+    /// Test the bandwidth to a server that asks no login, a diagnostic:
+    /// `/tool bandwidth-test address=<address> duration=<n>s protocol=<tcp|udp>
+    /// direction=<receive|transmit|both>`, read in the properties form, as frames: the reply
+    /// is one record, the last frame. `user` and `password` are never sent. It names its
+    /// address, its duration, its protocol and its direction; [`Request::bandwidth_test`]
+    /// makes the request.
+    BandwidthTest,
+    /// Fetch a URL into the reply, never to a file, a diagnostic:
+    /// `/tool fetch url="<url>" output=user idle-timeout=<n>s`, with `check-certificate=yes`
+    /// or `check-certificate=no` after it for an `https` URL, read in the fetched form: the
+    /// properties form, as frames, whose last frame holds `status`, `downloaded` and `data`,
+    /// the body as text. The device cuts a body longer than 64512 bytes without an error;
+    /// [`Records::body_may_be_cut`] says when `data` is exactly that long. It names its URL,
+    /// its idle timeout and whether the certificate is checked; [`Request::fetch`] makes the
+    /// request.
+    Fetch,
     /// Send one wake-on-LAN packet, a diagnostic: `/tool wol mac=<MAC> interface="<name>"`,
     /// sent as an Ethernet frame on the interface, read in the empty form: no output at all
     /// on success, a reply with no records. It names its MAC address and its interface, which
@@ -178,7 +226,8 @@ pub enum Operation {
 pub enum Class {
     /// It reads only: listing, statistics, monitoring once, counting, following the log.
     Reads,
-    /// It makes the device send or receive traffic: `ping`, `wol`.
+    /// It makes the device send or receive traffic: `ping`, `traceroute`, `torch`, `ip-scan`,
+    /// `mac-scan`, `bandwidth-test`, `fetch`, `wol`.
     SendsTraffic,
     /// It changes the device's state, not its configuration: `reset-counters`.
     ChangesState,
@@ -207,6 +256,12 @@ impl Operation {
             Operation::MonitorSlaves => "monitor-slaves",
             Operation::Count => "counting",
             Operation::Ping => "ping",
+            Operation::Traceroute => "traceroute",
+            Operation::Torch => "torch",
+            Operation::IpScan => "ip-scan",
+            Operation::MacScan => "mac-scan",
+            Operation::BandwidthTest => "bandwidth-test",
+            Operation::Fetch => "fetch",
             Operation::Wol => "wol",
             Operation::ResetCounters => "reset-counters",
             Operation::Follow => "follow",
@@ -214,8 +269,9 @@ impl Operation {
     }
 
     /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
-    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for `ping`
-    /// and `wol`, [`Class::ChangesState`] for `reset-counters`.
+    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for the
+    /// diagnostics — `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`,
+    /// `fetch` and `wol` —, [`Class::ChangesState`] for `reset-counters`.
     pub fn class(self) -> Class {
         match self {
             Operation::List
@@ -225,13 +281,22 @@ impl Operation {
             | Operation::MonitorSlaves
             | Operation::Count
             | Operation::Follow => Class::Reads,
-            Operation::Ping | Operation::Wol => Class::SendsTraffic,
+            Operation::Ping
+            | Operation::Traceroute
+            | Operation::Torch
+            | Operation::IpScan
+            | Operation::MacScan
+            | Operation::BandwidthTest
+            | Operation::Fetch
+            | Operation::Wol => Class::SendsTraffic,
             Operation::ResetCounters => Class::ChangesState,
         }
     }
 
     /// Whether the operation names a target: an interface or a bond for monitoring and for
-    /// `reset-counters`, an address for `ping`, a MAC address and an interface for `wol`.
+    /// `reset-counters`, an address for `ping`, `traceroute` and `bandwidth-test`, an interface
+    /// for `torch`, `ip-scan` and `mac-scan`, a URL for `fetch`, a MAC address and an interface
+    /// for `wol`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
             Operation::List | Operation::Stats | Operation::Count | Operation::Follow => false,
@@ -239,6 +304,12 @@ impl Operation {
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
             | Operation::Ping
+            | Operation::Traceroute
+            | Operation::Torch
+            | Operation::IpScan
+            | Operation::MacScan
+            | Operation::BandwidthTest
+            | Operation::Fetch
             | Operation::Wol
             | Operation::ResetCounters => true,
         }
@@ -427,6 +498,304 @@ impl Default for Count {
     }
 }
 
+/// `value` as whole seconds, when it is `min` to `max` seconds and a whole number of them;
+/// `what` names the value in the refusal, which never quotes it.
+fn whole_seconds(value: Duration, min: u32, max: u32, what: &str) -> Result<u32, ConfigError> {
+    let range = Duration::from_secs(u64::from(min))..=Duration::from_secs(u64::from(max));
+    if !range.contains(&value) {
+        return Err(ConfigError::new(format!(
+            "{what} is outside {min} to {max} seconds; no duration was made, and it is not \
+             clamped"
+        )));
+    }
+    if value.subsec_nanos() != 0 {
+        return Err(ConfigError::new(format!(
+            "{what} is not a whole number of seconds; no duration was made, and it is not \
+             rounded"
+        )));
+    }
+    // Within the range, so at most `max`, which `u32` holds.
+    Ok(u32::try_from(value.as_secs()).unwrap_or(max))
+}
+
+/// How long a diagnostic runs: 1 to 60 whole seconds — `torch`, `ip-scan` and `mac-scan` run
+/// for that long, and `fetch` gives up when nothing has arrived for that long, its idle
+/// timeout. [`DiagnosticDuration::new`] refuses a duration outside the range, or one that is not
+/// a whole number of seconds, and never clamps or rounds it; [`DiagnosticDuration::default`] is
+/// 10 seconds. The crate writes it as `<n>s`. A duration raised beyond what
+/// [`Timeouts::per_request`](crate::Timeouts::per_request) covers needs that limit raised too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiagnosticDuration {
+    seconds: u32,
+}
+
+impl DiagnosticDuration {
+    /// The shortest duration, in seconds.
+    const MIN: u32 = 1;
+    /// The longest duration, in seconds.
+    const MAX: u32 = 60;
+
+    /// A duration of `value`, when it is 1 to 60 whole seconds; any other duration is
+    /// refused, not clamped or rounded.
+    pub fn new(value: Duration) -> Result<DiagnosticDuration, ConfigError> {
+        let seconds = whole_seconds(
+            value,
+            DiagnosticDuration::MIN,
+            DiagnosticDuration::MAX,
+            "the diagnostic's duration",
+        )?;
+        Ok(DiagnosticDuration { seconds })
+    }
+
+    /// The duration.
+    pub fn get(self) -> Duration {
+        Duration::from_secs(u64::from(self.seconds))
+    }
+
+    /// The number of seconds, as it is written before `s`.
+    pub(crate) fn seconds(self) -> u32 {
+        self.seconds
+    }
+}
+
+/// A duration of 10 seconds.
+impl Default for DiagnosticDuration {
+    fn default() -> DiagnosticDuration {
+        DiagnosticDuration { seconds: 10 }
+    }
+}
+
+/// How long `bandwidth-test` runs: 1 to 30 whole seconds. [`BandwidthDuration::new`] refuses a
+/// duration outside the range, or one that is not a whole number of seconds, and never clamps
+/// or rounds it; [`BandwidthDuration::default`] is 10 seconds. The crate writes it as `<n>s`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BandwidthDuration {
+    seconds: u32,
+}
+
+impl BandwidthDuration {
+    /// The shortest duration, in seconds.
+    const MIN: u32 = 1;
+    /// The longest duration, in seconds.
+    const MAX: u32 = 30;
+
+    /// A duration of `value`, when it is 1 to 30 whole seconds; any other duration is
+    /// refused, not clamped or rounded.
+    pub fn new(value: Duration) -> Result<BandwidthDuration, ConfigError> {
+        let seconds = whole_seconds(
+            value,
+            BandwidthDuration::MIN,
+            BandwidthDuration::MAX,
+            "the bandwidth test's duration",
+        )?;
+        Ok(BandwidthDuration { seconds })
+    }
+
+    /// The duration.
+    pub fn get(self) -> Duration {
+        Duration::from_secs(u64::from(self.seconds))
+    }
+
+    /// The number of seconds, as it is written before `s`.
+    pub(crate) fn seconds(self) -> u32 {
+        self.seconds
+    }
+}
+
+/// A duration of 10 seconds.
+impl Default for BandwidthDuration {
+    fn default() -> BandwidthDuration {
+        BandwidthDuration { seconds: 10 }
+    }
+}
+
+/// The traffic `bandwidth-test` sends. `#[non_exhaustive]`. The default is TCP, which adapts
+/// its rate to the path; the device's own default, UDP, is sent only when the consumer
+/// chooses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum BandwidthProtocol {
+    /// TCP connections: `protocol=tcp`.
+    #[default]
+    Tcp,
+    /// UDP packets: `protocol=udp`.
+    Udp,
+}
+
+impl BandwidthProtocol {
+    /// The word written after `protocol=`.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            BandwidthProtocol::Tcp => "tcp",
+            BandwidthProtocol::Udp => "udp",
+        }
+    }
+}
+
+/// Which side of `bandwidth-test` sends. `#[non_exhaustive]`. The default is
+/// [`BandwidthDirection::Receive`]: the server sends, the device receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum BandwidthDirection {
+    /// The server sends, the device receives: `direction=receive`.
+    #[default]
+    Receive,
+    /// The device sends, the server receives: `direction=transmit`.
+    Transmit,
+    /// Both send at the same time: `direction=both`.
+    Both,
+}
+
+impl BandwidthDirection {
+    /// The word written after `direction=`.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            BandwidthDirection::Receive => "receive",
+            BandwidthDirection::Transmit => "transmit",
+            BandwidthDirection::Both => "both",
+        }
+    }
+}
+
+/// An address range `ip-scan` probes: two IPv4 addresses joined by `-`
+/// (`192.0.2.1-192.0.2.254`), or an IPv4 address with a prefix length of 0 to 32
+/// (`192.0.2.0/24`). [`AddressRange::new`] is the only way to make one, and refuses anything
+/// else. The crate writes it after `address-range=`, without quotes: it holds only digits and
+/// `.`, `-` or `/`, none of which RouterOS reads specially.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressRange {
+    value: String,
+}
+
+impl AddressRange {
+    /// An address range from `value`: two IPv4 addresses, as the standard library reads one,
+    /// joined by one `-`, or an IPv4 address, `/` and a prefix length of 0 to 32 written
+    /// without leading zeros. Anything else — a single address, an IPv6 address, spaces — is
+    /// refused, without quoting it.
+    pub fn new(value: &str) -> Result<AddressRange, ConfigError> {
+        let is_v4 = |text: &str| text.parse::<std::net::Ipv4Addr>().is_ok();
+        let well_formed = if let Some((first, last)) = value.split_once('-') {
+            is_v4(first) && is_v4(last)
+        } else if let Some((address, length)) = value.split_once('/') {
+            is_v4(address)
+                && length
+                    .parse::<u8>()
+                    .is_ok_and(|n| n <= 32 && n.to_string() == length)
+        } else {
+            false
+        };
+        if !well_formed {
+            return Err(ConfigError::new(
+                "the address range is neither two IPv4 addresses joined by - nor an IPv4 \
+                 address with a prefix length of 0 to 32 after /; no address range was made",
+            ));
+        }
+        Ok(AddressRange {
+            value: value.to_string(),
+        })
+    }
+
+    /// The range, as it is written after `address-range=`.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.value
+    }
+}
+
+/// A URL `fetch` reads into memory: `http://` or `https://`, a host — a DNS name, an IPv4
+/// address, or an IPv6 address in brackets — with an optional port, and a path of
+/// `A–Z a–z 0–9 - . _ ~ /` that begins with `/`, or none. [`Url::new`] is the only way to make
+/// one, and refuses anything else: a query (`?`), `&`, a `%` escape, a user name or a password
+/// (`@`), a space. The crate writes it in double quotes, after `url=`: the set leaves out every
+/// character RouterOS reads specially inside a quoted string, and `?`, which the console reads
+/// as a request for help.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Url {
+    value: String,
+    https: bool,
+}
+
+impl Url {
+    /// A URL from `value`: `http://` or `https://` in lower case; then the host, a DNS name in
+    /// the form [`Address::new`] accepts, an IPv4 address, or an IPv6 address in `[` `]`;
+    /// then, optionally, `:` and a port of 1 to 65535 written without leading zeros; then a
+    /// path that begins with `/` and holds only `A–Z a–z 0–9 - . _ ~ /`, or nothing. Anything
+    /// else is refused, without quoting it.
+    pub fn new(value: &str) -> Result<Url, ConfigError> {
+        let refused = |what: &str| Err(ConfigError::new(format!("{what}; no URL was made")));
+        if value.contains('@') {
+            return refused("the URL holds @, a user name or a password");
+        }
+        let (rest, https) = if let Some(rest) = value.strip_prefix("https://") {
+            (rest, true)
+        } else if let Some(rest) = value.strip_prefix("http://") {
+            (rest, false)
+        } else {
+            return refused("the URL does not begin with http:// or https://");
+        };
+        let (authority, path) = rest.find('/').map_or((rest, ""), |at| rest.split_at(at));
+        let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+            match bracketed.split_once(']') {
+                Some((inner, after)) if inner.parse::<std::net::Ipv6Addr>().is_ok() => {
+                    match after {
+                        "" => (None, None),
+                        _ => match after.strip_prefix(':') {
+                            Some(port) => (None, Some(port)),
+                            None => {
+                                return refused("the URL's host is followed by neither : nor /");
+                            }
+                        },
+                    }
+                }
+                _ => return refused("the URL's host in brackets is not an IPv6 address"),
+            }
+        } else {
+            match authority.split_once(':') {
+                Some((host, port)) => (Some(host), Some(port)),
+                None => (Some(authority), None),
+            }
+        };
+        if let Some(host) = host
+            && host.parse::<std::net::Ipv4Addr>().is_err()
+            && !Address::is_dns_name(host)
+        {
+            return refused(
+                "the URL's host is not a DNS name, an IPv4 address or an IPv6 address in \
+                 brackets",
+            );
+        }
+        if let Some(port) = port
+            && !port
+                .parse::<u16>()
+                .is_ok_and(|n| n != 0 && n.to_string() == port)
+        {
+            return refused("the URL's port is not a number from 1 to 65535");
+        }
+        if !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b))
+        {
+            return refused(
+                "the URL's path holds a character outside A–Z a–z 0–9 - . _ ~ /: a query (?), \
+                 &, a % escape and a space are refused",
+            );
+        }
+        Ok(Url {
+            value: value.to_string(),
+            https,
+        })
+    }
+
+    /// The URL, as it is written between the double quotes.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.value
+    }
+
+    /// Whether the URL begins with `https://`.
+    pub(crate) fn is_https(&self) -> bool {
+        self.https
+    }
+}
+
 /// How long a stream may run: 1 to 3600 seconds. [`StreamDuration::new`] refuses a duration
 /// outside the range, never clamps it; [`StreamDuration::default`] is 60 seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -518,8 +887,11 @@ pub struct StreamLimits {
 }
 
 /// The checked values a request carries for its operation, in the places the catalogue
-/// defines: a target for monitoring, an address and a count for `ping`, a MAC address and an
-/// interface for `wol`.
+/// defines: a target for monitoring, an address and a count for `ping` and `traceroute`, an
+/// interface and a duration for `torch` and `mac-scan`, an interface, an address range and a
+/// duration for `ip-scan`, an address, a duration, a protocol and a direction for
+/// `bandwidth-test`, a URL, an idle timeout and the certificate check for `fetch`, a MAC
+/// address and an interface for `wol`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Argument {
     /// The interface or the bond a monitoring operation reads, or the interface an action
@@ -527,18 +899,40 @@ pub(crate) enum Argument {
     Target(Target),
     /// The address a diagnostic acts on, and how many times it sends.
     Address(Address, Count),
+    /// The interface a diagnostic listens on, and how long it runs.
+    Interface(Target, DiagnosticDuration),
+    /// The interface `ip-scan` scans out of, the range it probes, and how long it runs.
+    IpScan(Target, AddressRange, DiagnosticDuration),
+    /// The server `bandwidth-test` tests against, how long it runs, the protocol and the
+    /// direction.
+    BandwidthTest(
+        Address,
+        BandwidthDuration,
+        BandwidthProtocol,
+        BandwidthDirection,
+    ),
+    /// The URL `fetch` reads, its idle timeout, and whether an `https` certificate is
+    /// checked.
+    Fetch(Url, DiagnosticDuration, bool),
     /// The MAC address `wol` wakes, and the interface it sends the packet on.
     Wol(MacAddress, Target),
 }
 
 /// A request: a menu, an operation, both typed values from the catalogue, and, for an
 /// operation that names a target, its checked values: the [`Target`] of a monitoring
-/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping`, the
-/// [`MacAddress`] and the interface, a [`Target`], of `wol`. Nothing
-/// else the consumer supplies goes into the command line. Only [`monitor`](Self::monitor),
-/// [`monitor_traffic`](Self::monitor_traffic), [`monitor_slaves`](Self::monitor_slaves),
-/// [`ping`](Self::ping), [`wol`](Self::wol) and [`reset_counters`](Self::reset_counters) give
-/// a request its values, each with its own operation, so an
+/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping` and
+/// `traceroute`, the interface, a [`Target`], and the [`DiagnosticDuration`] of `torch` and
+/// `mac-scan`, with the [`AddressRange`] of `ip-scan`, the [`Address`], the
+/// [`BandwidthDuration`], the [`BandwidthProtocol`] and the [`BandwidthDirection`] of
+/// `bandwidth-test`, the [`Url`], the idle timeout, a [`DiagnosticDuration`], and the
+/// certificate check of `fetch`, the [`MacAddress`] and the interface, a [`Target`], of `wol`.
+/// Nothing else the consumer supplies goes into the command line. Only
+/// [`monitor`](Self::monitor), [`monitor_traffic`](Self::monitor_traffic),
+/// [`monitor_slaves`](Self::monitor_slaves), [`ping`](Self::ping),
+/// [`traceroute`](Self::traceroute), [`torch`](Self::torch), [`ip_scan`](Self::ip_scan),
+/// [`mac_scan`](Self::mac_scan), [`bandwidth_test`](Self::bandwidth_test),
+/// [`fetch`](Self::fetch), [`wol`](Self::wol) and [`reset_counters`](Self::reset_counters)
+/// give a request its values, each with its own operation, so an
 /// operation that names none cannot be given one. A request for an operation that names a
 /// target made with [`new`](Self::new) holds none, and the policy refuses it,
 /// [`PolicyError::TargetMissing`]: nothing is sent.
@@ -591,6 +985,81 @@ impl Request {
             menu: Menu::Ping,
             operation: Operation::Ping,
             argument: Some(Argument::Address(address, count)),
+        }
+    }
+
+    /// A request to trace the path to `address`, `count` rounds, [`Operation::Traceroute`] on
+    /// [`Menu::ToolTraceroute`].
+    pub fn traceroute(address: Address, count: Count) -> Request {
+        Request {
+            menu: Menu::ToolTraceroute,
+            operation: Operation::Traceroute,
+            argument: Some(Argument::Address(address, count)),
+        }
+    }
+
+    /// A request to read the traffic passing the interface `interface` for `duration`,
+    /// [`Operation::Torch`] on [`Menu::ToolTorch`].
+    pub fn torch(interface: Target, duration: DiagnosticDuration) -> Request {
+        Request {
+            menu: Menu::ToolTorch,
+            operation: Operation::Torch,
+            argument: Some(Argument::Interface(interface, duration)),
+        }
+    }
+
+    /// A request to probe `range` out of the interface `interface` for `duration`,
+    /// [`Operation::IpScan`] on [`Menu::ToolIpScan`].
+    pub fn ip_scan(
+        interface: Target,
+        range: AddressRange,
+        duration: DiagnosticDuration,
+    ) -> Request {
+        Request {
+            menu: Menu::ToolIpScan,
+            operation: Operation::IpScan,
+            argument: Some(Argument::IpScan(interface, range, duration)),
+        }
+    }
+
+    /// A request to list the devices heard on the interface `interface` for `duration`,
+    /// [`Operation::MacScan`] on [`Menu::ToolMacScan`].
+    pub fn mac_scan(interface: Target, duration: DiagnosticDuration) -> Request {
+        Request {
+            menu: Menu::ToolMacScan,
+            operation: Operation::MacScan,
+            argument: Some(Argument::Interface(interface, duration)),
+        }
+    }
+
+    /// A request to test the bandwidth to the server at `address` for `duration`, with
+    /// `protocol` in `direction`, [`Operation::BandwidthTest`] on
+    /// [`Menu::ToolBandwidthTest`]. The server must ask no login: `user` and `password` are
+    /// never sent.
+    pub fn bandwidth_test(
+        address: Address,
+        duration: BandwidthDuration,
+        protocol: BandwidthProtocol,
+        direction: BandwidthDirection,
+    ) -> Request {
+        Request {
+            menu: Menu::ToolBandwidthTest,
+            operation: Operation::BandwidthTest,
+            argument: Some(Argument::BandwidthTest(
+                address, duration, protocol, direction,
+            )),
+        }
+    }
+
+    /// A request to fetch `url` into the reply, giving up when nothing has arrived for
+    /// `idle_timeout`, [`Operation::Fetch`] on [`Menu::ToolFetch`]. For an `https` URL,
+    /// `check_certificate` sends `check-certificate=yes`, `false` sends
+    /// `check-certificate=no`; for an `http` URL it sends nothing.
+    pub fn fetch(url: Url, idle_timeout: DiagnosticDuration, check_certificate: bool) -> Request {
+        Request {
+            menu: Menu::ToolFetch,
+            operation: Operation::Fetch,
+            argument: Some(Argument::Fetch(url, idle_timeout, check_certificate)),
         }
     }
 
@@ -717,8 +1186,12 @@ impl Authorized {
     /// 7. the form of the menu and the operation is parsed into [`Reply::Records`] — the
     ///    list form for statistics, the properties form for monitoring once, the count form
     ///    for counting, whose one record is neither selected nor redacted, the table form
-    ///    for `ping`, whose rows are the records and whose summary is
-    ///    [`Records::summary`], the empty form for `reset-counters` and `wol`, where no
+    ///    for `ping`, `traceroute`, `torch`, `ip-scan` and `mac-scan`, whose rows are the
+    ///    records and whose summary is [`Records::summary`] — of the last frame for an
+    ///    operation the device redraws —, the properties form as frames for
+    ///    `bandwidth-test`, whose last frame is the one record, the fetched form for `fetch`,
+    ///    whose last frame is the one record and whose `data` exactly 64512 bytes long sets
+    ///    [`Records::body_may_be_cut`], the empty form for `reset-counters` and `wol`, where no
     ///    output at all is a reply with no records and any output is a `Protocol` error —,
     ///    or a `Protocol` error with the records that were complete before the failure.
     ///
@@ -1465,6 +1938,10 @@ fn read_version(command: &Command, output: Output) -> Result<(String, Option<Str
     Ok((version, architecture))
 }
 
+/// The most bytes of a body `fetch` stores in `data` with `output=user`: the device cuts a
+/// longer body to this length without an error.
+const FETCH_LIMIT: usize = 64512;
+
 /// A request's output for `menu`, read through the parser in the form `form` by `variant`,
 /// the catalogue entry read for the device's version and platform, and redacted: a reply, or an
 /// error that carries only what the parser accepted. A count is neither selected nor
@@ -1498,9 +1975,11 @@ fn interpret(
     let parsed = match form {
         Form::Records(Shape::List) => parse::parse_list(text),
         Form::Records(Shape::Single) => parse::parse_single(text),
+        Form::Frames => parse::parse_frames(text),
         Form::Count => parse::parse_count(text),
-        Form::Table(header) => parse::parse_table(text, header),
+        Form::Table(table) => parse::parse_table(text, table.columns, table.refreshes),
         Form::Empty => parse::parse_empty(text),
+        Form::Fetched => parse::parse_fetched(text),
     };
     match parsed {
         Ok(parsed) => {
@@ -1515,11 +1994,20 @@ fn interpret(
                     .into_iter()
                     .next()
             });
+            // The body may be cut when the `data` the reply returns is exactly as long as the
+            // most the device stores.
+            let body_may_be_cut = form == Form::Fetched
+                && records
+                    .first()
+                    .and_then(|record| record.get("data"))
+                    .and_then(Value::as_bytes)
+                    .is_some_and(|data| data.len() == FETCH_LIMIT);
             Ok(Reply::Records(Records::new(
                 menu,
                 records,
                 parsed.legend,
                 summary,
+                body_may_be_cut,
             )))
         }
         Err(failure) => {

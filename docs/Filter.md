@@ -88,8 +88,11 @@ menu that is not under the floor; `Named::Status` allows the same, and every sta
 catalogue gives a menu that is not under the floor, so it also allows `/ip/firewall/connection`,
 which is counted only. A record selection in a menu `Named::Status` counts, `/ip/route` or
 `/ipv6/route`, fails to build. `Named::Diagnostics` allows what `Named::Status` allows, and every
-diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping` and `Operation::Wol`
-on `Menu::ToolWol`. These three are
+diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`,
+`Operation::Traceroute` on `Menu::ToolTraceroute`, `Operation::Torch` on `Menu::ToolTorch`,
+`Operation::IpScan` on `Menu::ToolIpScan`, `Operation::MacScan` on `Menu::ToolMacScan`,
+`Operation::BandwidthTest` on `Menu::ToolBandwidthTest`, `Operation::Fetch` on `Menu::ToolFetch`
+and `Operation::Wol` on `Menu::ToolWol`. These three are
 read-only. `Named::Actions` allows what `Named::Diagnostics` allows, and every action that changes
 state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Access::ReadWrite`; it
 never allows an action that takes the device away. None of the four allows a stream,
@@ -132,7 +135,18 @@ listing. A filter allows it by name, `allow(Menu::Ping)` and
 `allow_operation(Menu::Ping, Operation::Ping)`. `Menu::ToolWol`, `/tool/wol`, is another: its
 one operation is the diagnostic `Operation::Wol` (`/tool wol mac=<MAC> interface="<name>"`),
 which names a MAC address and the interface, and a filter allows it by name,
-`allow(Menu::ToolWol)` and `allow_operation(Menu::ToolWol, Operation::Wol)`. The action
+`allow(Menu::ToolWol)` and `allow_operation(Menu::ToolWol, Operation::Wol)`. The other
+diagnostics are commands of their own under `/tool` too, each allowed by name the same way:
+`Menu::ToolTraceroute` with `Operation::Traceroute` (`/tool traceroute "<address>" count=<n>`),
+`Menu::ToolTorch` with `Operation::Torch` (`/tool torch interface="<name>" duration=<n>s`),
+`Menu::ToolIpScan` with `Operation::IpScan`
+(`/tool ip-scan interface="<name>" address-range=<range> duration=<n>s`), `Menu::ToolMacScan`
+with `Operation::MacScan` (`/tool mac-scan interface="<name>" duration=<n>s`),
+`Menu::ToolBandwidthTest` with `Operation::BandwidthTest`
+(`/tool bandwidth-test address=<address> duration=<n>s protocol=<tcp|udp> direction=<…>`) and
+`Menu::ToolFetch` with `Operation::Fetch`
+(`/tool fetch url="<url>" output=user idle-timeout=<n>s`, and `check-certificate=` for an `https`
+URL). The action
 `Operation::ResetCounters` for
 `/interface` (`reset-counters "<name>"`) names its target, and a filter allows it by name only at
 `Access::ReadWrite`; at `Access::ReadOnly` the filter fails to build,
@@ -152,9 +166,9 @@ it. It is read with `Session::stream`, not `Session::request`.
   allow, `PolicyError::NotAllowed`, before anything is sent.
 - **A request for an operation that names a target, without one**, is refused,
   `PolicyError::TargetMissing`, before anything is sent.
-- The selections and redaction apply to a statistics, monitoring or `ping` reply, and to each
-  record a stream hands over, as to a listing: to each row of a `ping` reply, and to its summary,
-  a record of its own. A count
+- The selections and redaction apply to a statistics, monitoring or diagnostic reply, and to each
+  record a stream hands over, as to a listing: to each row of a reply in the table form — `ping`,
+  `traceroute`, `torch`, the scans —, and to its summary, a record of its own. A count
   is of every record the device holds: no selection applies to it, it is never redacted, and a
   filter that selects records in a menu cannot also count it.
 

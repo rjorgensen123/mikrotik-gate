@@ -265,7 +265,7 @@ the logging section of `docs/API.md`.
 ### The output forms
 
 `print` has several forms (`terse`, `detail`, `as-value`, `value-list`); MikroTik documents none
-as a stable machine format, and `:serialize` exists only from 7.13. The crate reads five:
+as a stable machine format, and `:serialize` exists only from 7.13. The crate reads these:
 
 | Shape | Command | Form |
 |---|---|---|
@@ -274,6 +274,12 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | version read | `/system resource print` | the properties form |
 | counting | `/<path with spaces> print count-only` | the count form |
 | `ping` | v7 `/tool ping "<address>" count=<n>`; v6 `/ping "<address>" count=<n>` | the table form |
+| `traceroute` | `/tool traceroute "<address>" count=<n>` | the table form, as frames |
+| `torch` | `/tool torch interface="<name>" duration=<n>s` | the table form, as frames |
+| `ip-scan` | `/tool ip-scan interface="<name>" address-range=<range> duration=<n>s` | the table form, as frames |
+| `mac-scan` | `/tool mac-scan interface="<name>" duration=<n>s` | the table form, as frames |
+| `bandwidth-test` | `/tool bandwidth-test address=<address> duration=<n>s protocol=<tcp\|udp> direction=<receive\|transmit\|both>` | the properties form, as frames |
+| `fetch` | `/tool fetch url="<url>" output=user idle-timeout=<n>s`, and `check-certificate=yes` or `no` for `https` | the fetched form |
 | `wol` | `/tool wol mac=<MAC> interface="<name>"` | the empty form |
 | `reset-counters` | `/interface reset-counters "<name>"` | the empty form |
 | `follow` | `/log print detail follow without-paging` | the list form, record by record |
@@ -349,24 +355,49 @@ Empty output, a sign, a space or any other character, a further line, or a numbe
 device wrote them; the record is neither selected nor redacted, since the device counts every
 record it holds.
 
-How the table form is read (`parse::parse_table`), for `ping`:
+How the table form is read (`parse::parse_table`), for `ping`, `traceroute`, `torch`, `ip-scan`
+and `mac-scan`. The catalogue holds, for each, every column it can print, in the device's order
+(`catalogue::Table`):
 
-- The first line is the header: the column names, separated by spaces. It must hold exactly the
-  names the catalogue expects for the operation, in their order; any other header fails the
+- **`ping` has a fixed header.** The first line is the header: the column names, separated by
+  spaces, exactly the names the catalogue holds, in their order; any other header fails the
   reply. For `ping` they are `SEQ HOST SIZE TTL TIME STATUS`, the header every example in
   MikroTik's manual shows
-  ([Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/)).
+  ([Ping](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/ping/)). It
+  prints no `Columns:` line, and a second header line fails the reply.
+- **The others print the columns that have a value.** `traceroute`, `torch` and the scans print
+  only the columns some row has a value for, and name them first on a line
+  `Columns: NAME, NAME, …`. The header that follows names one or more of the catalogue's columns,
+  in its order, and must equal the `Columns:` line — but for `#`, `traceroute`'s hop number, which
+  that line leaves out. The `Columns:` line is optional. A header with a name the catalogue does
+  not hold, or out of its order, a `Columns:` line not in that form or with no header after it,
+  and a header that differs from its `Columns:` line fail the reply.
+- **What the device redraws is read as frames.** For `traceroute`, `torch` and the scans, a
+  `Columns:` line, or a header line that does not follow one, begins a new frame. Each frame is
+  read as strictly as one table, with its own header's columns, and the reply is the last frame:
+  its rows, and its summary.
 - Each further line is a row, one record. The device aligns some columns to the right, so a
   value can begin before its column's name: a run of text — the characters between spaces —
-  belongs to the column whose name it overlaps in the header line, and the last column takes the
-  rest of the row, spaces included, trailing spaces removed. The fields keep the device's names
-  (`SEQ`, `HOST`, …); a column with no run in the row gives no field.
-- The last line is the summary when every run on it is a field name, `=` and a value
+  belongs to the column whose name it overlaps in the header line. Runs one after another in one
+  column are its value, the spaces between them included: `torch` prints a port with its service
+  name, `2000 (btserv)`. The last column takes the rest of the row, spaces included, trailing
+  spaces removed. The fields keep the device's names (`SEQ`, `HOST`, …); a column with no run in
+  the row gives no field.
+- The last line of a frame is the summary when every run on it is a field name, `=` and a value
   (`sent=3 received=3 packet-loss=0% …`). It is a record of its own, `Records::summary`, selected
   and redacted as the rows are.
-- A second header line, a blank line, a run that overlaps no column's name or more than one, two
-  runs in one column, and a field twice in the summary fail the reply. Lines end as in the list
-  form, and control characters fail it.
+- A blank line, a run that overlaps no column's name or more than one, or one left of the run
+  before it, and a field twice in the summary fail the reply. Lines end as in the list form, and
+  control characters fail it: a redraw by cursor movement or by clearing a line is a control
+  sequence, and fails.
+
+How the properties form is read as frames (`parse::parse_frames`), for `bandwidth-test`, which
+redraws its output while it runs: each line as in the properties form, and a field name the
+frame already holds begins a new frame. Each frame is read as strictly as one record, and the
+reply is one record, the last frame. The fetched form (`parse::parse_fetched`), for `fetch` into
+memory, is the same, and its last frame must hold `status`, `downloaded` and `data`; the session
+says the body may be cut (`Records::body_may_be_cut`) when the `data` it returns is exactly 64512
+bytes long, the most the device stores.
 
 How the empty form is read (`parse::parse_empty`), for an operation that prints nothing when it
 succeeds, the action `reset-counters` and the diagnostic `wol`: no output at all, with exit status 0, is a reply with no records. A
@@ -442,10 +473,13 @@ version and platform, as a session would, and checks it: the path is in the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
 `without-paging` for a list, `print` with `count-only` for counting, `monitor` and `reset-counters` with the target as `numbers`, `monitor` with `once`, `monitor-slaves` with `bond`
-and `once`, …). A command without a menu of its own, `ping` at `/tool/ping` on v7 and `wol` at
-`/tool/wol`, is the command of its own path: its name is the path's last word, and a value in
-quotes is the argument the tree names, so `ping` is checked with `address` and `count`, and
-`wol` with `mac` and `interface`. It fails with every
+and `once`, …). A command without a menu of its own — `ping` at `/tool/ping` on v7, `wol` at
+`/tool/wol`, and `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch` under
+`/tool` — is the command of its own path: its name is the path's last word, and a value in
+quotes is the argument the tree names, so `ping` and `traceroute` are checked with `address`
+and `count`, `wol` with `mac` and `interface`, and each other diagnostic with every argument word
+its command line uses — `fetch` with `url`, `output`, `idle-timeout` and `check-certificate`.
+It fails with every
 such difference it finds. The fields the catalogue knows are the union over versions and
 platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
 test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;
@@ -594,19 +628,28 @@ What each test file covers:
   name in a secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
   and a timeout carry, and a read that refuses the output of another menu's command.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
-- `tests/corrupted_input.rs` — corrupted samples of the list, properties, count and empty forms
-  (a byte flipped, the output cut, a control byte inserted, a line duplicated; a generator with
-  a fixed seed) read as a reply or an error, never a panic, and an error holds none of the
-  sample's words; one long output of a pathological shape per form reads within a generous
-  time; through `Policy::authorize` and `Authorized::read`. The table form and the stream
-  reader, which only the crate reaches, are in the unit tests of `src/session.rs`.
+- `tests/corrupted_input.rs` — corrupted samples of the list, properties, count and empty forms,
+  the table form as frames (`traceroute`), the properties form as frames (`bandwidth-test`) and
+  the fetched form (a byte flipped, the output cut, a control byte inserted, a line duplicated;
+  a generator with a fixed seed) read as a reply or an error, never a panic, and an error holds
+  none of the sample's words; one long output of a pathological shape per form reads within a
+  generous time; through `Policy::authorize` and `Authorized::read`. The table form with a fixed
+  header (`ping`) and the stream reader, which only the crate reaches, are in the unit tests of
+  `src/session.rs`.
+- `tests/diagnostics.rs` — the diagnostics beyond `ping` and `wol`: the command each sends,
+  `AddressRange` and `Url` accepted and refused, the manual's examples of `traceroute`, `torch`,
+  `ip-scan`, `mac-scan` and `bandwidth-test` read as records, a redrawn output read as its last
+  frame, a header out of the catalogue's order or unlike its `Columns:` line refused, and
+  `fetch`'s body at 64512 bytes said to be possibly cut.
 - `tests/error_text.rs` — what the errors say: every `PolicyError`, every `TransportError` and
   every case of `GateError` a read builds ends with what to do after one ` — `, each list
   checked against the variants `src/error.rs` declares; a refused `Target`, `Address`, `Count`,
-  `StreamDuration` or `StreamRecords` is not quoted back; and an error from hostile output holds
-  none of its words.
-- `tests/safe_defaults.rs` — the time limits by default, each bound taken at its ends and
-  refused just outside, and no named filter that opens the floor or shows a secret.
+  `StreamDuration`, `StreamRecords`, `AddressRange`, `Url`, `DiagnosticDuration` or
+  `BandwidthDuration` is not quoted back; and an error from hostile output holds none of its
+  words.
+- `tests/safe_defaults.rs` — the time limits by default, the diagnostics' durations, protocol and
+  direction by default, each bound taken at its ends and refused just outside, and no named
+  filter that opens the floor or shows a secret.
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
   offer, `ExtraAlgorithm::LEGACY` by name, their text form, the refusals before connecting, and
   `ConnectOptions` printed without the password.
@@ -700,6 +743,13 @@ forms is the parser's side of the same assumptions.
 | 26 | A line's last token is whole, or cut as assumption 13 says. Output in a wide terminal shows a line's last token cut short with `>` and not continued; exec output has not shown it | `parse::parse_list` | a quoted value so cut is `Protocol`: `Report`; an unquoted one comes back as the cut text with its `>`: a wrong value, no error |
 | 27 | Every record of a list begins with its number. Published v7 output of a menu outside the catalogue (`/ip route`) prints dynamic records without one, the flags in its place | `parse::parse_list` | `Protocol`: `Report`: after the blank line that separates records, such a line is a continuation whose flags are no field |
 | 28 | The rest of a token the console cuts stands on the next line, deeper than the record's field column. Published v6 output, and some published v7 output, put it at the column equal to the length of the field's `name=`; other published v7 output puts it at a fixed column deeper than the fields. The crate relies only on the rest standing deeper than the record's fields, after a full line | `parse::parse_list` | a cut whose rest is not deeper than the fields: an unquoted value comes back joined with a space — a wrong value, no error — and a quoted one is `Protocol`: `Report` |
+| 29 | A `Columns:` line begins its line, names the header's columns joined by `, `, and leaves out only `#`, `traceroute`'s hop number, as every example in the manual shows | `parse::parse_table` | `Protocol`: `Report` |
+| 30 | Over an exec channel `traceroute`, `torch` and the scans print each redraw as a whole frame — a `Columns:` line or a header line, then its rows —, one after another, with no blank line and no cursor movement or clearing between them; `bandwidth-test` and `fetch` print each redraw as whole `name: value` lines, beginning with a field the frame before holds (`status`) | `parse::parse_table`, `parse::parse_frames` | a blank line or a control sequence is `Protocol`: `Report`; a redraw of the properties form that begins with a field the frame before lacks is joined to that frame: the reply is the last frame from its first repeated field on — a record without the fields before it, no error |
+| 31 | The catalogue holds every column each table can print, in the device's order: `traceroute` prints no column for its read-only `error`, and `torch` prints `CPU` before `VLAN-ID` when it prints both — the manual shows each alone, and its reference lists `cpu` first | `catalogue::TRACEROUTE_COLUMNS`, `TORCH_COLUMNS`, `IP_SCAN_COLUMNS`, `MAC_SCAN_COLUMNS` | a header with another column, or in another order, is `Protocol`: `Report` |
+| 32 | A value with spaces in a column that is not the last stands as runs that each overlap only that column's name, as `torch`'s `2000 (btserv)` does in the manual | `parse::parse_table` | a run that overlaps the next column's name too is `Protocol`: `Report`; one that overlaps only the next column's name goes to that column: a wrong value, no error |
+| 33 | `traceroute`, `torch` and the scans print at least a header line, also when they found nothing | `parse::parse_table` | empty output is `Protocol`: `Report`, not a reply with no records |
+| 34 | `fetch` with `output=user` prints `data: <body>` on one line of the properties form, the body as it came, with `status` and `downloaded`; a failed fetch prints no such last frame | `parse::parse_fetched`, `Records::body_may_be_cut` | a body with a line end or a control character, and a failure the device prints as `failure: …` without them, are `Protocol`: `Report`; a body's trailing spaces are removed, as in every value of the form, so the cut is not seen for a body of 64512 bytes that ends in spaces |
+| 35 | Where `ip-scan` and `mac-scan` do not exist (SMIPS), the device answers with a console error | the catalogue: neither has `may_be_absent` words | `Device` of kind `BadCommand`: `Report`, not `Reply::Absent` |
 
 ### Build forms
 

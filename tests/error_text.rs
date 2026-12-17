@@ -11,9 +11,10 @@ use std::time::Duration;
 
 use common::*;
 use mikrotik_gate::{
-    Access, Address, Count, DeviceErrorKind, GateError, HostKey, HostKeyType, MacAddress, Menu,
-    NegotiationKind, Operation, Output, OutputEnd, Policy, PolicyError, Reply, Request,
-    StreamDuration, StreamRecords, Target, TimeoutError, TransportError,
+    Access, Address, AddressRange, BandwidthDuration, Count, DeviceErrorKind, DiagnosticDuration,
+    GateError, HostKey, HostKeyType, MacAddress, Menu, NegotiationKind, Operation, Output,
+    OutputEnd, Policy, PolicyError, Reply, Request, StreamDuration, StreamRecords, Target,
+    TimeoutError, TransportError, Url,
 };
 
 /// `text` ends with what to do, after exactly one ` — `.
@@ -331,6 +332,31 @@ fn a_refused_value_is_not_quoted() {
             StreamRecords::new(value).unwrap_err().message(),
             &value.to_string(),
         );
+    }
+    for value in ["192.0.2.777-192.0.2.9", "192.0.2.0/777"] {
+        refused(AddressRange::new(value).unwrap_err().message(), "777");
+    }
+    for value in [
+        "https://Kestrel.example/a?b",
+        "https://Kestrel:pw@example.com/",
+        "https://example.com/Kestrel%20",
+        "ftp://Kestrel.example/",
+        "https://Kestrel.example:0/",
+        "https://[Kestrel]/",
+    ] {
+        refused(Url::new(value).unwrap_err().message(), "Kestrel");
+    }
+    for (value, shown) in [
+        (Duration::from_secs(61), "61"),
+        (Duration::from_millis(1250), "1250"),
+    ] {
+        refused(DiagnosticDuration::new(value).unwrap_err().message(), shown);
+    }
+    for (value, shown) in [
+        (Duration::from_secs(31), "31"),
+        (Duration::from_millis(2500), "2500"),
+    ] {
+        refused(BandwidthDuration::new(value).unwrap_err().message(), shown);
     }
 }
 

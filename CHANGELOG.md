@@ -189,6 +189,22 @@ Every notable change to this crate is recorded here. The format follows
   so the packet goes out on it and not through the default route. `MacAddress::new` makes the
   MAC address, six pairs of hexadecimal digits joined by `:`, and refuses anything else with a
   `ConfigError` that does not quote the value. `Named::Diagnostics` covers it.
+- The remaining diagnostics, each its own catalogue entry with its one operation, allowed by name
+  at read-only and covered by `Named::Diagnostics`: `traceroute` (`Request::traceroute(address,
+  count)`), `torch` (`Request::torch(interface, duration)`), `ip-scan` (`Request::ip_scan(
+  interface, range, duration)`, with `AddressRange::new`), `mac-scan`, `bandwidth-test`
+  (`Request::bandwidth_test`, TCP and the direction `receive` by default, `BandwidthProtocol`
+  and `BandwidthDirection` to choose others, `user` and `password` never sent) and `fetch` into
+  memory (`Request::fetch(url, idle_timeout, check_certificate)`, with `Url::new`, which refuses
+  credentials, `?`, `&` and `%`; the certificate of an `https` URL checked by default; the
+  arguments that would write a file, send credentials or send data never sent;
+  `Records::body_may_be_cut` when `data` is 64512 bytes long). `DiagnosticDuration` (1 to 60
+  seconds, 10 by default) and `BandwidthDuration` (1 to 30 seconds, 10 by default) bound them,
+  refused outside their range.
+- The table form takes an optional `Columns:` line and a header of only the columns that have a
+  value, from the operation's full list in the catalogue in its order; output that refreshes is
+  read as frames, each as strictly as one reply, and the reply is the last frame, in a table and
+  in the properties form. Runs of text that follow each other in one column form one value.
 
 ### Changed
 

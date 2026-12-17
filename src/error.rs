@@ -91,9 +91,9 @@ pub enum PolicyError {
     /// `None`, a write to the menu, through [`Session::write`](crate::Session::write); with
     /// the operation, an action on the menu under the open policy. Nothing was sent.
     RefusedForLevel(Menu, Option<Operation>),
-    /// A request for an operation that names a target — an interface, a bond, an address —,
-    /// made without one ([`Request::new`](crate::Request::new)): the command cannot be built.
-    /// Nothing was sent.
+    /// A request for an operation that names a target — an interface, a bond, an address, an
+    /// address range, a URL —, made without one ([`Request::new`](crate::Request::new)): the
+    /// command cannot be built. Nothing was sent.
     TargetMissing(Menu, Operation),
     /// The read of a menu was handed the output of another command: it reads only the
     /// output of its own command, so one menu's output is never read, nor its secrets
@@ -213,7 +213,8 @@ impl fmt::Display for PolicyError {
                 f,
                 "the request for {} in {menu} holds no target, and the operation names one; \
                  nothing was sent — make the request with its target: `Request::monitor`, \
-                 `monitor_traffic`, `monitor_slaves`, `ping`, `wol` or `reset_counters`",
+                 `monitor_traffic`, `monitor_slaves`, `ping`, `traceroute`, `torch`, `ip_scan`, \
+                 `mac_scan`, `bandwidth_test`, `fetch`, `wol` or `reset_counters`",
                 operation.name()
             ),
             PolicyError::OutputOfAnotherCommand(menu) => write!(
@@ -902,9 +903,10 @@ impl fmt::Display for Recovery {
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
 /// name that does not parse, time limits out of range, a target value outside its set, an
-/// address or a MAC address outside its forms, or a count outside its range. Its message
-/// never echoes a fingerprint, a pin, a password, a target value or an address; it may name
-/// a key type, an algorithm name or a duration that was given. It implements
+/// address, an address range, a URL or a MAC address outside its forms, or a count or a
+/// duration outside its range. Its message never echoes a fingerprint, a pin, a password, a
+/// target value, an address, an address range or a URL; it may name a key type, an algorithm
+/// name or a duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
@@ -919,7 +921,8 @@ impl ConfigError {
     }
 
     /// What is wrong, in words. It never echoes a fingerprint, a pin, a password, a target
-    /// value or an address; it may name a key type, an algorithm name or a duration that was given.
+    /// value, an address, an address range or a URL; it may name a key type, an algorithm name
+    /// or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
     }

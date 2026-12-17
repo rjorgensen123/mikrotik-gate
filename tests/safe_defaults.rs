@@ -8,7 +8,10 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use mikrotik_gate::{Count, Decision, Menu, Named, Policy, Timeouts};
+use mikrotik_gate::{
+    BandwidthDirection, BandwidthDuration, BandwidthProtocol, Count, Decision, DiagnosticDuration,
+    Menu, Named, Policy, Timeouts,
+};
 
 /// The time limits by default are those `docs/API.md` gives: 30 seconds to connect, 60 per
 /// request, five minutes for the session and as the ceiling.
@@ -22,13 +25,42 @@ fn the_time_limits_by_default_are_the_documented_values() {
     assert!(timeouts.validate().is_ok());
 }
 
-/// A count is taken at 1 and at 100; `connect` and `per_request` at one second and at
-/// `MAX_CEILING`, and refused just below and just above; `total` at one second and at
-/// `max_total`, and refused just below; `connect` equal to `total` is taken.
+/// The diagnostics choose the safe values by default: 10 seconds for a diagnostic and for a
+/// bandwidth test, and a bandwidth test over TCP in which the device receives.
+#[test]
+fn the_diagnostics_choose_the_safe_values_by_default() {
+    assert_eq!(DiagnosticDuration::default().get(), Duration::from_secs(10));
+    assert_eq!(BandwidthDuration::default().get(), Duration::from_secs(10));
+    assert_eq!(BandwidthProtocol::default(), BandwidthProtocol::Tcp);
+    assert_eq!(BandwidthDirection::default(), BandwidthDirection::Receive);
+}
+
+/// A count is taken at 1 and at 100; a diagnostic's duration at one second and at 60, a
+/// bandwidth test's at one second and at 30, each refused just below and just above;
+/// `connect` and `per_request` at one second and at `MAX_CEILING`, and refused just below and
+/// just above; `total` at one second and at `max_total`, and refused just below; `connect`
+/// equal to `total` is taken.
 #[test]
 fn each_bound_takes_its_ends_and_refuses_just_outside() {
     for value in [1, 100] {
         assert!(Count::new(value).is_ok(), "count {value}");
+    }
+    let tick = Duration::from_millis(1);
+    for (max, diagnostic) in [(60, true), (30, false)] {
+        let max = Duration::from_secs(max);
+        for (value, valid) in [
+            (Duration::from_secs(1), true),
+            (max, true),
+            (Duration::from_secs(1) - tick, false),
+            (max + tick, false),
+        ] {
+            let made = if diagnostic {
+                DiagnosticDuration::new(value).is_ok()
+            } else {
+                BandwidthDuration::new(value).is_ok()
+            };
+            assert_eq!(made, valid, "duration {value:?}, up to {max:?}");
+        }
     }
     let widest = Timeouts {
         total: Timeouts::MAX_CEILING,

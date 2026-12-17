@@ -237,6 +237,7 @@ pub struct Records {
     records: Vec<Record>,
     legend: Vec<Flag>,
     summary: Option<Record>,
+    body_may_be_cut: bool,
 }
 
 impl Records {
@@ -245,12 +246,14 @@ impl Records {
         records: Vec<Record>,
         legend: Vec<Flag>,
         summary: Option<Record>,
+        body_may_be_cut: bool,
     ) -> Records {
         Records {
             menu,
             records,
             legend,
             summary,
+            body_may_be_cut,
         }
     }
 
@@ -260,19 +263,28 @@ impl Records {
     }
 
     /// The records, in the device's order. A menu with one record gives one. For an
-    /// operation read in the table form, `ping`, one record per row, the summary not among
-    /// them.
+    /// operation read in the table form — `ping`, `traceroute`, `torch`, `ip-scan`,
+    /// `mac-scan` — one record per row of the last frame, the summary not among them.
     pub fn records(&self) -> &[Record] {
         &self.records
     }
 
-    /// The summary of an operation read in the table form, `ping`: the record its last line
-    /// of `name=value` pairs gives — `sent`, `received`, `packet-loss` and, when a reply came,
-    /// `min-rtt`, `avg-rtt` and `max-rtt` —, selected and redacted as the rows are. `None`
-    /// when the device printed none, when a record selection does not keep it, and for every
-    /// other form.
+    /// The summary of an operation read in the table form: the record the last line of
+    /// `name=value` pairs of the last frame gives — for `ping`, `sent`, `received`,
+    /// `packet-loss` and, when a reply came, `min-rtt`, `avg-rtt` and `max-rtt` —, selected
+    /// and redacted as the rows are. `None` when the device printed none, when a record
+    /// selection does not keep it, and for every other form.
     pub fn summary(&self) -> Option<&Record> {
         self.summary.as_ref()
+    }
+
+    /// Whether the body `fetch` returned may be cut: the device stores at most 64512 bytes
+    /// of a body in `data` and cuts a longer one without an error, so a `data` the reply
+    /// returns exactly 64512 bytes long may be the start of a longer body. `false` for a
+    /// shorter `data`, for a reply without `data` — a field selection that leaves it out
+    /// among them —, and for every other operation.
+    pub fn body_may_be_cut(&self) -> bool {
+        self.body_may_be_cut
     }
 
     /// The device's legend for the flag letters, as its `Flags:` line gave it; empty when

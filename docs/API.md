@@ -54,8 +54,9 @@ pub use redact::{
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{
-    Address, Authorized, Class, Count, Facts, MacAddress, Operation, Request, Session, Stream,
-    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, VERSION_COMMAND,
+    Address, AddressRange, Authorized, BandwidthDirection, BandwidthDuration, BandwidthProtocol,
+    Class, Count, DiagnosticDuration, Facts, MacAddress, Operation, Request, Session, Stream,
+    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, Url, VERSION_COMMAND,
 };
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
@@ -141,6 +142,8 @@ pub enum Menu {
     InterfacePptpClient, InterfaceL2tpEther, InterfaceVpls, InterfaceMacsec,
     SystemResourceIrq,
     ToolWol, // a command without a menu of its own
+    ToolTraceroute, ToolTorch, ToolIpScan, ToolMacScan, ToolBandwidthTest,
+    ToolFetch, // commands without a menu of their own
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -159,7 +162,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection, Ping and ToolWol
+    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection and the diagnostics' commands
 }
 impl Display for Menu; // the path
 ```
@@ -236,6 +239,12 @@ impl Display for Branch;
 | `InterfaceMacsec` | v7 `/interface/macsec`; none on v6 | allowable | `List` | — | yes (`cak`) |
 | `SystemResourceIrq` | `/system/resource/irq` | allowable | `List` | — | no |
 | `ToolWol` | `/tool/wol` | allowable | `List` | — | no |
+| `ToolTraceroute` | `/tool/traceroute` | allowable | `List` | — | no |
+| `ToolTorch` | `/tool/torch` | allowable | `List` | — | no |
+| `ToolIpScan` | `/tool/ip-scan` | allowable | `List` | — | no |
+| `ToolMacScan` | `/tool/mac-scan` | allowable | `List` | — | no |
+| `ToolBandwidthTest` | `/tool/bandwidth-test` | allowable | `Single` | — | no |
+| `ToolFetch` | `/tool/fetch` | allowable | `Single` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -262,6 +271,14 @@ of its own, a diagnostic, `/tool/ping` on v7 and `/ping` on v6: its one operatio
 `Operation::Ping` (§5), it has no listing, and its known fields are the columns and the summary of its output.
 `ToolWol` is another, a diagnostic, `/tool/wol` on v6 and v7: its one operation is
 `Operation::Wol` (§5), it has no listing, and no known fields, since its output is empty.
+`ToolTraceroute`, `ToolTorch`, `ToolIpScan`, `ToolMacScan`, `ToolBandwidthTest` and `ToolFetch`
+are the other diagnostics, each a command without a menu of its own under `/tool`, the same on v6
+and v7: the one operation of each is the command — `Operation::Traceroute`, `Torch`, `IpScan`,
+`MacScan`, `BandwidthTest`, `Fetch` (§5) —, and none has a listing. The known fields of
+`traceroute`, `torch` and the scans are every column each can print, in the device's order;
+`bandwidth-test`'s and `fetch`'s are the printed fields of the RouterOS 7.25.3 command tree, but
+`fetch`'s `http-headers`, which `output=user` does not print; all are ordinary. Their `shape` is
+`Single` for the two read in the properties form, `List` for the four read in the table form.
 `InterfaceWifi`, `InterfaceWireless`, `InterfaceLte`, the PPP clients — `InterfacePppoeClient`, `InterfaceL2tpClient`,
 `InterfaceSstpClient`, `InterfaceOvpnClient`, `InterfacePptpClient` — and the tunnels that have a
 monitor — `InterfaceL2tpEther`, `InterfaceVpls`, `InterfaceMacsec` — are listed and monitored once
@@ -281,8 +298,9 @@ menu is refused before its command is used; the open policy reads it. `SystemBac
 the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
 `IpFirewallConnection` has none either: it is counted only, and a request to list it is refused
-as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor have `Ping` and
-`ToolWol`, whose one operation is the command: a request to list either is refused the same way.
+as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor have `Ping`,
+`ToolWol` and the other diagnostics' commands, whose one operation is the command: a request to
+list one is refused the same way.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
@@ -399,8 +417,10 @@ the floor and has a status operation — `IpFirewallConnection`, counted only �
 beyond listing of `Class::Reads` but a stream. A record selection in a menu `Named::Status` allows
 counting, `IpRoute` or `Ipv6Route`, fails to build with `CountUnderRecordSelection`.
 `Named::Diagnostics` allows what `Named::Status` allows, and every other menu that is not under
-the floor and has a diagnostic operation — `Ping`, `ToolWol` — with every diagnostic operation
-the catalogue gives it, of `Class::SendsTraffic`: `Operation::Ping`, `Operation::Wol`. `Named::Actions` allows what
+the floor and has a diagnostic operation — `Ping`, `ToolTraceroute`, `ToolTorch`, `ToolIpScan`,
+`ToolMacScan`, `ToolBandwidthTest`, `ToolFetch`, `ToolWol` — with every diagnostic operation the
+catalogue gives it, of `Class::SendsTraffic`: `Operation::Ping`, `Traceroute`, `Torch`, `IpScan`,
+`MacScan`, `BandwidthTest`, `Fetch`, `Wol`. `Named::Actions` allows what
 `Named::Diagnostics` allows, and every operation of `Class::ChangesState` the catalogue gives a
 menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`; never an
 operation of `Class::TakesDeviceAway`. No named filter allows a stream, `Operation::Follow`
@@ -419,8 +439,11 @@ on `Menu::InterfaceEthernet`, `Menu::InterfaceWifi`, `Menu::InterfaceWireless`, 
 and the tunnels' menus (§1), `Operation::MonitorSlaves` on `Menu::InterfaceBonding`,
 `Operation::Count` on `Menu::IpRoute`, `Menu::Ipv6Route` and `Menu::IpFirewallConnection`, and
 the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter allows it with
-`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, the diagnostic
-`Operation::Wol` on `Menu::ToolWol`, allowed the same way, the action
+`allow(Menu::Ping)` and `allow_operation(Menu::Ping, Operation::Ping)`, the diagnostics
+`Operation::Traceroute` on `Menu::ToolTraceroute`, `Operation::Torch` on `Menu::ToolTorch`,
+`Operation::IpScan` on `Menu::ToolIpScan`, `Operation::MacScan` on `Menu::ToolMacScan`,
+`Operation::BandwidthTest` on `Menu::ToolBandwidthTest`, `Operation::Fetch` on `Menu::ToolFetch`
+and `Operation::Wol` on `Menu::ToolWol`, each allowed the same way, the action
 `Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`, and the
 stream `Operation::Follow` on `Menu::Log`, read with `Session::stream` (§5). `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
@@ -531,6 +554,7 @@ impl Records {
     pub fn records(&self) -> &[Record];        // the device's order
     pub fn flag_legend(&self) -> &[Flag];      // from the device's `Flags:` line
     pub fn summary(&self) -> Option<&Record>;  // a table's summary line; None for every other form
+    pub fn body_may_be_cut(&self) -> bool;     // fetch's data exactly 64512 bytes long
     pub fn unknown_fields(&self) -> Vec<&str>; // each once, in order first met, the summary's last
     pub fn into_records(self) -> Vec<Record>;  // the summary not among them
 }
@@ -579,11 +603,20 @@ the device's `bad command name` error and it names exactly one of the menu's `ma
 words. `Absence::Version(major)`: the catalogue holds no entry for the menu on the device's major
 version, `major` (§1); nothing was sent.
 
-A reply in the table form (`ping`, §5) holds one record per row, in the device's order, its
-fields named by the header as the device wrote it; a column with no value in a row gives no
-field. The last line of `name=value` pairs, when the device printed one, is `summary`, a record of
-its own, not among `records`. The policy's selections and redaction apply to it as to the rows: a
-record selection by a column keeps no summary, which holds none of the columns.
+A reply in the table form (`ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, §5) holds one
+record per row, in the device's order, its fields named by the header as the device wrote it; a
+column with no value in a row gives no field. The last line of `name=value` pairs, when the
+device printed one, is `summary`, a record of its own, not among `records`. The policy's
+selections and redaction apply to it as to the rows: a record selection by a column keeps no
+summary, which holds none of the columns. For an operation the device redraws while it runs —
+`traceroute`, `torch`, the scans, `bandwidth-test`, `fetch` — the reply is the last frame, the
+state when the operation ended (§6, "What the parser reads").
+
+`body_may_be_cut` is `true` when the reply is `fetch`'s and the `data` it returns is exactly
+64512 bytes long: the device stores at most that much of a body and cuts a longer one without an
+error, so such a `data` may be the start of a longer body. It is `false` for a shorter `data`,
+for a reply without `data` — a field selection that leaves it out among them —, and for every
+other operation.
 
 ---
 
@@ -594,7 +627,8 @@ pub const VERSION_COMMAND: &str = "/system resource print";
 
 #[non_exhaustive]
 pub enum Operation {
-    List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping, Wol, ResetCounters, Follow,
+    List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping,
+    Traceroute, Torch, IpScan, MacScan, BandwidthTest, Fetch, Wol, ResetCounters, Follow,
 }
 impl Operation {
     pub fn class(self) -> Class;
@@ -622,6 +656,33 @@ impl Count {
     pub fn new(value: u32) -> Result<Count, ConfigError>; // 1 to 100, never clamped
 }
 impl Default for Count; // 5
+
+pub struct DiagnosticDuration { /* private; made only by DiagnosticDuration::new and default */ }
+impl DiagnosticDuration {
+    pub fn new(value: Duration) -> Result<DiagnosticDuration, ConfigError>; // 1 to 60 whole seconds, never clamped
+    pub fn get(self) -> Duration;
+}
+impl Default for DiagnosticDuration; // 10 seconds
+
+pub struct BandwidthDuration { /* private; made only by BandwidthDuration::new and default */ }
+impl BandwidthDuration {
+    pub fn new(value: Duration) -> Result<BandwidthDuration, ConfigError>; // 1 to 30 whole seconds, never clamped
+    pub fn get(self) -> Duration;
+}
+impl Default for BandwidthDuration; // 10 seconds
+
+#[non_exhaustive] pub enum BandwidthProtocol { Tcp, Udp }                  // default Tcp
+#[non_exhaustive] pub enum BandwidthDirection { Receive, Transmit, Both }  // default Receive
+
+pub struct AddressRange { /* private; made only by AddressRange::new */ }
+impl AddressRange {
+    pub fn new(value: &str) -> Result<AddressRange, ConfigError>; // a-b of IPv4, or IPv4/0..32
+}
+
+pub struct Url { /* private; made only by Url::new */ }
+impl Url {
+    pub fn new(value: &str) -> Result<Url, ConfigError>; // http:// or https://, a host, a narrow path
+}
 
 pub struct StreamDuration { /* private; made only by StreamDuration::new and default */ }
 impl StreamDuration {
@@ -654,6 +715,15 @@ impl Request {
     pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
     pub fn ping(address: Address, count: Count) -> Request;        // Operation::Ping on Menu::Ping
+    pub fn traceroute(address: Address, count: Count) -> Request;  // Operation::Traceroute
+    pub fn torch(interface: Target, duration: DiagnosticDuration) -> Request; // Operation::Torch
+    pub fn ip_scan(interface: Target, range: AddressRange, duration: DiagnosticDuration)
+        -> Request;                                                // Operation::IpScan
+    pub fn mac_scan(interface: Target, duration: DiagnosticDuration) -> Request; // Operation::MacScan
+    pub fn bandwidth_test(address: Address, duration: BandwidthDuration,
+        protocol: BandwidthProtocol, direction: BandwidthDirection) -> Request; // Operation::BandwidthTest
+    pub fn fetch(url: Url, idle_timeout: DiagnosticDuration, check_certificate: bool)
+        -> Request;                                                // Operation::Fetch
     pub fn wol(mac: MacAddress, interface: Target) -> Request;     // Operation::Wol on Menu::ToolWol
     pub fn reset_counters(menu: Menu, target: Target) -> Request;  // Operation::ResetCounters
     pub fn menu(&self) -> Menu;
@@ -812,8 +882,8 @@ the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
 gives; every menu has it but `SystemBackup`, which has no read operation, and
-`IpFirewallConnection`, which is counted only, and `Ping` and `ToolWol`, whose one operation is
-the command. `Operation::Stats` reads the menu's statistics, for the menus the
+`IpFirewallConnection`, which is counted only, and the diagnostics' commands — `Ping`, `ToolWol`
+and the others under `/tool` —, whose one operation is the command. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
 `print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
 `/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
@@ -879,6 +949,74 @@ any other number with a `ConfigError`, never clamping it; `Count::default()` is 
 about a second per count, so a count raised beyond what `Timeouts::per_request` covers needs that
 limit raised too.
 
+**Traceroute**, `Operation::Traceroute`, is the one operation of `Menu::ToolTraceroute`, a command
+without a menu of its own, and a diagnostic (COMMANDS §4): `/tool traceroute "<address>"
+count=<n>`, the address an `Address` in double quotes, the count a `Count`, the number of rounds.
+`Request::traceroute(address, count)` makes the request. It runs about a second per round, as
+`ping` does per count. The device account needs the `test` policy for it (COMMANDS §2).
+
+**Torch**, `Operation::Torch`, on `Menu::ToolTorch`: `/tool torch interface="<name>"
+duration=<n>s`, the rates of the traffic passing an interface, per flow; while it runs the device
+turns off its fast path and FastTrack
+([torch](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/torch/)).
+`Request::torch(interface, duration)` makes the request, with a `Target` and a
+`DiagnosticDuration`. The device account needs the `sniff` policy for it (COMMANDS §2).
+
+**IP scan**, `Operation::IpScan`, on `Menu::ToolIpScan`: `/tool ip-scan interface="<name>"
+address-range=<range> duration=<n>s`, the hosts of a range that answer ARP or ICMP.
+`Request::ip_scan(interface, range, duration)` makes the request, with a `Target`, an
+`AddressRange` and a `DiagnosticDuration`. **MAC scan**, `Operation::MacScan`, on
+`Menu::ToolMacScan`: `/tool mac-scan interface="<name>" duration=<n>s`, the devices heard on an
+interface by MikroTik neighbour discovery. `Request::mac_scan(interface, duration)` makes the
+request.
+
+`traceroute`, `torch` and the scans are read in the table form, as frames (§6, "What the parser
+reads"): the device redraws the table while the operation runs, so the reply is the last frame,
+one record per row. Each prints only the columns some row has a value for, named first on a
+`Columns:` line; the header must name columns the catalogue holds for the operation, in its
+order — `traceroute`: `#`, `ADDRESS`, `LOSS`, `SENT`, `LAST`, `AVG`, `BEST`, `WORST`, `STD-DEV`,
+`STATUS`; `torch`: `CPU`, `VLAN-ID`, `MAC-PROTOCOL`, `IP-PROTOCOL`, `DSCP`, `SRC-ADDRESS`,
+`SRC-PORT`, `DST-ADDRESS`, `DST-PORT`, `TX`, `RX`, `TX-PACKETS`, `RX-PACKETS`; `ip-scan`:
+`ADDRESS`, `MAC-ADDRESS`, `TIME`, `DNS`, `SNMP`, `NETBIOS`; `mac-scan`: `MAC-ADDRESS`, `ADDRESS`,
+`AGE` —, and equal its `Columns:` line, which leaves out `#`. Another form is a `Protocol` error,
+never a reply.
+
+**Bandwidth test**, `Operation::BandwidthTest`, on `Menu::ToolBandwidthTest`:
+`/tool bandwidth-test address=<address> duration=<n>s protocol=<tcp|udp>
+direction=<receive|transmit|both>`, against the bandwidth test server of another RouterOS
+device. `Request::bandwidth_test(address, duration, protocol, direction)` makes the request,
+with an `Address`, a `BandwidthDuration`, a `BandwidthProtocol` and a `BandwidthDirection`; the
+crate always sends the protocol and the direction, TCP and `receive` by default. `user` and
+`password` are never sent, so the server must ask no login (`authenticate=no`). Its output is
+read in the properties form, as frames: the reply is one record, the last frame.
+
+**Fetch** into memory, `Operation::Fetch`, on `Menu::ToolFetch`: `/tool fetch url="<url>"
+output=user idle-timeout=<n>s`, then, for an `https` URL, `check-certificate=yes`, or
+`check-certificate=no` when the consumer turns the check off; for an `http` URL nothing.
+`Request::fetch(url, idle_timeout, check_certificate)` makes the request, with a `Url` and a
+`DiagnosticDuration`, the idle timeout. The body comes into the reply, never to a file; `user`,
+`password`, `http-auth-scheme`, `dst-path`, `src-path`, `upload`, `http-data`,
+`http-header-field` and `http-method` are never sent. Its output is read in the fetched form: the
+properties form, as frames, whose last frame — the one record of the reply — holds `status`,
+`downloaded` and `data`, the body as text. The device cuts a body longer than 64512 bytes without
+an error; `Records::body_may_be_cut` (§4) says when `data` is exactly that long.
+
+Each of these makes its request with its own operation and menu; a request made with
+`Request::new` for one holds none of its values, and is refused as `Policy(TargetMissing)`,
+nothing sent. The policy must allow the operation (§2).
+
+`DiagnosticDuration::new` takes 1 to 60 whole seconds and `BandwidthDuration::new` 1 to 30;
+each refuses any other duration with a `ConfigError` (§7), never clamping or rounding it, and
+each is 10 seconds by default. The crate writes it as `<n>s`. A duration raised beyond what
+`Timeouts::per_request` covers needs that limit raised too. `AddressRange::new` takes two IPv4
+addresses joined by `-`, or an IPv4 address, `/` and a prefix length of 0 to 32 without leading
+zeros, and the crate writes it after `address-range=` without quotes. `Url::new` takes `http://`
+or `https://`, a host — a DNS name in the form `Address::new` takes, an IPv4 address, or an IPv6
+address in `[` `]` — with an optional port of 1 to 65535, and a path that begins with `/` and
+holds only `A–Z a–z 0–9 - . _ ~ /`, or none; a query (`?`), `&`, a `%` escape, a user name or a
+password (`@`), a space and every other character are refused. Each refuses with a `ConfigError`
+that does not quote the value.
+
 **Wake-on-LAN**, `Operation::Wol`, is the one operation of `Menu::ToolWol`, a command without a
 menu of its own, and a diagnostic (COMMANDS §4): `/tool wol mac=<MAC> interface="<name>"`, the
 MAC address after `mac=`, the interface a `Target` in double quotes. It sends one wake-on-LAN
@@ -911,14 +1049,15 @@ only, at read-only; the policy must allow it by name (§2), and no named filter 
 is a secret field of `/log`, redacted unless the policy shows the menu's secrets.
 
 **`class`** says what an operation does to the device (COMMANDS §2): `Class::Reads` for
-listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic` for `ping` and `wol`;
+listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic`, which
+makes the device send or receive traffic, for the diagnostics — `ping`, `traceroute`, `torch`,
+`ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`;
 `Class::ChangesState` for `reset-counters`. `Class::TakesDeviceAway` has no operation today.
 `ChangesState` and `TakesDeviceAway` are actions, and need the writing level; `Reads` and
 `SendsTraffic` need read-only.
 
-`Operation` holds these operations today, none with an argument but its target and, for
-`ping`, its count, for `wol`, its MAC address; a write goes
-through `Session::write` (§5), not an operation:
+`Operation` holds these operations today, none with an argument but the checked values its
+request constructor gives it; a write goes through `Session::write` (§5), not an operation:
 
 ```rust,compile_fail,E0599
 let op = mikrotik_gate::Operation::Set;
@@ -1156,16 +1295,28 @@ The parser is crate-internal. It reads:
   its first token is a field name and `=`, which fails the reply — and a further `;;;` line adds
   a line to it, joined by a line feed;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
-  optional `;;;` comment line;
+  optional `;;;` comment line. For an operation the device redraws, `bandwidth-test`, it is read
+  as frames: a field name the frame already holds begins a new frame, each frame is read as
+  strictly as one record, and the reply is the last frame;
+- **the fetched form**, for `fetch` — the properties form as frames, whose last frame holds
+  `status`, `downloaded` and `data`; a last frame without one of them fails the reply;
 - **the count form** — exactly one line holding a non-negative whole number in ASCII digits, no
   greater than `u64` holds, nothing before or after it;
-- **the table form** — a header line of exactly the column names the catalogue expects for the
-  operation, then one row per line, then an optional last line of `name=value` pairs, the
-  summary. A run of text in a row — the characters between spaces — belongs to the column whose
-  name it overlaps in the header line, since the device aligns some columns to the right; the
-  last column takes the rest of the row, spaces included, trailing spaces removed. Another
-  header, a second header line, a blank line, a run that overlaps no column's name or more than
-  one, two runs in one column, or a field twice in the summary fails the reply;
+- **the table form** — for `ping`, a header line of exactly the column names the catalogue
+  expects, with no `Columns:` line; for `traceroute`, `torch` and the scans, an optional
+  `Columns: NAME, NAME` line, then a header line of names from the catalogue's list for the
+  operation, in its order, equal to the `Columns:` line but for `#`, which that line leaves out.
+  Then one row per line, then an optional last line of `name=value` pairs, the summary. A run of
+  text in a row — the characters between spaces — belongs to the column whose name it overlaps in
+  the header line, since the device aligns some columns to the right; runs one after another in
+  one column are its value, the spaces between them included (`2000 (btserv)`), and the last
+  column takes the rest of the row, spaces included, trailing spaces removed. For `traceroute`,
+  `torch` and the scans, which the device redraws while they run, a `Columns:` line or a header
+  line begins a new frame; each frame is read as strictly as one table, and the reply is the last
+  frame. Another header, a header that differs from its `Columns:` line, a `Columns:` line not
+  in its form or with no header after it, a second header line for `ping`, a blank line, a run
+  that overlaps no column's name or more than one, or one left of the run before it, or a field
+  twice in the summary fails the reply;
 - **the empty form** — an action's success, and `wol`'s: no output at all, read as a reply with
   no records.
   Any output, a line end alone included, fails the reply;
@@ -1404,11 +1555,14 @@ no value is ever in it.
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
-`HostKey::fingerprint_only`, `Target::new`, `Address::new`, `MacAddress::new`, `Count::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
+`HostKey::fingerprint_only`, `Target::new`, `Address::new`, `MacAddress::new`, `Count::new`,
+`DiagnosticDuration::new`, `BandwidthDuration::new`, `AddressRange::new`, `Url::new`,
+`ConnectOptions::validate` and `Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
 It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
 parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
-echoes a fingerprint, a pin, a password, a target value, an address or a MAC address; it may name a key type, an algorithm name or a
+echoes a fingerprint, a pin, a password, a target value, an address, an address range, a URL or a
+MAC address; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s

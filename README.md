@@ -100,12 +100,20 @@ It does:
 - count the records of `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, which is
   counted only and never listed, an operation the policy allows by name for each menu;
 - ping an address, an IPv4 or IPv6 address or a DNS name checked when it is made and written in
-  double quotes, 1 to 100 times (4 unless the program says otherwise), the diagnostic `ping`
+  double quotes, 1 to 100 times (5 unless the program says otherwise), the diagnostic `ping`
   (`/tool/ping` on v7, `/ping` on v6), which the policy allows by name; each reply row is a
   record, and the summary line a record of its own;
 - send one wake-on-LAN packet, the diagnostic `wol` (`/tool/wol`), to a MAC address checked when
   it is made, on an interface the program must name, which the policy allows by name; the
   device's success, no output at all, is a reply with no records;
+- run the other diagnostics under `/tool`, each allowed by name and each bounded by a value
+  checked when it is made: `traceroute` to an address for 1 to 100 rounds; `torch`, `mac-scan`
+  and `ip-scan` — over an address range of two IPv4 addresses or a prefix — on an interface for
+  1 to 60 seconds; `bandwidth-test` to a server that asks no login for 1 to 30 seconds, TCP and
+  receiving unless the program says otherwise; and `fetch` of an `http` or `https` URL into the
+  reply, never to a file, the certificate checked unless the program turns it off, saying when
+  the body may be cut. Output the device redraws while it runs is read as frames, and the reply
+  is the last;
 - reset an interface's counters, the action `reset-counters` on `/interface`, named by a target
   value checked when it is made and written in double quotes, which the policy allows by name,
   and only at the writing level; the device's success, no output at all, is a reply with no
@@ -177,7 +185,8 @@ crate assumes RouterOS v7 works with the default, `modern`. A device that needs 
 text.
 
 Use a RouterOS account with only the `ssh` and `read` policies, which the crate assumes suffice,
-`test` as well to run `ping`, `write` for actions that change state, such as `reset-counters`,
+`test` as well to run `ping` and `traceroute`, `sniff` to run `torch`, `write` for actions that
+change state, such as `reset-counters`,
 and no SSH key of its own. The
 walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
 session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9

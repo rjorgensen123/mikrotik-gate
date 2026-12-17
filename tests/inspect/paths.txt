@@ -45,6 +45,12 @@
 6 /interface/vpls
 6 /system/resource/irq
 6 /tool/wol
+6 /tool/traceroute
+6 /tool/torch
+6 /tool/ip-scan
+6 /tool/mac-scan
+6 /tool/bandwidth-test
+6 /tool/fetch
 6 /user
 6 /user/group
 6 /user/ssh-keys
@@ -102,6 +108,12 @@
 7 /interface/macsec
 7 /system/resource/irq
 7 /tool/wol
+7 /tool/traceroute
+7 /tool/torch
+7 /tool/ip-scan
+7 /tool/mac-scan
+7 /tool/bandwidth-test
+7 /tool/fetch
 7 /user
 7 /user/group
 7 /user/ssh-keys
