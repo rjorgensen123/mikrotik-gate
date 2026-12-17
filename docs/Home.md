@@ -51,6 +51,8 @@ where a device's identity, model, interfaces, bonding and addresses are found in
 
 The guide is [`Usage.md`](Usage.md); the policy rules are in [`Filter.md`](Filter.md); the exact
 surface is in [`API.md`](API.md); independent reviews are recorded in [`Reviews.md`](Reviews.md).
+Functional sketches of how the crate works, seen from the outside, are in
+[`sketches/`](sketches/README.md).
 
 ## What it does not do
 
