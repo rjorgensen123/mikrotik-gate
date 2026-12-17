@@ -52,7 +52,7 @@ pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
-pub use reply::{Field, Flag, Record, Records, Reply, Value};
+pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
@@ -98,7 +98,7 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
-`Recovery`, `Dropped` and `Request` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
+`Recovery`, `Dropped`, `Absence` and `Request` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
 `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`).
 `Policy`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
 `HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
@@ -126,7 +126,7 @@ pub enum Menu {
     IpAddress, Ipv6Address, Radius, SnmpCommunity, SystemNtpKey, SystemLicense,
     SystemPackage, SystemDeviceMode, SystemHistory, Log,
     InterfaceBridgeHost, InterfaceBridgeVlan, IpArp, IpRoute, Ipv6Route, IpNeighbor,
-    RoutingOspfNeighbor,
+    RoutingOspfNeighbor, RoutingBgpSession,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -201,6 +201,7 @@ impl Display for Branch;
 | `Ipv6Route` | `/ipv6/route` | allowable | `List` | `ipv6` | no |
 | `IpNeighbor` | `/ip/neighbor` | allowable | `List` | — | no |
 | `RoutingOspfNeighbor` | `/routing/ospf/neighbor` | allowable | `List` | — | no |
+| `RoutingBgpSession` | v7 `/routing/bgp/session`; v6 `/routing/bgp/peer` | allowable | `List` | — | v7 no; v6 yes (`tcp-md5-key`) |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -217,15 +218,24 @@ release. A policy names it or the exact menus, never `ALL`, which holds the floo
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
 secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
-so are the status and configuration menus from `SystemPackage` to `RoutingOspfNeighbor`;
+so are the status and configuration menus from `SystemPackage` to `RoutingBgpSession`;
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
 
 **`command`** is the exact line the crate sends: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
-`/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7.
-Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
+`/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7,
+but for a menu whose entry differs by major version (below). Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
 menu is refused before its command is used; the open policy reads it.
+
+**An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
+entry holds one for each major version, each classified on its own, and the menu is the same
+`Menu` value. `RoutingBgpSession` is one: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6.
+A session sends the command of the entry for the major version it read at open (§5); `path`,
+`shape`, `may_be_absent`, `secret_fields`, `is_secret_bearing`, `ordinary_fields`, `command` and
+`Display` describe the v7 entry. The v6 entry's secret field is on `SENSITIVE_FIELDS` under its
+own path (`/routing/bgp/peer` `tcp-md5-key`), and it lists no ordinary fields, so every other
+field there is unknown, and redacted.
 
 ---
 
@@ -250,7 +260,7 @@ impl Policy {
     pub fn allowed(&self) -> Vec<Menu>;          // named and covered by branches
     pub fn allows(&self, menu: Menu) -> bool;
     pub fn decide(&self, menu: Menu) -> Decision;
-    pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError>;
+    pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError>; // no major version
     pub fn describe(&self) -> String;
 }
 
@@ -307,7 +317,11 @@ empty for every menu.
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
 filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
 `request_refused` — and otherwise an `Authorized` (§5) holding the menu's command, whether its
-secrets are shown, and what the policy selects in it. It is the only way to obtain a command for a menu.
+secrets are shown, and what the policy selects in it. It is the only public way to obtain a
+command for a menu; the session asks the policy the same way, with the device's major version.
+It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
+once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
+`request_refused`. A session judges such a menu by the major version it read at open.
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
@@ -355,7 +369,9 @@ their menus, and `community` is not a hint. The SNMP v3 `authentication-password
 
 ```rust
 #[non_exhaustive]
-pub enum Reply { Records(Records), Absent(Menu) }
+pub enum Reply { Records(Records), Absent(Menu, Absence) }
+#[non_exhaustive]
+pub enum Absence { Device, Version(u32) } // why: the device answered so, or the major version
 impl Reply {
     pub fn menu(&self) -> Menu;
     pub fn records(&self) -> Option<&Records>; // None when absent
@@ -412,8 +428,10 @@ A value is the device's bytes once the output form's quoting and escaping is und
 other conversion. A field the device did not give is absent from the record; an empty value is
 `Value::Bytes(vec![])`. A `Single` menu gives exactly one record, with no flags; a `;;;` line
 before its first property is the record's comment (`/system routerboard print` after a firmware
-upgrade). `Absent` is returned only when the whole output is the device's `bad command name`
-error and it names exactly one of the menu's `may_be_absent` words.
+upgrade). `Absent` is returned in two cases, and says which. `Absence::Device`: the whole output is
+the device's `bad command name` error and it names exactly one of the menu's `may_be_absent`
+words. `Absence::Version(major)`: the catalogue holds no entry for the menu on the device's major
+version, `major` (§1); nothing was sent.
 
 ---
 
@@ -458,7 +476,7 @@ impl Session<russh_transport::RusshTransport> {
 pub struct Facts { /* private */ }
 impl Facts {
     pub fn version(&self) -> &str;            // as the device wrote it: "7.16.2 (stable)"
-    pub fn major(&self) -> Option<u32>;
+    pub fn major(&self) -> Option<u32>;       // chooses a menu's entry where v6 and v7 differ
     pub fn host_key(&self) -> Option<&HostKey>;  // the key the device presented, typed
     pub fn extra_algorithms(&self) -> &[ExtraAlgorithm];
 }
@@ -475,8 +493,11 @@ impl Facts {
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
   `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
-  allow `Policy(NotAllowed)`, and the transport is not touched. Then the transport runs
-  `Authorized::command`, and `Authorized::read` reads the output:
+  allow `Policy(NotAllowed)`, and the transport is not touched. Then the menu's entry is the one
+  for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
+  `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
+  when `major()` is `None` is `Policy(MajorVersionUnknown)`; in both the transport is not touched.
+  Then the transport runs `Authorized::command`, and `Authorized::read` reads the output:
   0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`
      with the authorization's menu, before anything of it is read: one menu's output is never
      read, nor its secrets shown, under another menu's policy;
@@ -484,7 +505,7 @@ impl Facts {
      form only) and what was dropped;
   2. `OutputEnd::Overflow`, or more than `MAX_OUTPUT_BYTES` → `Protocol`, everything dropped;
   3. output on both standard output and standard error → `Protocol`;
-  4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` when it is
+  4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` with `Absence::Device` when it is
      `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words; otherwise
      `Device` with the line;
   5. anything else on standard error → `Protocol`;
@@ -791,6 +812,7 @@ pub enum PolicyError {
     RefusedByFloor(Menu),
     NotAllowed(Menu),
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
+    MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
 }
 
 #[non_exhaustive]

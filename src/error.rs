@@ -76,6 +76,12 @@ pub enum PolicyError {
     /// output of its own command, so one menu's output is never read, nor its secrets
     /// shown, under another menu's policy. Nothing of the output was read.
     OutputOfAnotherCommand(Menu),
+    /// A request for a menu whose entry differs by major version, when the major version is
+    /// not known: the version the session read at open does not begin with it
+    /// ([`Facts::major`](crate::Facts::major) is `None`), or the request was authorized
+    /// outside a session, by [`Policy::authorize`](crate::Policy::authorize). Nothing was
+    /// sent: one version's command is never sent to a device of the other.
+    MajorVersionUnknown(Menu),
 }
 
 impl fmt::Display for PolicyError {
@@ -137,6 +143,13 @@ impl fmt::Display for PolicyError {
                 "the read of {menu} was handed the output of another command, and refused \
                  it; nothing of the output was read — hand each authorization the output of \
                  its own command"
+            ),
+            PolicyError::MajorVersionUnknown(menu) => write!(
+                f,
+                "the entry of {menu} differs between v6 and v7, and the device's major version \
+                 is not known: the version the session read at open does not begin with it, or \
+                 the request was authorized outside a session; nothing was sent — read the menu \
+                 through a session, and report the device's version if the session gave this"
             ),
         }
     }

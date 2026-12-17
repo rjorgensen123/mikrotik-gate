@@ -17,6 +17,12 @@
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]).
 //!
+//! Where a menu's path or output form differs between v6 and v7, its entry holds one for
+//! each major version, and the menu is the same typed value to the consumer. A session
+//! chooses by the major version it read at open
+//! ([`Facts::major`](crate::Facts::major)); the methods of [`Menu`] describe the v7
+//! entry of such a menu. [`Menu::RoutingBgpSession`] is one.
+//!
 //! [`Branch`] names a part of the menu tree a policy can allow as a whole.
 
 use std::fmt;
@@ -97,6 +103,10 @@ pub enum Menu {
     IpNeighbor,
     /// `/routing/ospf/neighbor` — the OSPF neighbours.
     RoutingOspfNeighbor,
+    /// BGP sessions: the BGP peers and the state of each session. Its entry differs by
+    /// major version: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, where it is
+    /// secret-bearing (`tcp-md5-key`). The methods of [`Menu`] describe the v7 entry.
+    RoutingBgpSession,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -140,14 +150,140 @@ pub enum MenuClass {
     Floor(&'static str),
 }
 
-/// One catalogue entry.
-struct Entry {
-    menu: Menu,
+/// What a catalogue entry holds for one major version, or for v6 and v7 alike: the path,
+/// the shape, the path words an absent menu's error may name, and the known ordinary
+/// fields.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Variant {
     path: &'static str,
-    class: MenuClass,
     shape: Shape,
     may_be_absent: &'static [&'static str],
     ordinary: &'static [&'static str],
+}
+
+impl Variant {
+    /// The path, with slashes.
+    pub(crate) fn path(&self) -> &'static str {
+        self.path
+    }
+
+    /// Whether it holds a list of records or exactly one.
+    pub(crate) fn shape(&self) -> Shape {
+        self.shape
+    }
+
+    /// The path words whose `bad command name <word>` error means the menu is missing.
+    pub(crate) fn may_be_absent(&self) -> &'static [&'static str] {
+        self.may_be_absent
+    }
+
+    /// The fields the crate knows and classifies as ordinary.
+    pub(crate) fn ordinary_fields(&self) -> &'static [&'static str] {
+        self.ordinary
+    }
+
+    /// The fields that carry secrets, from [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS)
+    /// by the path.
+    pub(crate) fn secret_fields(&self) -> Vec<&'static str> {
+        crate::redact::SENSITIVE_FIELDS
+            .iter()
+            .filter(|s| s.menu == self.path)
+            .map(|s| s.field)
+            .collect()
+    }
+
+    /// Whether the path holds any field from the sensitive list.
+    pub(crate) fn is_secret_bearing(&self) -> bool {
+        crate::redact::SENSITIVE_FIELDS
+            .iter()
+            .any(|s| s.menu == self.path)
+    }
+
+    /// The command line that reads it: the path with spaces, and the fixed words of the
+    /// read and the output form.
+    pub(crate) fn command(&self) -> String {
+        let words = self.path.trim_start_matches('/').replace('/', " ");
+        match self.shape {
+            Shape::List => format!("/{words} print detail without-paging"),
+            Shape::Single => format!("/{words} print"),
+        }
+    }
+}
+
+/// The variants of an entry: one for v6 and v7 alike, or one per major version, `None`
+/// where the menu does not exist on that version.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Variants {
+    /// The same on v6 and v7.
+    Same(Variant),
+    /// One for each major version.
+    PerMajor {
+        /// The v6 variant; `None` when the menu does not exist on v6.
+        v6: Option<Variant>,
+        /// The v7 variant; `None` when the menu does not exist on v7.
+        v7: Option<Variant>,
+    },
+}
+
+/// Why no variant of an entry can be chosen for a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoVariant {
+    /// The catalogue holds no variant of the menu for this major version.
+    NotOnMajor(u32),
+    /// The entry differs by major version, and the major version is not known.
+    MajorUnknown,
+}
+
+impl Variants {
+    /// The variant for a device of major version `major` (`None` when it is not known):
+    /// the one variant of an entry that is the same on v6 and v7, whatever `major` is;
+    /// for an entry that differs by major version, the one for `major` when the entry
+    /// holds one. No other version's variant is ever chosen in its place.
+    pub(crate) fn on(&'static self, major: Option<u32>) -> Result<&'static Variant, NoVariant> {
+        match self {
+            Variants::Same(variant) => Ok(variant),
+            Variants::PerMajor { v6, v7 } => {
+                let major = major.ok_or(NoVariant::MajorUnknown)?;
+                let held = match major {
+                    6 => v6.as_ref(),
+                    7 => v7.as_ref(),
+                    _ => None,
+                };
+                held.ok_or(NoVariant::NotOnMajor(major))
+            }
+        }
+    }
+
+    /// Every variant the entry holds: the one, or one for each major version the menu
+    /// exists on.
+    pub(crate) fn each(&self) -> impl Iterator<Item = &Variant> {
+        let (first, second) = match self {
+            Variants::Same(variant) => (Some(variant), None),
+            Variants::PerMajor { v6, v7 } => (v6.as_ref(), v7.as_ref()),
+        };
+        first.into_iter().chain(second)
+    }
+
+    /// The variant the methods of [`Menu`] describe: the one variant, or for an entry
+    /// that differs by major version the v7 one, and the v6 one when it has no v7.
+    fn described(&self) -> &Variant {
+        // Every entry holds at least one variant; the test
+        // `commands_use_spaces_and_the_fixed_words` holds that, for every menu.
+        match self {
+            Variants::Same(variant) => variant,
+            Variants::PerMajor { v6, v7 } => v7
+                .as_ref()
+                .or(v6.as_ref())
+                .expect("every catalogue entry holds a variant"),
+        }
+    }
+}
+
+/// One catalogue entry.
+struct Entry {
+    menu: Menu,
+    class: MenuClass,
+    variants: Variants,
 }
 
 const ACCOUNTS: &str = "the device's own access control: passwords, the keys that log in, and \
@@ -616,6 +752,94 @@ const OSPF_NEIGHBOR_FIELDS: &[&str] = &[
     "timeout",
 ];
 
+/// The read-only fields of `/routing/bgp/session` (v7) in MikroTik's manual, all ordinary.
+const BGP_SESSION_FIELDS: &[&str] = &[
+    "name",
+    "instance",
+    "remote.address",
+    "remote.port",
+    "remote.as",
+    "remote.id",
+    "remote.refused-cap-opt",
+    "remote.capabilities",
+    "remote.afi",
+    "remote.hold-time",
+    "remote.messages",
+    "remote.bytes",
+    "remote.gr-restart",
+    "remote.gr-time",
+    "remote.gr-afi",
+    "remote.gr-afi-fwp",
+    "remote.eor",
+    "remote.role",
+    "local.role",
+    "local.address",
+    "local.port",
+    "local.as",
+    "local.id",
+    "local.cluster-id",
+    "local.capabilities",
+    "local.afi",
+    "local.messages",
+    "local.bytes",
+    "local.eor",
+    "output.affinity",
+    "output.procid",
+    "output.filter-select",
+    "output.filter-chain",
+    "output.network",
+    "output.add-path",
+    "output.remove-private-as",
+    "output.default-originate",
+    "output.default-prepend",
+    "output.no-client-to-client-reflection",
+    "output.no-early-cut",
+    "output.keep-sent-attributes",
+    "output.last-notification",
+    "input.affinity",
+    "input.procid",
+    "input.filter",
+    "input.allow-as",
+    "input.as-override",
+    "input.ignore-as-path-len",
+    "input.limit-process-routes",
+    "input.add-path",
+    "input.last-notification",
+    "vrf",
+    "ibgp",
+    "ebgp",
+    "limit-exceeded",
+    "stopped",
+    "routing-table",
+    "nexthop-choice",
+    "cisco-vpls-nlri-len-fmt",
+    "multihop",
+    "hold-time",
+    "keepalive-time",
+    "use-bfd",
+    "uptime",
+    "last-started",
+    "last-stopped",
+    "save-to",
+    "prefix-count",
+    "keepalive-timer",
+    "restart-timer",
+];
+
+pub(crate) const fn variant(
+    path: &'static str,
+    shape: Shape,
+    may_be_absent: &'static [&'static str],
+    ordinary: &'static [&'static str],
+) -> Variant {
+    Variant {
+        path,
+        shape,
+        may_be_absent,
+        ordinary,
+    }
+}
+
 const fn allowable(
     menu: Menu,
     path: &'static str,
@@ -625,22 +849,25 @@ const fn allowable(
 ) -> Entry {
     Entry {
         menu,
-        path,
         class: MenuClass::Allowable,
-        shape,
-        may_be_absent,
-        ordinary,
+        variants: Variants::Same(variant(path, shape, may_be_absent, ordinary)),
+    }
+}
+
+/// An allowable entry that differs by major version.
+const fn allowable_per_major(menu: Menu, v6: Option<Variant>, v7: Option<Variant>) -> Entry {
+    Entry {
+        menu,
+        class: MenuClass::Allowable,
+        variants: Variants::PerMajor { v6, v7 },
     }
 }
 
 const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
     Entry {
         menu,
-        path,
         class: MenuClass::Floor(reason),
-        shape: Shape::List,
-        may_be_absent: &[],
-        ordinary: &[],
+        variants: Variants::Same(variant(path, Shape::List, &[], &[])),
     }
 }
 
@@ -810,6 +1037,18 @@ const CATALOGUE: &[Entry] = &[
         &[],
         OSPF_NEIGHBOR_FIELDS,
     ),
+    // The fields of `/routing/bgp/peer` on v6 are not listed: every field there is
+    // unknown, and redacted, since the path is secret-bearing.
+    allowable_per_major(
+        Menu::RoutingBgpSession,
+        Some(variant("/routing/bgp/peer", Shape::List, &[], &[])),
+        Some(variant(
+            "/routing/bgp/session",
+            Shape::List,
+            &[],
+            BGP_SESSION_FIELDS,
+        )),
+    ),
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -876,6 +1115,7 @@ impl Menu {
         Menu::Ipv6Route,
         Menu::IpNeighbor,
         Menu::RoutingOspfNeighbor,
+        Menu::RoutingBgpSession,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -931,9 +1171,20 @@ impl Menu {
             .expect("every menu has a catalogue entry")
     }
 
-    /// The menu path, with slashes: `/ip/address`.
+    /// The variants of the menu's entry.
+    pub(crate) fn variants(self) -> &'static Variants {
+        &self.entry().variants
+    }
+
+    /// The variant the methods below describe.
+    fn described(self) -> &'static Variant {
+        self.entry().variants.described()
+    }
+
+    /// The menu path, with slashes: `/ip/address`. For a menu whose entry differs by
+    /// major version, the v7 path.
     pub fn path(self) -> &'static str {
-        self.entry().path
+        self.described().path()
     }
 
     /// Whether the menu is allowable or under the floor.
@@ -956,41 +1207,36 @@ impl Menu {
 
     /// Whether the menu holds a list of records or exactly one.
     pub fn shape(self) -> Shape {
-        self.entry().shape
+        self.described().shape()
     }
 
     /// The path words whose `bad command name <word>` error means the menu is missing on
     /// that version or platform: `routerboard` for `/system/routerboard`; `ipv6` and
     /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
     /// `key` for `/system/ntp/key`; `device-mode` for `/system/device-mode`; `ipv6` for
-    /// `/ipv6/route`. Empty for every other menu: no other menu can give the absent outcome.
+    /// `/ipv6/route`. Empty for every other menu: no other menu can give the absent outcome
+    /// from the device's error.
     pub fn may_be_absent(self) -> &'static [&'static str] {
-        self.entry().may_be_absent
+        self.described().may_be_absent()
     }
 
     /// The menu's fields that carry secrets, from
     /// [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS).
     pub fn secret_fields(self) -> Vec<&'static str> {
-        crate::redact::SENSITIVE_FIELDS
-            .iter()
-            .filter(|s| s.menu == self.path())
-            .map(|s| s.field)
-            .collect()
+        self.described().secret_fields()
     }
 
     /// Whether the menu holds any field from the sensitive list. In a secret-bearing
     /// menu every unknown field is redacted.
     pub fn is_secret_bearing(self) -> bool {
-        crate::redact::SENSITIVE_FIELDS
-            .iter()
-            .any(|s| s.menu == self.path())
+        self.described().is_secret_bearing()
     }
 
     /// The menu's fields the crate knows and classifies as ordinary — names that only
     /// sound secret among them. A field that is neither here nor in
     /// [`secret_fields`](Self::secret_fields) is unknown.
     pub fn ordinary_fields(self) -> &'static [&'static str] {
-        self.entry().ordinary
+        self.described().ordinary_fields()
     }
 
     /// The command the crate sends to read the menu, exactly as it is sent; `Some` for
@@ -1000,13 +1246,11 @@ impl Menu {
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
-    /// one line, and the same on v6 and v7.
+    /// one line, and the same on v6 and v7 — but for a menu whose entry differs by major
+    /// version, where it is the v7 command, and a session sends the one for the major
+    /// version it read at open.
     pub fn command(self) -> Option<String> {
-        let words = self.path().trim_start_matches('/').replace('/', " ");
-        Some(match self.shape() {
-            Shape::List => format!("/{words} print detail without-paging"),
-            Shape::Single => format!("/{words} print"),
-        })
+        Some(self.described().command())
     }
 }
 

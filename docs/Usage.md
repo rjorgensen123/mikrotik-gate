@@ -87,8 +87,10 @@ outside the inventory, for an application that needs them: `/radius` and `/snmp/
 (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are shown as
 configuration; and the status and configuration menus `/system/package`, `/system/device-mode`,
 `/system/history`, `/log`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`,
-`/ip/route`, `/ipv6/route`, `/ip/neighbor` and `/routing/ospf/neighbor`, of which
-`/system/history` (`action`, `undo`, `redo`) and `/log` (`message`, free text) hold secrets. The
+`/ip/route`, `/ipv6/route`, `/ip/neighbor`, `/routing/ospf/neighbor` and the BGP sessions
+(`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
+sending the one for the device's major version), of which `/system/history` (`action`, `undo`,
+`redo`), `/log` (`message`, free text) and `/routing/bgp/peer` (`tcp-md5-key`) hold secrets. The
 inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
 and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
 
@@ -249,7 +251,9 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 - **Absent is not empty.** `/system/routerboard` on a v7 CHR or x86, `/ipv6/address` on a v6
   without the IPv6 package, `/system/ntp/key` where the device has no NTP keys menu,
   `/system/device-mode` on v6, and `/ipv6/route` without the IPv6 package give
-  `Reply::Absent(menu)`. An empty menu is `Reply::Records` with no
+  `Reply::Absent(menu, Absence::Device)`: the device answered so. A menu the catalogue does not
+  hold for the device's major version gives `Reply::Absent(menu, Absence::Version(major))`, and
+  nothing is sent. An empty menu is `Reply::Records` with no
   records.
 - **Secrets are redacted** unless the policy shows them for that menu: the field keeps its name
   and place, its value is `Value::Redacted`. `unknown_fields()` lists fields the catalogue does

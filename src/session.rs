@@ -16,13 +16,13 @@
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
 
-use crate::catalogue::{Menu, Shape};
+use crate::catalogue::{Menu, Shape, Variant};
 use crate::error::{
     DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
 };
 use crate::parse::{self, RawRecord};
-use crate::policy::{Policy, Selection};
-use crate::reply::{Record, Records, Reply};
+use crate::policy::{Judged, Policy, Selection};
+use crate::reply::{Absence, Record, Records, Reply};
 use crate::transport::{
     Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, Transport,
 };
@@ -47,8 +47,9 @@ impl Facts {
     }
 
     /// The major version, read from the digits the version begins with: 6 or 7. `None`
-    /// when it does not begin with digits. The commands the crate builds are the same on
-    /// v6 and v7, so the crate itself does not use it.
+    /// when it does not begin with digits. The session chooses by it the catalogue entry of
+    /// a menu whose entry differs by major version; for such a menu, `None` means the
+    /// request fails with [`PolicyError::MajorVersionUnknown`], and nothing is sent.
     pub fn major(&self) -> Option<u32> {
         let digits: String = self
             .version
@@ -118,9 +119,10 @@ impl Request {
 }
 
 /// A request the policy has allowed: the menu, whether its secrets are shown, what the
-/// policy selects in it, and the one command the crate built for it. [`Policy::authorize`] is the only way to obtain
-/// one, so a command for a menu exists only once the policy has said yes; it cannot be
-/// built outside the crate:
+/// policy selects in it, and the one command the crate built for it. Only the policy
+/// makes one — [`Policy::authorize`], or the session for the device's major version — so a
+/// command for a menu exists only once the policy has said yes; it cannot be built outside
+/// the crate:
 ///
 /// ```compile_fail,E0451
 /// use mikrotik_gate::{Authorized, Menu};
@@ -129,21 +131,25 @@ impl Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authorized {
     menu: Menu,
+    variant: &'static Variant,
     show_secrets: bool,
     command: Command,
     selection: Selection,
 }
 
 impl Authorized {
-    /// Called by [`Policy::authorize`] once the policy has allowed `menu`.
+    /// Called by [`Policy::authorize`] once the policy has allowed `menu`, with `variant`,
+    /// the catalogue entry for the device's major version, whose command `command` is.
     pub(crate) fn new(
         menu: Menu,
+        variant: &'static Variant,
         show_secrets: bool,
         command: Command,
         selection: Selection,
     ) -> Authorized {
         Authorized {
             menu,
+            variant,
             show_secrets,
             command,
             selection,
@@ -179,8 +185,8 @@ impl Authorized {
     /// 2. [`OutputEnd::Overflow`], or more than [`MAX_OUTPUT_BYTES`], is a
     ///    [`GateError::Protocol`] with everything dropped;
     /// 3. output on both standard output and standard error is a `Protocol` error;
-    /// 4. one of the console's error lines is [`Reply::Absent`] when it is
-    ///    `bad command name <word>` and `<word>` is exactly one of the menu's
+    /// 4. one of the console's error lines is [`Reply::Absent`] with [`Absence::Device`]
+    ///    when it is `bad command name <word>` and `<word>` is exactly one of the menu's
     ///    [`may_be_absent`](Menu::may_be_absent) words, and a [`GateError::Device`]
     ///    otherwise;
     /// 5. anything else on standard error is a `Protocol` error;
@@ -197,20 +203,26 @@ impl Authorized {
         if output.command != self.command {
             return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
         }
-        let reply =
-            interpret(menu, output, self.show_secrets, &self.selection).inspect_err(|e| {
-                if let GateError::Protocol(p) = e {
-                    tracing::debug!(
-                        event = "reply_not_understood",
-                        menu = %menu,
-                        detail = %p.detail,
-                        shape = p.shape.as_deref().unwrap_or(""),
-                        "the device's output could not be read; the shape holds no values"
-                    );
-                }
-            })?;
+        let reply = interpret(
+            menu,
+            self.variant,
+            output,
+            self.show_secrets,
+            &self.selection,
+        )
+        .inspect_err(|e| {
+            if let GateError::Protocol(p) = e {
+                tracing::debug!(
+                    event = "reply_not_understood",
+                    menu = %menu,
+                    detail = %p.detail,
+                    shape = p.shape.as_deref().unwrap_or(""),
+                    "the device's output could not be read; the shape holds no values"
+                );
+            }
+        })?;
         match &reply {
-            Reply::Absent(_) => {
+            Reply::Absent(..) => {
                 tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
             }
             Reply::Records(records) => {
@@ -287,10 +299,18 @@ impl<T: Transport> Session<T> {
 
     /// Run `request`, if the policy allows it. The policy is asked first
     /// ([`Policy::authorize`]); a refusal returns before the transport is touched, so
-    /// nothing is sent. The transport then runs the one command the authorization holds,
-    /// and [`Authorized::read`] reads what came back.
+    /// nothing is sent. The catalogue entry is then the one for the major version read at
+    /// open ([`Facts::major`]): for a menu the catalogue does not hold on that version the
+    /// reply is [`Reply::Absent`] with [`Absence::Version`], and nothing is sent; for a menu
+    /// whose entry differs by major version, when the major version is not known, the
+    /// request fails with [`PolicyError::MajorVersionUnknown`], and nothing is sent. The
+    /// transport then runs the one command the authorization holds, and
+    /// [`Authorized::read`] reads what came back.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
-        let authorized = self.policy.authorize(request)?;
+        let authorized = match self.policy.authorize_on(request, self.facts.major())? {
+            Judged::Send(authorized) => authorized,
+            Judged::Absent(reply) => return Ok(reply),
+        };
         let menu = authorized.menu();
         tracing::debug!(event = "request_sent", menu = %menu, "request sent");
         let output = self
@@ -347,10 +367,10 @@ fn whole(len: usize) -> Option<Dropped> {
     (len > 0).then_some(Dropped { at: 0, len })
 }
 
-/// The records `raw` gives under `selection` (SPEC §6.9), redacted for `menu`: the
+/// The records `raw` gives under `selection` (SPEC §6.9), redacted for `variant`: the
 /// records it keeps, narrowed to the fields it reads, then redacted.
 fn redact_all(
-    menu: Menu,
+    variant: &Variant,
     raw: Vec<RawRecord>,
     show_secrets: bool,
     selection: &Selection,
@@ -358,7 +378,7 @@ fn redact_all(
     selection
         .apply(raw)
         .into_iter()
-        .map(|r| Record::redacted(menu, r, show_secrets))
+        .map(|r| Record::redacted(variant, r, show_secrets))
         .collect()
 }
 
@@ -383,23 +403,26 @@ enum Selected<'a> {
 
 /// The steps the version read and a request's read share, in order: how the output
 /// ended, the bound on output, standard output or standard error, the console's error
-/// lines, and an exit status other than 0. `menu` is `None` for the version read; with a menu, a timeout carries the
-/// complete records of what had arrived (list form only), selected under `selection` and
-/// redacted under `show_secrets`.
+/// lines, and an exit status other than 0. `menu` is `None` for the version read; with a
+/// menu and the catalogue entry read for it, a timeout carries the complete records of
+/// what had arrived (list form only), selected under `selection` and redacted under
+/// `show_secrets`.
 fn select<'a>(
     output: &'a Output,
-    menu: Option<Menu>,
+    menu: Option<(Menu, &Variant)>,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Selected<'a>, GateError> {
+    let variant = menu.map(|(_, variant)| variant);
+    let menu = menu.map(|(menu, _)| menu);
     let total = output.stdout.len() + output.stderr.len();
     match output.end {
         OutputEnd::Complete => {}
         OutputEnd::TimedOut { op, limit } => {
-            let (records, at) = match menu {
-                Some(menu) if menu.shape() == Shape::List && output.stderr.is_empty() => {
+            let (records, at) = match variant {
+                Some(variant) if variant.shape() == Shape::List && output.stderr.is_empty() => {
                     let (raw, at) = parse::parse_list_prefix(&output.stdout);
-                    (redact_all(menu, raw, show_secrets, selection), at)
+                    (redact_all(variant, raw, show_secrets, selection), at)
                 }
                 _ => (Vec::new(), 0),
             };
@@ -446,9 +469,9 @@ fn select<'a>(
         return Ok(Selected::Message(message));
     }
     if on_stderr {
-        let allow = menu.map_or_else(parse::ShapeAllow::none, |menu| parse::ShapeAllow {
-            secret_names: menu.secret_fields(),
-            secret_bearing: menu.is_secret_bearing(),
+        let allow = variant.map_or_else(parse::ShapeAllow::none, |variant| parse::ShapeAllow {
+            secret_names: variant.secret_fields(),
+            secret_bearing: variant.is_secret_bearing(),
             ..parse::ShapeAllow::none()
         });
         return Err(with_shape(
@@ -536,49 +559,51 @@ fn read_version(command: &Command, output: Output) -> Result<String, GateError> 
     }
 }
 
-/// A request's output, read through the parser and redacted: a reply, or an error that
+/// A request's output for `menu`, read through the parser by `variant`, the catalogue
+/// entry read for the device's major version, and redacted: a reply, or an error that
 /// carries only what the parser accepted.
 fn interpret(
     menu: Menu,
+    variant: &Variant,
     output: Output,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Reply, GateError> {
-    let text = match select(&output, Some(menu), show_secrets, selection)? {
+    let text = match select(&output, Some((menu, variant)), show_secrets, selection)? {
         Selected::Form(text) => text,
         Selected::Message(message) => {
             let absent = message
                 .bad_command
                 .as_deref()
-                .is_some_and(|word| menu.may_be_absent().contains(&word));
+                .is_some_and(|word| variant.may_be_absent().contains(&word));
             if absent {
-                return Ok(Reply::Absent(menu));
+                return Ok(Reply::Absent(menu, Absence::Device));
             }
             return Err(device_error(Some(menu), message));
         }
     };
-    let parsed = match menu.shape() {
+    let parsed = match variant.shape() {
         Shape::List => parse::parse_list(text),
         Shape::Single => parse::parse_single(text),
     };
     match parsed {
         Ok(parsed) => Ok(Reply::Records(Records::new(
             menu,
-            redact_all(menu, parsed.records, show_secrets, selection),
+            redact_all(variant, parsed.records, show_secrets, selection),
             parsed.legend,
         ))),
         Err(failure) => {
             // Structure shows only on the lines the parser accepted, with only the
             // catalogue's own field names for this menu and the reply's own flag letters;
             // a secret's value is redacted without its length.
-            let secrets = menu.secret_fields();
-            let mut names: Vec<&str> = menu.ordinary_fields().to_vec();
+            let secrets = variant.secret_fields();
+            let mut names: Vec<&str> = variant.ordinary_fields().to_vec();
             names.extend(&secrets);
             let allow = parse::ShapeAllow {
-                list: menu.shape() == Shape::List,
+                list: variant.shape() == Shape::List,
                 names,
                 secret_names: secrets,
-                secret_bearing: menu.is_secret_bearing(),
+                secret_bearing: variant.is_secret_bearing(),
                 starts: failure.starts,
                 stop: Some(failure.stop),
                 flags: parse::legend_letters(text),
@@ -587,7 +612,7 @@ fn interpret(
                 GateError::Protocol(ProtocolError {
                     menu: Some(menu),
                     detail: failure.reason.to_string(),
-                    records: redact_all(menu, failure.accepted, show_secrets, selection),
+                    records: redact_all(variant, failure.accepted, show_secrets, selection),
                     dropped: Some(Dropped {
                         at: failure.at,
                         len: text.len() - failure.at,
@@ -621,9 +646,10 @@ fn with_shape(
 
 #[cfg(test)]
 mod tests {
-    use super::{VERSION_COMMAND, read_version};
+    use super::{Request, VERSION_COMMAND, read_version};
     use crate::catalogue::Menu;
     use crate::error::{GateError, PolicyError};
+    use crate::policy::{Access, Judged, Policy};
     use crate::transport::{Command, Output, OutputEnd};
 
     fn version_command() -> Command {
@@ -692,5 +718,32 @@ mod tests {
                 Menu::SystemResource
             )))
         ));
+    }
+
+    /// CONSTRUCTED `/routing bgp peer print detail without-paging` output (v6): the TCP MD5
+    /// key is redacted.
+    #[test]
+    fn the_v6_bgp_peer_key_is_redacted() {
+        let policy = Policy::builder(Access::ReadOnly)
+            .allow(Menu::RoutingBgpSession)
+            .build()
+            .unwrap();
+        let authorized = match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(6))
+        {
+            Ok(Judged::Send(authorized)) => authorized,
+            other => panic!("expected a command, got {other:?}"),
+        };
+        let output = Output::new(
+            authorized.command(),
+            b" 0   name=\"peer1\" remote-address=192.0.2.1 tcp-md5-key=\"example-key\" \r\n"
+                .to_vec(),
+            Vec::new(),
+            Some(0),
+            OutputEnd::Complete,
+        );
+        let reply = authorized.read(output).unwrap();
+        let key = reply.rows()[0].field("tcp-md5-key").unwrap();
+        assert!(key.value().is_redacted() && key.is_known());
+        assert!(!format!("{reply:?}").contains("example-key"));
     }
 }

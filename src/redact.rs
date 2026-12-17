@@ -19,6 +19,8 @@
 //! **A known limit:** redaction is by field. A secret typed into a comment or another
 //! free-text field cannot be recognised by its name, and is returned.
 
+use crate::catalogue::Variant;
+
 /// One entry of the sensitive list: a field, by its exact name, in a menu, by its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -190,7 +192,7 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     // The crate's own additions (FILTER §5): the change history records changes, and a
     // change can set a secret; the log's message is free text, and a log line can quote a
     // command that sets a secret; fields that hold script source or command text can carry
-    // any secret.
+    // any secret; the v6 BGP peer's TCP MD5 key, which v7 holds in `/routing/bgp/connection`.
     s("/system/history", "action"),
     s("/system/history", "undo"),
     s("/system/history", "redo"),
@@ -206,6 +208,7 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     s("/ppp/profile", "on-down"),
     s("/ip/hotspot/user/profile", "on-login"),
     s("/ip/hotspot/user/profile", "on-logout"),
+    s("/routing/bgp/peer", "tcp-md5-key"),
 ];
 
 /// Whether `field` is on the sensitive list for the menu at `menu_path`.
@@ -234,12 +237,14 @@ pub(crate) enum Class {
     UnknownPassed,
 }
 
-pub(crate) fn classify(menu: crate::Menu, field: &str) -> Class {
-    if is_sensitive(menu.path(), field) {
+/// How `field` is classified in `variant`, the catalogue entry read for the device's major
+/// version.
+pub(crate) fn classify(variant: &Variant, field: &str) -> Class {
+    if is_sensitive(variant.path(), field) {
         Class::Secret
-    } else if menu.ordinary_fields().contains(&field) {
+    } else if variant.ordinary_fields().contains(&field) {
         Class::Ordinary
-    } else if menu.is_secret_bearing() || suggests_secret(field) {
+    } else if variant.is_secret_bearing() || suggests_secret(field) {
         Class::UnknownSuspect
     } else {
         Class::UnknownPassed

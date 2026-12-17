@@ -28,9 +28,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
-use crate::catalogue::{Branch, Menu};
+use crate::catalogue::{Branch, Menu, NoVariant, Variants};
 use crate::error::PolicyError;
 use crate::parse::RawRecord;
+use crate::reply::{Absence, Reply};
 use crate::session::{Authorized, Operation, Request};
 use crate::transport::Command;
 use crate::wire::printable;
@@ -76,6 +77,17 @@ impl Selection {
             })
             .collect()
     }
+}
+
+/// What the policy and the catalogue say about a request on one device, when the policy
+/// allows it.
+#[derive(Debug)]
+pub(crate) enum Judged {
+    /// Send the authorized command.
+    Send(Authorized),
+    /// Send nothing: the catalogue holds no entry for the menu on the device's major
+    /// version, and this is the reply.
+    Absent(Reply),
 }
 
 /// The access level a policy carries. `#[non_exhaustive]`: levels can arrive.
@@ -291,24 +303,68 @@ impl Policy {
     /// command the crate builds for the menu, whether its secrets are shown, and what the
     /// policy selects in it. This is the only way to obtain a command for a menu: a refused
     /// request has none to send.
+    ///
+    /// It knows no device, so it has no major version: a menu whose entry differs by major
+    /// version is refused, after the policy has allowed it, with
+    /// [`PolicyError::MajorVersionUnknown`]. A session authorizes such a menu by the major
+    /// version it read at open.
     pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError> {
+        match self.authorize_on(request, None)? {
+            Judged::Send(authorized) => Ok(authorized),
+            // Without a major version no menu is judged absent; were one, it is refused as
+            // a menu whose version is not known.
+            Judged::Absent(reply) => Err(PolicyError::MajorVersionUnknown(reply.menu())),
+        }
+    }
+
+    /// Judge `request` for a device of major version `major` (`None` when it is not known):
+    /// first the policy, as [`authorize`](Self::authorize) does, then the catalogue entry
+    /// for that version.
+    pub(crate) fn authorize_on(
+        &self,
+        request: Request,
+        major: Option<u32>,
+    ) -> Result<Judged, PolicyError> {
+        self.judge(request, request.menu().variants(), major)
+    }
+
+    /// [`authorize_on`](Self::authorize_on), with the entry's variants given.
+    fn judge(
+        &self,
+        request: Request,
+        variants: &'static Variants,
+        major: Option<u32>,
+    ) -> Result<Judged, PolicyError> {
         let menu = request.menu();
         let refused = |e: PolicyError| {
             tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
             e
         };
-        // Every catalogued menu has a command; under a filter `decide` refuses every floor
-        // menu, and that refusal is the last arm.
-        let (show_secrets, text) = match (self.decide(menu), menu.command()) {
-            (Decision::Send { show_secrets }, Some(text)) => (show_secrets, text),
-            (Decision::NotAllowed, _) => return Err(refused(PolicyError::NotAllowed(menu))),
-            _ => return Err(refused(PolicyError::RefusedByFloor(menu))),
+        let show_secrets = match self.decide(menu) {
+            Decision::Send { show_secrets } => show_secrets,
+            Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
+            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
+        };
+        let variant = match variants.on(major) {
+            Ok(variant) => variant,
+            Err(NoVariant::NotOnMajor(major)) => {
+                return Ok(Judged::Absent(Reply::Absent(menu, Absence::Version(major))));
+            }
+            Err(NoVariant::MajorUnknown) => {
+                return Err(refused(PolicyError::MajorVersionUnknown(menu)));
+            }
         };
         let command = match request.operation() {
-            Operation::List => Command::new(text),
+            Operation::List => Command::new(variant.command()),
         };
         let selection = self.selections.get(&menu).cloned().unwrap_or_default();
-        Ok(Authorized::new(menu, show_secrets, command, selection))
+        Ok(Judged::Send(Authorized::new(
+            menu,
+            variant,
+            show_secrets,
+            command,
+            selection,
+        )))
     }
 
     /// The policy in plain text, for a log or an operator: the access level, each menu
@@ -472,9 +528,14 @@ impl PolicyBuilder {
         let mut selections: BTreeMap<Menu, Selection> = BTreeMap::new();
         for (menu, fields) in self.field_selections {
             check_menu(menu)?;
-            let secrets = menu.secret_fields();
+            // A field is selected on every major version the menu exists on, so it must be
+            // known on each of them.
             if let Some(field) = fields.iter().find(|f| {
-                **f != COMMENT && !menu.ordinary_fields().contains(f) && !secrets.contains(f)
+                **f != COMMENT
+                    && menu.variants().each().any(|variant| {
+                        !variant.ordinary_fields().contains(f)
+                            && !variant.secret_fields().contains(f)
+                    })
             }) {
                 return Err(PolicyError::UnknownField(menu, field));
             }
@@ -487,10 +548,21 @@ impl PolicyBuilder {
         }
         for (menu, field, values) in self.record_selections {
             check_menu(menu)?;
-            if menu.secret_fields().contains(&field) {
+            // Records are selected on every major version the menu exists on: the field
+            // must be ordinary on each of them, or which records are kept could tell the
+            // value of a field another version redacts.
+            if menu
+                .variants()
+                .each()
+                .any(|variant| variant.secret_fields().contains(&field))
+            {
                 return Err(PolicyError::RecordSelectionOnSecretField(menu, field));
             }
-            if !menu.ordinary_fields().contains(&field) {
+            if menu
+                .variants()
+                .each()
+                .any(|variant| !variant.ordinary_fields().contains(&field))
+            {
                 return Err(PolicyError::UnknownField(menu, field));
             }
             selections
@@ -504,5 +576,91 @@ impl PolicyBuilder {
             selections,
             ..policy
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Access, Judged, Policy};
+    use crate::catalogue::{Menu, Shape, Variants, variant};
+    use crate::error::PolicyError;
+    use crate::reply::{Absence, Reply};
+    use crate::session::Request;
+
+    fn allowing(menus: &[Menu]) -> Policy {
+        menus
+            .iter()
+            .fold(Policy::builder(Access::ReadOnly), |b, menu| b.allow(*menu))
+            .build()
+            .unwrap()
+    }
+
+    /// A menu whose entry holds no v6 variant gives, on a v6 device, the absent outcome
+    /// with the version as its reason, and no command: nothing is sent.
+    #[test]
+    fn a_menu_not_on_the_major_version_is_absent_and_nothing_is_sent() {
+        static ONLY_V7: Variants = Variants::PerMajor {
+            v6: None,
+            v7: Some(variant("/routing/bgp/session", Shape::List, &[], &[])),
+        };
+        let policy = allowing(&[Menu::RoutingBgpSession]);
+        let request = Request::list(Menu::RoutingBgpSession);
+        match policy.judge(request, &ONLY_V7, Some(6)) {
+            Ok(Judged::Absent(reply)) => assert_eq!(
+                reply,
+                Reply::Absent(Menu::RoutingBgpSession, Absence::Version(6))
+            ),
+            other => panic!("expected the absent outcome, got {other:?}"),
+        }
+        assert!(matches!(
+            policy.judge(request, &ONLY_V7, Some(7)),
+            Ok(Judged::Send(_))
+        ));
+    }
+
+    /// The path of a menu whose entry differs by major version is the one for the version;
+    /// an entry the same on v6 and v7 is sent whatever the version, known or not.
+    #[test]
+    fn the_path_is_chosen_by_the_major_version() {
+        let policy = allowing(&[Menu::RoutingBgpSession, Menu::SystemIdentity]);
+        for (major, command) in [
+            (6, "/routing bgp peer print detail without-paging"),
+            (7, "/routing bgp session print detail without-paging"),
+        ] {
+            match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(major)) {
+                Ok(Judged::Send(authorized)) => {
+                    assert_eq!(authorized.command().as_str(), command);
+                }
+                other => panic!("v{major}: expected a command, got {other:?}"),
+            }
+        }
+        for major in [Some(6), Some(7), None] {
+            match policy.authorize_on(Request::list(Menu::SystemIdentity), major) {
+                Ok(Judged::Send(authorized)) => {
+                    assert_eq!(authorized.command().as_str(), "/system identity print");
+                }
+                other => panic!("{major:?}: expected a command, got {other:?}"),
+            }
+        }
+    }
+
+    /// When the major version is not known, a menu whose entry differs by version is not
+    /// sent: the request fails, after the policy has allowed it.
+    #[test]
+    fn an_unknown_major_version_sends_no_menu_whose_entry_differs() {
+        let request = Request::list(Menu::RoutingBgpSession);
+        let policy = allowing(&[Menu::RoutingBgpSession]);
+        assert!(matches!(
+            policy.authorize_on(request, None),
+            Err(PolicyError::MajorVersionUnknown(Menu::RoutingBgpSession))
+        ));
+        assert_eq!(
+            policy.authorize(request),
+            Err(PolicyError::MajorVersionUnknown(Menu::RoutingBgpSession))
+        );
+        assert_eq!(
+            Policy::deny_all().authorize(request),
+            Err(PolicyError::NotAllowed(Menu::RoutingBgpSession))
+        );
     }
 }

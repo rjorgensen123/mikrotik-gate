@@ -471,7 +471,7 @@ pub use policy::{Access, Decision, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
-pub use reply::{Field, Flag, Record, Records, Reply, Value};
+pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
 pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,

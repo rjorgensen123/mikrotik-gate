@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use crate::catalogue::Menu;
+use crate::catalogue::{Menu, Variant};
 use crate::parse::RawRecord;
 use crate::redact::{Class, REDACTED, classify};
 use crate::wire::printable_bytes;
@@ -160,14 +160,15 @@ impl Record {
         self.get(name).and_then(Value::as_str)
     }
 
-    /// A record from what the parser accepted, redacted for `menu`: secret fields, and
-    /// suspect unknown ones, become [`Value::Redacted`] unless `show_secrets`.
-    pub(crate) fn redacted(menu: Menu, raw: RawRecord, show_secrets: bool) -> Record {
+    /// A record from what the parser accepted, redacted for `variant`, the catalogue entry
+    /// read for the device's major version: secret fields, and suspect unknown ones, become
+    /// [`Value::Redacted`] unless `show_secrets`.
+    pub(crate) fn redacted(variant: &Variant, raw: RawRecord, show_secrets: bool) -> Record {
         let fields = raw
             .fields
             .into_iter()
             .map(|(name, bytes)| {
-                let class = classify(menu, &name);
+                let class = classify(variant, &name);
                 let hide = !show_secrets && matches!(class, Class::Secret | Class::UnknownSuspect);
                 Field {
                     known: matches!(class, Class::Secret | Class::Ordinary),
@@ -262,6 +263,18 @@ impl Records {
     }
 }
 
+/// Why a menu is absent on a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Absence {
+    /// The device answered so: its error named exactly a path word the catalogue allows to
+    /// be missing for that menu ([`Menu::may_be_absent`]).
+    Device,
+    /// The device's major version, which this holds: the catalogue holds no entry for the
+    /// menu on that major version, so nothing was sent.
+    Version(u32),
+}
+
 /// The outcome of a read that succeeded: the menu's records, or the fact that the menu
 /// does not exist on this device. The two cannot be mistaken for each other: an empty
 /// menu is `Records` with no records.
@@ -270,9 +283,9 @@ impl Records {
 pub enum Reply {
     /// The menu's records.
     Records(Records),
-    /// The menu is absent on this device: the device's error named exactly a path word
-    /// the catalogue allows to be missing for that menu ([`Menu::may_be_absent`]).
-    Absent(Menu),
+    /// The menu is absent on this device, and why: the device answered so, or the catalogue
+    /// holds no entry for the menu on the device's major version.
+    Absent(Menu, Absence),
 }
 
 impl Reply {
@@ -280,7 +293,7 @@ impl Reply {
     pub fn menu(&self) -> Menu {
         match self {
             Reply::Records(records) => records.menu(),
-            Reply::Absent(menu) => *menu,
+            Reply::Absent(menu, _) => *menu,
         }
     }
 
@@ -288,13 +301,13 @@ impl Reply {
     pub fn records(&self) -> Option<&Records> {
         match self {
             Reply::Records(records) => Some(records),
-            Reply::Absent(_) => None,
+            Reply::Absent(..) => None,
         }
     }
 
     /// Whether the menu is absent on this device.
     pub fn is_absent(&self) -> bool {
-        matches!(self, Reply::Absent(_))
+        matches!(self, Reply::Absent(..))
     }
 
     /// The records, in the device's order; empty when the menu is absent. For a menu
@@ -302,7 +315,7 @@ impl Reply {
     pub fn rows(&self) -> &[Record] {
         match self {
             Reply::Records(records) => records.records(),
-            Reply::Absent(_) => &[],
+            Reply::Absent(..) => &[],
         }
     }
 

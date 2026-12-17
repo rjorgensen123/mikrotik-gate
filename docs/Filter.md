@@ -134,13 +134,15 @@ What it lifts: default-deny, the floor menus, and the redaction of fields. What 
 
 The crate keeps its own list of secret fields, `SENSITIVE_FIELDS` — MikroTik's list of menus with
 sensitive parameters, and the crate's additions (the change history's `action`, `undo` and
-`redo`; the log's `message`, which is free text; fields that hold script source) — and applies it
+`redo`; the log's `message`, which is free text; fields that hold script source; the v6 BGP
+peer's `tcp-md5-key`) — and applies it
 to every reply, whatever the device did.
 
 - A redacted field keeps its **name and place**; its value is `Value::Redacted`, which prints as
   a marker saying the crate hid it and how to see it.
 - **Unknown fields** — not in the catalogue for that menu — are redacted in a secret-bearing menu
-  (`/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`), and elsewhere when the name holds `password`, `pass`, `secret`,
+  (`/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`,
+  `/routing/bgp/peer` on v6), and elsewhere when the name holds `password`, `pass`, `secret`,
   `key`, `passphrase`, `psk`, `pin`, `token` or `credential`. `Records::unknown_fields()` lists
   them.
 - **Shown by decision:** the SNMP community `name` and the NTP key `key-val` in `/system/ntp/key`

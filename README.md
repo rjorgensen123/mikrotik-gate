@@ -75,14 +75,17 @@ It does:
   `/system/ntp/key`, `/system/license`, and the status and configuration menus
   `/system/package`, `/system/device-mode`, `/system/history`, `/log`, `/interface/bridge/host`,
   `/interface/bridge/vlan`, `/ip/arp`, `/ip/route`, `/ipv6/route`, `/ip/neighbor`,
-  `/routing/ospf/neighbor` — through a policy the program builds in its own source;
+  `/routing/ospf/neighbor`, and the BGP sessions (`/routing/bgp/session` on v7,
+  `/routing/bgp/peer` on v6, chosen by the device's major version) — through a policy the
+  program builds in its own source;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
   `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`,
   `/ip/ipsec/installed-sa`, `/zerotier`;
 - return each menu's records as the device gave them, or the distinct fact that the menu is
-  absent on this device;
+  absent on this device, and why: the device answered so, or the catalogue holds no entry for
+  the menu on the device's major version;
 - redact the device's secrets by its own list, unless the policy shows them for that menu;
 - connect over SSH with a pinned host key checked before the password is sent, and learn a key
   without any credential.

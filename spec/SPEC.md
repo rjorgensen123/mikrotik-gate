@@ -413,6 +413,8 @@ by guessing. Each path is classified on its own (FILTER §5), since the fields d
 - **When the session cannot tell the major version**, a menu whose entry differs by version is not
   sent: the request fails, rather than send one version's command to a device of the other.
 - Finer distinctions, by minor version or by platform, are added when a menu needs them.
+- A menu's public description — its path, shape and fields — gives its v7 entry; the secret
+  fields of every path, the v6 ones included, are on the public sensitive-field list (FILTER §5).
 
 The catalogue grows release by release towards the long-term direction (section 12.1); every new
 entry is classified when it is added. The catalogue is public: a consumer can read it, with each
@@ -545,7 +547,10 @@ command stays the catalogue's own (section 6.1).
   selection on a secret field fails to build, so the crate never reveals a secret by which records
   it keeps. A selection that keeps no record gives an empty reply, not an error.
 - **Field names are checked when the filter is built.** A selection that names a field the
-  catalogue does not know for the menu fails to build, so a misspelt name is seen at once.
+  catalogue does not know for the menu fails to build, so a misspelt name is seen at once. Where a
+  menu has an entry per major version (section 6.2), the field must be known on every version the
+  menu exists on, and a record selection's field ordinary on each: which records are kept must
+  not tell the value of a field one version redacts.
 - **The order is fixed:** parse, keep the selected records, remove the fields outside the
   selection, then redact.
 - **The open policy has no selections.** It reads everything; a consumer that wants less builds a

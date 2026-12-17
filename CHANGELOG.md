@@ -38,6 +38,17 @@ Every notable change to this crate is recorded here. The format follows
   policy has none.
 - `/mpls/ldp` `tcp-md5-key` on `SENSITIVE_FIELDS`, next to `/mpls/ldp/neighbor` `tcp-md5-key`:
   the LDP TCP MD5 key is a secret in both menus.
+- Catalogue entries per major version: where a menu's path or output form differs between v6 and
+  v7, its entry holds one for each, each classified on its own, and the menu stays one `Menu`
+  value. The session chooses the entry by the major version it read at open (`Facts::major`). A
+  menu the catalogue does not hold on that major version is not sent and gives the absent
+  outcome, `Absence::Version(major)`; when the major version is not known, a menu whose entry
+  differs is not sent and the request fails with `PolicyError::MajorVersionUnknown`, as does
+  `Policy::authorize`, which has no device. The methods of `Menu` describe the v7 entry. Entries
+  the same on v6 and v7 are unchanged.
+- BGP sessions in the catalogue, allowable and outside the inventory set: `Menu::RoutingBgpSession`,
+  `/routing/bgp/session` on v7 and `/routing/bgp/peer` on v6. `/routing/bgp/peer` `tcp-md5-key`
+  is on `SENSITIVE_FIELDS`, so the v6 entry is secret-bearing.
 
 ### Changed
 
@@ -54,6 +65,11 @@ Every notable change to this crate is recorded here. The format follows
   them. Each has a read command of the same form as the other floor menus, which only the open
   policy sends. `Branch::Ip` does not cover `/ip/ipsec/installed-sa`, and a policy's description
   names it among the floor menus the branch skips.
+- **Breaking:** `Reply::Absent` carries why the menu is absent, `Reply::Absent(Menu, Absence)`:
+  `Absence::Device` when the device's error named a word the catalogue allows to be missing, as
+  before, and `Absence::Version(major)` when the catalogue holds no entry for the menu on the
+  device's major version and nothing was sent. A pattern `Reply::Absent(menu)` becomes
+  `Reply::Absent(menu, _)`; `is_absent`, `menu`, `records` and `rows` are unchanged.
 
 ## [0.2.0-rc4]
 

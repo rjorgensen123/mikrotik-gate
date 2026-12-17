@@ -339,6 +339,15 @@ fn a_selection_on_a_secret_or_unknown_field_fails_to_build() {
             .build(),
         Err(PolicyError::UnknownField(Menu::IpAddress, "colour"))
     );
+    // A menu with an entry per major version: a field must be known on every version it
+    // exists on, or a record selection could tell a value another version redacts.
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::RoutingBgpSession)
+            .select_records(Menu::RoutingBgpSession, "name", &["peer1"])
+            .build(),
+        Err(PolicyError::UnknownField(Menu::RoutingBgpSession, "name"))
+    );
     assert_eq!(
         Policy::builder(Access::ReadOnly)
             .allow(Menu::IpAddress)

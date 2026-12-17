@@ -9,7 +9,9 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use mikrotik_gate::{DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, OutputEnd, Reply, Value};
+use mikrotik_gate::{
+    Absence, DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, OutputEnd, Reply, Value,
+};
 
 const DATA_POINTS: &[Menu] = &[
     Menu::SystemIdentity,
@@ -426,13 +428,13 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
     let policy = allowing(DATA_POINTS);
     assert_eq!(
         read(&policy, Menu::SystemRouterboard, out(NO_ROUTERBOARD)).unwrap(),
-        Reply::Absent(Menu::SystemRouterboard)
+        Reply::Absent(Menu::SystemRouterboard, Absence::Device)
     );
     // `/ipv6/address` has two words: `address` as v6 names it, and `ipv6`.
     for absent in [NO_IPV6, "bad command name ipv6 (line 1 column 2)\r\n"] {
         assert_eq!(
             read(&policy, Menu::Ipv6Address, out(absent)).unwrap(),
-            Reply::Absent(Menu::Ipv6Address)
+            Reply::Absent(Menu::Ipv6Address, Absence::Device)
         );
     }
     let ntp = allowing(&[Menu::SystemNtpKey]);
@@ -443,7 +445,7 @@ fn only_the_catalogued_word_gives_the_absent_outcome() {
             out("bad command name key (line 1 column 13)\r\n")
         )
         .unwrap(),
-        Reply::Absent(Menu::SystemNtpKey)
+        Reply::Absent(Menu::SystemNtpKey, Absence::Device)
     );
     // On standard error, as the whole output, it reads the same.
     let on_stderr = written(Vec::new(), NO_IPV6.into(), Some(1), OutputEnd::Complete);
