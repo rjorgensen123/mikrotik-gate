@@ -37,12 +37,13 @@ device did, in [sketch 10](10-action-outcomes.md); a stream hands over records a
   |---|---|---|
   | list, properties | Records | Listing, statistics, `monitor … once`, the status tables |
   | count | One record with one field, `count` | `print count-only` |
-  | table | One record per row, its fields named by the header; an optional last line of `name=value` pairs as one record of its own, the summary | `ping`, `traceroute`, the scans, `cable-test` |
+  | properties, as frames | One record, the last frame; a field name the frame already holds begins a new frame | `cable-test`, `bandwidth-test`, `check-for-updates` |
+  | table | One record per row, its fields named by the header; an optional last line of `name=value` pairs as one record of its own, the summary; a table the device redraws is read as frames, and the reply is the last | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan` |
   | empty | An empty reply | Actions that print nothing when they succeed |
   | fetched | One record; `data` is the body as text, and when `data` is 64512 bytes long the reply says the body may be cut (COMMANDS §4) | `fetch` into memory |
 
-  Output that redraws the terminal is not a form: it is refused as a control sequence
-  (COMMANDS §2a).
+  Output the device redraws while the operation runs is read as frames; only cursor movement and
+  clearing a line are refused, as control sequences (COMMANDS §2a).
 - **The order after parsing is fixed:** keep the selected records, remove the fields outside the
   selection, then redact (SPEC §6.9). Selections exist only in a filter; under the open policy no
   field is redacted (FILTER §7).

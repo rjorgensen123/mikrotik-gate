@@ -35,7 +35,9 @@ the filters, the open policy `all_free`.
 ## Status
 
 **0.3.0-rc1 is a release candidate, and it is not ready for production.** It reads
-configuration and state from MikroTik RouterOS v6 and v7 over SSH, read-only, through the policy.
+configuration and state from MikroTik RouterOS v6 and v7 over SSH, runs status operations,
+diagnostics and streams, and, at the writing level `Access::ReadWrite`, actions, all through the
+policy.
 Its output forms are built from MikroTik's documentation; output captured from a device takes
 precedence where the two differ.
 
@@ -146,9 +148,16 @@ It does:
 - connect over SSH with a pinned host key checked before the password is sent, and learn a key
   without any credential.
 
-It does not write to the device yet: its one write call answers that writing is not implemented
-yet, and sends nothing. It does not send any command it did not build itself, export the
+It does not write to the device yet: its one write call, `Session::write`, is refused for its
+level under a read-only policy (`PolicyError::RefusedForLevel(menu, None)`) and answers
+`GateError::WriteNotImplemented` under a policy at the writing level, `Access::ReadWrite`; it
+sends nothing either way. It does not send any command it did not build itself, export the
 configuration, log in with SSH keys, pool or retry connections, or interpret what it reads.
+
+A policy has an access level. `Access::ReadOnly` covers the configuration, the status, the
+diagnostics and the streams; the writing level, `Access::ReadWrite`, adds the actions and leads to
+the write call. A read-only filter that names an action fails to build, with
+`PolicyError::NeedsWritingLevel`; the open policy at read-only refuses an action for its level.
 
 The one way out of the filters is the open policy, `all_free`: it reads every catalogued menu that
 has a read, the floor menus included, and redacts no field. A program has it only by naming it:

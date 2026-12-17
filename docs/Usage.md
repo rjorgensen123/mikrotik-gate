@@ -98,7 +98,8 @@ menus monitored once — `/interface/wifi` (`wifi`, v7 only, which may be absent
 (`lte`, which may be absent), the PPP clients `/interface/pppoe-client`,
 `/interface/l2tp-client`, `/interface/sstp-client`, `/interface/ovpn-client` and
 `/interface/pptp-client`, and the tunnels `/interface/l2tp-ether` (v7 only), `/interface/vpls`
-and `/interface/macsec` (v7 only) —, `/ip/firewall/connection`,
+and `/interface/macsec` (v7 only) —, the menus of the actions `/ip/dhcp-client`,
+`/ppp/active` and `/system/package/update`, `/ip/firewall/connection`,
 which is counted only and never listed, `Menu::Ping` (`/tool/ping` on v7, `/ping` on v6), a
 command whose one operation is the diagnostic `ping`, `Menu::ToolWol` (`/tool/wol`), a command
 whose one operation is the diagnostic `wol`, the other diagnostics' commands under `/tool` —
@@ -111,7 +112,7 @@ session choosing by the device's `architecture-name`; one record on v6), of whic
 `redo`), `/log` (`message`, free text), `/routing/bgp/peer` (`tcp-md5-key`), `/interface/wifi`
 (`passphrase`, `eap-password`), `/interface/wireless` (`nv2-preshared-key`), `/interface/lte` (`pin`), the PPP clients (`password`, and
 `ipsec-secret` for L2TP), `/interface/l2tp-ether` (`ipsec-secret`) and `/interface/macsec`
-(`cak`) hold secrets. The
+(`cak`) hold secrets, as does `/ip/dhcp-client` (`script`), the menu of the action `renew`. The
 inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
 and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
 
@@ -497,6 +498,7 @@ Match on `GateError` without parsing text:
 | `Device` | the console's own error line, made printable; a confirmation prompt in answer to an action (`Prompted`), and nothing was done | the command |
 | `Protocol` | output the strict parser could not read | the command |
 | `Timeout` | a time limit ran out; `op` says which | possibly the command |
+| `WriteNotImplemented(Menu)` | a write through `Session::write` under a policy at the writing level: writing is not implemented yet | nothing |
 
 A `Protocol` or `Timeout` error may carry the complete records the parser accepted, redacted, and
 says how many bytes of the output it dropped and where; it never carries the text it could not

@@ -9,8 +9,8 @@ allows operation by operation; the named filters take a group at a time (COMMAND
 |---|---|---|---|
 | Configuration | Reads it | `print` of a menu | SPEC §6 |
 | Status | Reads what the device reports about itself, and ends | statistics, `monitor … once`, CPU load, counts of records, tables the device keeps (leases, registrations), the log as it stands | COMMANDS §3 |
-| Diagnostics | Makes the device send, listen or test, for a bounded time, and ends | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `cable-test`, `wol`, `fetch` into memory | COMMANDS §4 |
-| Actions | Changes the device's state, not its configuration | resetting counters, renewing a DHCP lease, disconnecting a PPP session, checking for updates, rebooting | COMMANDS §5 |
+| Diagnostics | Makes the device send, listen or test, for a bounded time, and ends | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `wol`, `fetch` into memory | COMMANDS §4 |
+| Actions | Changes the device's state, not its configuration | resetting counters, testing a cable, renewing a DHCP lease, disconnecting a PPP session, checking for updates, rebooting | COMMANDS §5 |
 | Writing | Changes its configuration | set, enable, disable, add, remove, move | WRITE §7 |
 
 - **Access levels.** Read-only covers configuration, status and diagnostics. The writing level
@@ -59,7 +59,8 @@ the device back from one (COMMANDS §5). A filter allows an action by naming it 
 | Action | Class | Under a filter |
 |---|---|---|
 | Resetting counters, disconnecting a PPP session | Changes state | Allowed by name |
-| Checking for updates | Makes the device reach the update server; changes nothing on the device | Allowed by name |
+| Testing a cable | Changes state, until equipment shows it does not interrupt the link | Allowed by name |
+| Checking for updates | Makes the device reach the update server and records what it found; changes state | Allowed by name |
 | Renewing a DHCP client lease | Changes state; comes with writing (COMMANDS §8) | Allowed by name |
 | Rebooting | Takes the device away for a while; it comes back by itself; comes with writing (COMMANDS §8) | Allowed only by name; in no named filter |
 | Releasing a DHCP client lease, shutting down | Cuts the management path when the device is reached over that lease, or takes the device away until someone powers it on | Under the floor |

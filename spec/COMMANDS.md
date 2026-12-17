@@ -23,8 +23,8 @@ ends, so it is an operation of its own that no named filter takes.
 |---|---|---|
 | **Configuration** | Reads it | `print` of a menu (SPEC §6) |
 | **Status** | Reads what the device reports about itself, and ends | statistics, `monitor … once`, CPU and health, counts, tables the device keeps (leases, neighbours, registrations), the log as it stands |
-| **Diagnostics** | Makes the device send, listen or test, for a bounded time, and ends | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `cable-test`, `wol`, `fetch` into memory |
-| **Actions** | Changes the device's state, not its configuration | resetting counters, renewing a DHCP lease, disconnecting a PPP session, checking for updates, rebooting |
+| **Diagnostics** | Makes the device send, listen or test, for a bounded time, and ends | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `wol`, `fetch` into memory |
+| **Actions** | Changes the device's state, not its configuration | resetting counters, testing a cable, renewing a DHCP lease, disconnecting a PPP session, checking for updates, rebooting |
 | **Writing** | Changes its configuration | [WRITE.md](WRITE.md) |
 
 ## 2. What every operation in these groups must satisfy

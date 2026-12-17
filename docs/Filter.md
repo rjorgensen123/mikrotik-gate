@@ -19,10 +19,13 @@ records it keeps (below).
 
 The session asks `Policy::authorize` before it touches the transport. A refused request returns
 `GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
-that holds the command the crate built. A request is a menu and a read operation, both typed
-values, with a checked target where the operation names one. There is no command text: a program
-cannot name a menu the catalogue lacks, an operation the catalogue does not give the menu, or any
-argument but a target.
+that holds the command the crate built. A request is a menu and an operation — a read, a status
+operation, a diagnostic, an action or a stream —, both typed values, with checked values where the
+operation takes them. There is no command text: a program cannot name a menu the catalogue lacks,
+an operation the catalogue does not give the menu, or any argument but a checked value: a
+`Target`, an `Address`, a `Count`, an `AddressRange`, a `Url`, a `MacAddress`, a duration
+(`DiagnosticDuration`, `BandwidthDuration`), the bandwidth test's `BandwidthProtocol` and
+`BandwidthDirection`, and fetch's certificate check; no free text.
 
 ## Building a policy
 
@@ -127,8 +130,11 @@ let policy = Policy::builder(Access::ReadOnly)
 ```
 
 The catalogue says which operations each menu has: listing, which every menu has but
-`/system/backup`, which the device cannot print and which has no read under any policy, and
-`/ip/firewall/connection`, which is counted only, statistics for `/interface` and
+`/system/backup`, which the device cannot print and which has no read under any policy,
+`/ip/firewall/connection`, which is counted only, and the commands without a menu of their own —
+`/tool/ping` (`/ping` on v6), `/tool/wol`, `/tool/traceroute`, `/tool/torch`, `/tool/ip-scan`,
+`/tool/mac-scan`, `/tool/bandwidth-test`, `/tool/fetch`, `/system/reboot`, `/system/shutdown` and
+`/system/reset-configuration` —, each of whose only operation is its command, statistics for `/interface` and
 `/interface/ethernet` (`print stats-detail without-paging`), monitoring once, which
 names its target: `Operation::Monitor` for `/interface/ethernet`, `/interface/wifi` (v7),
 `/interface/wireless`, `/interface/lte`, the PPP clients `/interface/pppoe-client`, `/interface/l2tp-client`,
@@ -272,7 +278,9 @@ What it lifts: default-deny, the floor menus and operations, and the redaction o
   `PolicyError::RefusedForLevel`; `all_free(Access::ReadWrite)` builds, as `build` does, sends
   an action, and leads to `Session::write`, which answers that writing is not implemented yet;
 - the typed request: catalogue menus and the operations the catalogue gives them, with no
-  argument but a checked target and no command text;
+  argument but a checked value — a target, an address, a count, an address range, a URL, a MAC
+  address, a duration, the bandwidth test's protocol and direction, fetch's certificate check —,
+  no free text and no command text;
 - the strict parser and the bound on output; a read takes only the output of its own command;
 - the masking of device text in errors and in the device's error stream;
 - what the device itself withholds from the account.
@@ -288,9 +296,9 @@ to every reply, whatever the device did.
 - A redacted field keeps its **name and place**; its value is `Value::Redacted`, which prints as
   a marker saying the crate hid it and how to see it.
 - **Unknown fields** — not in the catalogue for that menu — are redacted in a secret-bearing menu
-  (`/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`,
+  (among them `/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`,
   `/routing/bgp/peer` on v6, `/interface/wifi`, `/interface/wireless`, `/interface/lte`, the PPP clients,
-  `/interface/l2tp-ether`, `/interface/macsec`), and elsewhere when the name holds `password`, `pass`, `secret`,
+  `/interface/l2tp-ether`, `/interface/macsec` and `/ip/dhcp-client`), and elsewhere when the name holds `password`, `pass`, `secret`,
   `key`, `passphrase`, `psk`, `pin`, `token` or `credential`. `Records::unknown_fields()` lists
   them.
 - **Shown by decision:** the SNMP community `name` and the NTP key `key-val` in `/system/ntp/key`
