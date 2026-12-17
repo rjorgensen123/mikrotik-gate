@@ -304,6 +304,14 @@ pub trait Transport: Send + Sized {
     fn is_closed(&self) -> bool {
         false
     }
+
+    /// Whether the last [`run`](Self::run) sent its command to the device — for SSH, the exec
+    /// request went out — before it ended. The session asks it when a run fails, and only
+    /// then reads a connection that ended as the outcome of an action that takes the device
+    /// away. `false` by default, for a transport that cannot tell: its failures stay errors.
+    fn command_sent(&self) -> bool {
+        false
+    }
 }
 
 /// The type of an SSH host key, by the name OpenSSH gives it.

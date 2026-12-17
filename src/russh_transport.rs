@@ -524,6 +524,9 @@ pub struct RusshTransport {
     extra: Vec<ExtraAlgorithm>,
     timeouts: Timeouts,
     deadline: Instant,
+    /// Whether the last `run` sent its command's exec request, for
+    /// [`Transport::command_sent`].
+    sent: bool,
 }
 
 impl RusshTransport {
@@ -666,6 +669,7 @@ impl RusshTransport {
             extra: extra_algorithms,
             timeouts,
             deadline,
+            sent: false,
         })
     }
 }
@@ -737,14 +741,16 @@ struct Streaming {
 /// is kept when it came, and is `None` otherwise: the transport does not depend on the
 /// device sending one. A channel the device closes with neither end-of-file nor an exit
 /// status before it, an exit signal, and a connection that ends are `TransportError::Closed`,
-/// never a complete output.
+/// never a complete output. `sent` is set once the exec request has gone out.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
     out: &mut Collected,
     slot: &mut Option<russh::Channel<russh::client::Msg>>,
+    sent: &mut bool,
 ) -> Result<(), GateError> {
     let channel = start(handle, command, slot).await?;
+    *sent = true;
     let mut eof = false;
     loop {
         let Some(message) = channel.wait().await else {
@@ -855,6 +861,7 @@ impl Transport for RusshTransport {
     async fn run(&mut self, command: &Command) -> Result<Output, GateError> {
         // A channel a cancelled run left open is closed before the next one is opened.
         self.close_channel().await;
+        self.sent = false;
         let now = Instant::now();
         if now >= self.deadline {
             return Err(GateError::timeout(
@@ -875,7 +882,13 @@ impl Transport for RusshTransport {
         let mut out = Collected::default();
         let result = timeout(
             budget,
-            exchange(&self.handle, command, &mut out, &mut self.channel),
+            exchange(
+                &self.handle,
+                command,
+                &mut out,
+                &mut self.channel,
+                &mut self.sent,
+            ),
         )
         .await;
         // The command's channel is closed however it ended; when time ran out, that stops
@@ -1067,6 +1080,10 @@ impl Transport for RusshTransport {
 
     fn is_closed(&self) -> bool {
         self.handle.is_closed() || Instant::now() >= self.deadline
+    }
+
+    fn command_sent(&self) -> bool {
+        self.sent
     }
 
     fn host_key(&self) -> Option<HostKey> {

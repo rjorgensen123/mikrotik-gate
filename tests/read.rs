@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::*;
 use mikrotik_gate::{
     Absence, Access, DeviceErrorKind, GateError, MAX_OUTPUT_BYTES, Menu, Operation, Output,
-    OutputEnd, Policy, Reply, Request, Target, Value,
+    OutputEnd, Policy, Recovery, Reply, Request, Target, Value,
 };
 
 const DATA_POINTS: &[Menu] = &[
@@ -278,6 +278,61 @@ fn an_action_with_output_fails() {
         ),
         other => panic!("expected a Protocol error, got {other:?}"),
     }
+}
+
+/// CONSTRUCTED `text` on standard output, with exit status 0, read as the answer to the
+/// action `request` under the open policy at the writing level.
+fn action(request: Request, text: &str) -> Result<Reply, GateError> {
+    let policy = Policy::all_free(Access::ReadWrite).unwrap();
+    let authorized = policy.authorize(request).unwrap();
+    let output = Output::new(
+        authorized.command(),
+        text.as_bytes().to_vec(),
+        Vec::new(),
+        Some(0),
+        OutputEnd::Complete,
+    );
+    authorized.read(output)
+}
+
+/// CONSTRUCTED: a confirmation prompt in answer to an action, with or without a line end
+/// after it, is a device error of kind `Prompted`, which says nothing was done.
+#[test]
+fn a_confirmation_prompt_is_a_device_error() {
+    for text in ["Reboot, yes? [y/N]:", "Reboot, yes? [y/N]: \r\n"] {
+        match action(Request::reboot(), text) {
+            Err(GateError::Device(device)) => {
+                assert_eq!(device.kind, DeviceErrorKind::Prompted);
+                assert_eq!(device.message, "Reboot, yes? [y/N]:");
+                let e = GateError::Device(device);
+                assert_eq!(e.recovery(), Recovery::Report);
+                assert!(e.to_string().contains("nothing was done"), "{e}");
+            }
+            other => panic!("{text:?}: expected a device error, got {other:?}"),
+        }
+    }
+}
+
+/// CONSTRUCTED from the manual's example in
+/// [Ethernet](https://manual.mikrotik.com/docs/wired-connections/ethernet/): a cable test
+/// redrawn once reads as its last frame.
+#[test]
+fn a_redrawn_cable_test_reads_as_its_last_frame() {
+    let text = concat!(
+        "name: ether2\r\n",
+        "status: initializing\r\n",
+        "name: ether2\r\n",
+        "status: no-link\r\n",
+        "cable-pairs: open:4,open:4,open:4,open:4\r\n",
+    );
+    let request = Request::cable_test(Menu::InterfaceEthernet, Target::new("ether2").unwrap());
+    let reply = action(request, text).unwrap();
+    let record = reply.single().expect("one record, the last frame");
+    assert_eq!(record.text("status"), Some("no-link"));
+    assert_eq!(
+        record.text("cable-pairs"),
+        Some("open:4,open:4,open:4,open:4")
+    );
 }
 
 /// The console cuts a value longer than the line inside a token: the line is full, and the

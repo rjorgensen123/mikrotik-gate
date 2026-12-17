@@ -19,7 +19,7 @@ use std::time::Duration;
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
     Access, ConnectOptions, GateError, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Menu,
-    NegotiationKind, Operation, Policy, PolicyError, Recovery, Request, Session, SshPolicy,
+    NegotiationKind, Operation, Policy, PolicyError, Recovery, Reply, Request, Session, SshPolicy,
     StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, TimeoutError, Timeouts,
     Transport, TransportError,
 };
@@ -77,6 +77,14 @@ const ENDS_WITHOUT_EOF: &str = "ends-without-eof";
 /// The user for whom the server answers the first exec — the version read at open — with
 /// `VERSION`, and holds every later exec open without an answer.
 const NEVER_ANSWERS: &str = "never-answers";
+
+/// The user for whom the server answers the first exec — the version read at open — with
+/// `VERSION`, and ends the connection at every later exec.
+const ENDS_AFTER_THE_VERSION: &str = "ends-after-the-version";
+
+/// The user for whom the server answers the first exec — the version read at open — with
+/// `VERSION`, and ends the connection when the next channel is asked for, before its exec.
+const ENDS_AT_THE_NEXT_CHANNEL: &str = "ends-at-the-next-channel";
 
 /// The user for whom the server answers the first exec — the version read at open — with
 /// `VERSION`, an exec of `follow` with a `/log` record every 50 ms that never ends, and every
@@ -138,6 +146,10 @@ impl russh::server::Handler for Server {
         reply: ChannelOpenHandle,
         _: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        if self.user.starts_with(ENDS_AT_THE_NEXT_CHANNEL) && !self.channels.is_empty() {
+            // An error from the handler ends the session, and the connection with it.
+            return Err(russh::Error::Disconnect);
+        }
         if self.held.is_some() || self.user.starts_with(NO_RESOURCES) {
             reply.reject(ChannelOpenFailure::ResourceShortage).await;
             return Ok(());
@@ -203,6 +215,14 @@ impl russh::server::Handler for Server {
             }
             session.data(channel, ANSWER.as_bytes().to_vec())?;
             session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            return session.close(channel);
+        }
+        if (self.user.starts_with(ENDS_AFTER_THE_VERSION)
+            || self.user.starts_with(ENDS_AT_THE_NEXT_CHANNEL))
+            && first
+        {
+            session.data(channel, VERSION.as_bytes().to_vec())?;
             session.eof(channel)?;
             return session.close(channel);
         }
@@ -733,6 +753,50 @@ async fn an_action_the_device_never_answers_times_out_with_an_unknown_outcome() 
         }
         other => panic!("expected an action timeout, got {other:?}"),
     }
+    session.close().await.unwrap();
+}
+
+/// A session as `user`, under a filter at the writing level that allows rebooting; and what
+/// the server has seen.
+async fn reboot_session(user: &str) -> (Session<RusshTransport>, Arc<Mutex<Vec<String>>>) {
+    let (port, seen) = start().await;
+    let options = ConnectOptions {
+        username: user.into(),
+        ..options(port, server_pin(), PASSWORD)
+    };
+    let policy = Policy::builder(Access::ReadWrite)
+        .allow(Menu::SystemReboot)
+        .allow_operation(Menu::SystemReboot, Operation::Reboot)
+        .build()
+        .unwrap();
+    let session = Session::connect(options, policy)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the version read is answered");
+    (session, seen)
+}
+
+/// A reboot whose connection ends after its exec request went out and before an answer is
+/// `Reply::Disconnected`: the command was sent, and the connection ended. A connection that
+/// ends while the reboot's channel is opened, before the exec request, stays an error.
+#[tokio::test]
+async fn a_reboot_whose_connection_ends_is_disconnected() {
+    let (mut session, seen) = reboot_session(ENDS_AFTER_THE_VERSION).await;
+    match session.request(Request::reboot()).await {
+        Ok(Reply::Disconnected(Menu::SystemReboot)) => {}
+        other => panic!("expected the reboot to be disconnected, got {other:?}"),
+    }
+    let execs = seen.lock().unwrap().iter().filter(|e| *e == "exec").count();
+    assert_eq!(execs, 2, "the reboot reached the server");
+    session.close().await.unwrap();
+
+    let (mut session, seen) = reboot_session(ENDS_AT_THE_NEXT_CHANNEL).await;
+    match session.request(Request::reboot()).await {
+        Err(GateError::Transport(_)) => {}
+        other => panic!("expected a transport error, got {other:?}"),
+    }
+    let execs = seen.lock().unwrap().iter().filter(|e| *e == "exec").count();
+    assert_eq!(execs, 1, "the reboot did not reach the server");
     session.close().await.unwrap();
 }
 

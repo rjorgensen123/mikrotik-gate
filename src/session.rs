@@ -115,9 +115,14 @@ impl Facts {
 /// address, a duration ([`BandwidthDuration`]), a protocol ([`BandwidthProtocol`]) and a
 /// direction ([`BandwidthDirection`]), `fetch` into memory, which names a URL ([`Url`]) and
 /// an idle timeout, a [`DiagnosticDuration`], and `wol`, which names its MAC address
-/// ([`MacAddress`]) and its interface ([`Target`]) —, the action `reset-counters`, for
-/// `/interface`, which names its target, and the stream `follow`, for `/log`, read with
-/// [`Session::stream`]. Each has a [`Class`] ([`Operation::class`]). A filter's selections
+/// ([`MacAddress`]) and its interface ([`Target`]) —, the actions — `reset-counters`, for
+/// `/interface`, `cable-test`, for `/interface/ethernet`, `disconnect`, for `/ppp/active`,
+/// `renew` and `release`, for `/ip/dhcp-client`, each of which names its target,
+/// `check-for-updates` and `install`, for `/system/package/update`, `upgrade`, for
+/// `/system/routerboard`, and `reboot`, `shutdown` and `reset-configuration`, each the one
+/// operation of a command without a menu of its own —, and the stream `follow`, for `/log`,
+/// read with [`Session::stream`]. Each has a [`Class`] ([`Operation::class`]), and some are
+/// under the floor ([`Operation::is_floor`]). A filter's selections
 /// then narrow what is returned, but for a count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but the checked values its request
 /// constructor gives it, and a write goes through [`Session::write`], not an operation:
@@ -210,6 +215,49 @@ pub enum Operation {
     /// target; [`Request::reset_counters`] makes the request. It needs the writing level,
     /// [`Access::ReadWrite`].
     ResetCounters,
+    /// Test the cable of an Ethernet port, an action: `cable-test "<name>" once`, read in the
+    /// properties form, as frames: the reply is one record, the last frame. The manual does
+    /// not say whether it interrupts the link, so it is classed as changing state. It names
+    /// its target; [`Request::cable_test`] makes the request. It needs the writing level.
+    CableTest,
+    /// Disconnect an active PPP session, an action: `remove "<name>"` on `/ppp/active`, read
+    /// in the empty form. It names its target; [`Request::disconnect`] makes the request. It needs
+    /// the writing level.
+    Disconnect,
+    /// Check for updates, an action: `check-for-updates once`, read in the properties form,
+    /// as frames: the reply is one record, the last frame. The device reaches the update
+    /// server and records what it found. [`Request::check_for_updates`] makes the request.
+    /// It needs the writing level.
+    CheckForUpdates,
+    /// Renew a DHCP client's lease, an action: `renew "<interface>"`, read in the empty form.
+    /// It names its target, the client's interface; [`Request::renew`] makes the request. It
+    /// needs the writing level.
+    Renew,
+    /// Reboot the device, an action that takes it away for a while: `/system reboot`, read
+    /// in the empty form. A connection that ends after it was sent and before an answer is
+    /// [`Reply::Disconnected`]. [`Request::reboot`] makes the request. It needs the writing
+    /// level, and a filter allows it only by naming it.
+    Reboot,
+    /// Shut the device down, an action under the floor: `/system shutdown`, read in the empty
+    /// form. Only the open policy, at the writing level, runs it. [`Request::shutdown`] makes
+    /// the request.
+    Shutdown,
+    /// Reset the device's configuration, an action under the floor:
+    /// `/system reset-configuration`, read in the empty form. Only the open policy, at the
+    /// writing level, runs it. [`Request::reset_configuration`] makes the request.
+    ResetConfiguration,
+    /// Release a DHCP client's lease, an action under the floor: `release "<interface>"`,
+    /// read in the empty form. Only the open policy, at the writing level, runs it. It names
+    /// its target, the client's interface; [`Request::release`] makes the request.
+    Release,
+    /// Install the packages the update check found, an action under the floor: `install` on
+    /// `/system/package/update`, read in the empty form. Only the open policy, at the writing
+    /// level, runs it. [`Request::install`] makes the request.
+    Install,
+    /// Upgrade the RouterBOARD firmware, an action under the floor: `upgrade` on
+    /// `/system/routerboard`, read in the empty form. Only the open policy, at the writing
+    /// level, runs it. [`Request::upgrade`] makes the request.
+    Upgrade,
     /// Follow the log as it is written, a stream: `print detail follow without-paging`,
     /// read in the list form, each record as it comes. It does not end on its own; it is
     /// read with [`Session::stream`], within the bounds of [`StreamLimits`], and
@@ -229,9 +277,12 @@ pub enum Class {
     /// It makes the device send or receive traffic: `ping`, `traceroute`, `torch`, `ip-scan`,
     /// `mac-scan`, `bandwidth-test`, `fetch`, `wol`.
     SendsTraffic,
-    /// It changes the device's state, not its configuration: `reset-counters`.
+    /// It changes the device's state, not its configuration: `reset-counters`, `cable-test`,
+    /// `disconnect` on `/ppp/active`, `check-for-updates`, `renew`.
     ChangesState,
-    /// It takes the device away for a while. No operation has it today.
+    /// It takes the device away for a while, or cuts the management path: `reboot`, and the
+    /// operations under the floor — `shutdown`, `reset-configuration`, `release`, `install`,
+    /// `upgrade`.
     TakesDeviceAway,
 }
 
@@ -264,6 +315,16 @@ impl Operation {
             Operation::Fetch => "fetch",
             Operation::Wol => "wol",
             Operation::ResetCounters => "reset-counters",
+            Operation::CableTest => "cable-test",
+            Operation::Disconnect => "disconnect",
+            Operation::CheckForUpdates => "check-for-updates",
+            Operation::Renew => "renew",
+            Operation::Reboot => "reboot",
+            Operation::Shutdown => "shutdown",
+            Operation::ResetConfiguration => "reset-configuration",
+            Operation::Release => "release",
+            Operation::Install => "install",
+            Operation::Upgrade => "upgrade",
             Operation::Follow => "follow",
         }
     }
@@ -271,7 +332,9 @@ impl Operation {
     /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
     /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for the
     /// diagnostics — `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`,
-    /// `fetch` and `wol` —, [`Class::ChangesState`] for `reset-counters`.
+    /// `fetch` and `wol` —, [`Class::ChangesState`] for `reset-counters`, `cable-test`,
+    /// `disconnect`, `check-for-updates` and `renew`, [`Class::TakesDeviceAway`] for `reboot`,
+    /// `shutdown`, `reset-configuration`, `release`, `install` and `upgrade`.
     pub fn class(self) -> Class {
         match self {
             Operation::List
@@ -289,17 +352,61 @@ impl Operation {
             | Operation::BandwidthTest
             | Operation::Fetch
             | Operation::Wol => Class::SendsTraffic,
-            Operation::ResetCounters => Class::ChangesState,
+            Operation::ResetCounters
+            | Operation::CableTest
+            | Operation::Disconnect
+            | Operation::CheckForUpdates
+            | Operation::Renew => Class::ChangesState,
+            Operation::Reboot
+            | Operation::Shutdown
+            | Operation::ResetConfiguration
+            | Operation::Release
+            | Operation::Install
+            | Operation::Upgrade => Class::TakesDeviceAway,
+        }
+    }
+
+    /// Whether the operation is under the floor (FILTER §4.1): `shutdown`,
+    /// `reset-configuration`, `release`, `install` and `upgrade`. A filter that names one fails
+    /// to build ([`PolicyError::FloorOperationNamed`]), a request for one under a filter is
+    /// refused ([`PolicyError::OperationRefusedByFloor`]), and only the open policy, at the
+    /// writing level, runs it.
+    pub fn is_floor(self) -> bool {
+        self.floor_reason().is_some()
+    }
+
+    /// Why the operation is under the floor, as FILTER §4.1 gives it; `None` for an
+    /// operation that is not.
+    pub(crate) fn floor_reason(self) -> Option<&'static str> {
+        match self {
+            Operation::Shutdown | Operation::Release => Some(
+                "it takes the device away, or cuts the management path, with nothing to bring \
+                 it back",
+            ),
+            Operation::ResetConfiguration | Operation::Install | Operation::Upgrade => {
+                Some("it takes the device away and changes what it is")
+            }
+            _ => None,
         }
     }
 
     /// Whether the operation names a target: an interface or a bond for monitoring and for
     /// `reset-counters`, an address for `ping`, `traceroute` and `bandwidth-test`, an interface
     /// for `torch`, `ip-scan` and `mac-scan`, a URL for `fetch`, a MAC address and an interface
-    /// for `wol`.
+    /// for `wol`, an Ethernet port for `cable-test`, a PPP session for `disconnect`, a DHCP
+    /// client's interface for `renew` and `release`.
     pub(crate) fn takes_target(self) -> bool {
         match self {
-            Operation::List | Operation::Stats | Operation::Count | Operation::Follow => false,
+            Operation::List
+            | Operation::Stats
+            | Operation::Count
+            | Operation::Follow
+            | Operation::CheckForUpdates
+            | Operation::Reboot
+            | Operation::Shutdown
+            | Operation::ResetConfiguration
+            | Operation::Install
+            | Operation::Upgrade => false,
             Operation::Monitor
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
@@ -311,7 +418,11 @@ impl Operation {
             | Operation::BandwidthTest
             | Operation::Fetch
             | Operation::Wol
-            | Operation::ResetCounters => true,
+            | Operation::ResetCounters
+            | Operation::CableTest
+            | Operation::Disconnect
+            | Operation::Renew
+            | Operation::Release => true,
         }
     }
 
@@ -894,8 +1005,8 @@ pub struct StreamLimits {
 /// address and an interface for `wol`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Argument {
-    /// The interface or the bond a monitoring operation reads, or the interface an action
-    /// acts on.
+    /// The interface or the bond a monitoring operation reads, or what an action acts on: an
+    /// interface, a PPP session, a DHCP client's interface.
     Target(Target),
     /// The address a diagnostic acts on, and how many times it sends.
     Address(Address, Count),
@@ -920,7 +1031,8 @@ pub(crate) enum Argument {
 
 /// A request: a menu, an operation, both typed values from the catalogue, and, for an
 /// operation that names a target, its checked values: the [`Target`] of a monitoring
-/// operation and of `reset-counters`, the [`Address`] and the [`Count`] of `ping` and
+/// operation and of `reset-counters`, `cable-test`, `disconnect`, `renew` and `release`, the
+/// [`Address`] and the [`Count`] of `ping` and
 /// `traceroute`, the interface, a [`Target`], and the [`DiagnosticDuration`] of `torch` and
 /// `mac-scan`, with the [`AddressRange`] of `ip-scan`, the [`Address`], the
 /// [`BandwidthDuration`], the [`BandwidthProtocol`] and the [`BandwidthDirection`] of
@@ -931,8 +1043,9 @@ pub(crate) enum Argument {
 /// [`monitor_slaves`](Self::monitor_slaves), [`ping`](Self::ping),
 /// [`traceroute`](Self::traceroute), [`torch`](Self::torch), [`ip_scan`](Self::ip_scan),
 /// [`mac_scan`](Self::mac_scan), [`bandwidth_test`](Self::bandwidth_test),
-/// [`fetch`](Self::fetch), [`wol`](Self::wol) and [`reset_counters`](Self::reset_counters)
-/// give a request its values, each with its own operation, so an
+/// [`fetch`](Self::fetch), [`wol`](Self::wol), [`reset_counters`](Self::reset_counters),
+/// [`cable_test`](Self::cable_test), [`disconnect`](Self::disconnect), [`renew`](Self::renew) and
+/// [`release`](Self::release) give a request its values, each with its own operation, so an
 /// operation that names none cannot be given one. A request for an operation that names a
 /// target made with [`new`](Self::new) holds none, and the policy refuses it,
 /// [`PolicyError::TargetMissing`]: nothing is sent.
@@ -1079,6 +1192,69 @@ impl Request {
         Request::with_target(menu, Operation::ResetCounters, target)
     }
 
+    /// A request to test the cable of the Ethernet port `target`, an action,
+    /// [`Operation::CableTest`] on `menu` — [`Menu::InterfaceEthernet`].
+    pub fn cable_test(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::CableTest, target)
+    }
+
+    /// A request to disconnect the active PPP session `target`, an action,
+    /// [`Operation::Disconnect`] on `menu` — [`Menu::PppActive`].
+    pub fn disconnect(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::Disconnect, target)
+    }
+
+    /// A request to check for updates, an action, [`Operation::CheckForUpdates`] on `menu` —
+    /// [`Menu::SystemPackageUpdate`].
+    pub fn check_for_updates(menu: Menu) -> Request {
+        Request::new(menu, Operation::CheckForUpdates)
+    }
+
+    /// A request to renew the lease of the DHCP client on the interface `target`, an action,
+    /// [`Operation::Renew`] on `menu` — [`Menu::IpDhcpClient`].
+    pub fn renew(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::Renew, target)
+    }
+
+    /// A request to reboot the device, an action that takes it away for a while,
+    /// [`Operation::Reboot`] on [`Menu::SystemReboot`].
+    pub fn reboot() -> Request {
+        Request::new(Menu::SystemReboot, Operation::Reboot)
+    }
+
+    /// A request to shut the device down, an action under the floor,
+    /// [`Operation::Shutdown`] on [`Menu::SystemShutdown`].
+    pub fn shutdown() -> Request {
+        Request::new(Menu::SystemShutdown, Operation::Shutdown)
+    }
+
+    /// A request to reset the device's configuration, an action under the floor,
+    /// [`Operation::ResetConfiguration`] on [`Menu::SystemResetConfiguration`].
+    pub fn reset_configuration() -> Request {
+        Request::new(
+            Menu::SystemResetConfiguration,
+            Operation::ResetConfiguration,
+        )
+    }
+
+    /// A request to release the lease of the DHCP client on the interface `target`, an
+    /// action under the floor, [`Operation::Release`] on `menu` — [`Menu::IpDhcpClient`].
+    pub fn release(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::Release, target)
+    }
+
+    /// A request to install the packages the update check found, an action under the floor,
+    /// [`Operation::Install`] on `menu` — [`Menu::SystemPackageUpdate`].
+    pub fn install(menu: Menu) -> Request {
+        Request::new(menu, Operation::Install)
+    }
+
+    /// A request to upgrade the RouterBOARD firmware, an action under the floor,
+    /// [`Operation::Upgrade`] on `menu` — [`Menu::SystemRouterboard`].
+    pub fn upgrade(menu: Menu) -> Request {
+        Request::new(menu, Operation::Upgrade)
+    }
+
     /// A request for `operation`, one that names a target, on `menu`, with `target`.
     fn with_target(menu: Menu, operation: Operation, target: Target) -> Request {
         Request {
@@ -1179,7 +1355,10 @@ impl Authorized {
     /// 4. one of the console's error lines is [`Reply::Absent`] with [`Absence::Device`]
     ///    when it is `bad command name <word>` and `<word>` is exactly one of the menu's
     ///    [`may_be_absent`](Menu::may_be_absent) words, and a [`GateError::Device`]
-    ///    otherwise;
+    ///    otherwise; for an action, output whose last line that is not blank ends with
+    ///    `[y/N]:`, a confirmation prompt, is a [`GateError::Device`] of kind
+    ///    [`DeviceErrorKind::Prompted`](crate::DeviceErrorKind::Prompted): the crate answers
+    ///    none, and nothing was done;
     /// 5. anything else on standard error is a `Protocol` error;
     /// 6. an exit status other than 0 is a `Protocol` error that names the status, never
     ///    records and never [`Reply::Absent`];
@@ -1189,10 +1368,11 @@ impl Authorized {
     ///    for `ping`, `traceroute`, `torch`, `ip-scan` and `mac-scan`, whose rows are the
     ///    records and whose summary is [`Records::summary`] — of the last frame for an
     ///    operation the device redraws —, the properties form as frames for
-    ///    `bandwidth-test`, whose last frame is the one record, the fetched form for `fetch`,
-    ///    whose last frame is the one record and whose `data` exactly 64512 bytes long sets
-    ///    [`Records::body_may_be_cut`], the empty form for `reset-counters` and `wol`, where no
-    ///    output at all is a reply with no records and any output is a `Protocol` error —,
+    ///    `bandwidth-test`, `cable-test` and `check-for-updates`, whose last frame is the one
+    ///    record, the fetched form for `fetch`, whose last frame is the one record and whose
+    ///    `data` exactly 64512 bytes long sets [`Records::body_may_be_cut`], the empty form for
+    ///    `wol` and the other actions, where no output at all is a reply with no records and
+    ///    any output is a `Protocol` error —,
     ///    or a `Protocol` error with the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
@@ -1207,6 +1387,7 @@ impl Authorized {
             menu,
             self.variant,
             self.variant.form_for(self.operation),
+            self.operation.class().is_action(),
             output,
             self.show_secrets,
             &self.selection,
@@ -1236,6 +1417,9 @@ impl Authorized {
                     "reply read"
                 );
             }
+            // A read of the device's output never gives it: only a request whose connection
+            // ended does.
+            Reply::Disconnected(_) => {}
         }
         Ok(reply)
     }
@@ -1313,6 +1497,14 @@ impl<T: Transport> Session<T> {
     /// transport then runs the one command the authorization holds, and
     /// [`Authorized::read`] reads what came back.
     ///
+    /// For an action that takes the device away ([`Class::TakesDeviceAway`]: rebooting and
+    /// the operations under the floor), a connection that ends after the command was sent
+    /// ([`Transport::command_sent`]) and before an answer — [`TransportError::Closed`] with
+    /// `session_ended`, or [`TransportError::Io`] without `connecting` — is
+    /// [`Reply::Disconnected`]: the command
+    /// was sent and the connection ended, which does not say that the device rebooted. Every
+    /// other action and operation keeps the error.
+    ///
     /// A stream, [`Operation::Follow`], is read with [`stream`](Self::stream): a request for
     /// one fails with [`PolicyError::WrongCall`] before the policy is asked, and nothing is
     /// sent.
@@ -1331,19 +1523,28 @@ impl<T: Transport> Session<T> {
         let menu = authorized.menu();
         let operation = authorized.operation;
         tracing::debug!(event = "request_sent", menu = %menu, "request sent");
-        let output = self
-            .transport
-            .run(authorized.command())
-            .await
-            .map_err(|e| match e {
-                // A refusal of the transport's own clock names the menu it refused.
-                GateError::Timeout(mut timeout) if timeout.menu.is_none() => {
-                    timeout.menu = Some(menu);
-                    GateError::Timeout(timeout)
+        let output = match self.transport.run(authorized.command()).await {
+            Ok(output) => output,
+            // An action that takes the device away was sent, and the connection ended before
+            // an answer: that is its outcome, and a reply.
+            Err(GateError::Transport(
+                TransportError::Closed {
+                    session_ended: true,
+                    ..
                 }
-                other => other,
-            })
-            .map_err(|e| of_operation(operation, e))?;
+                | TransportError::Io {
+                    connecting: false, ..
+                },
+            )) if operation.class() == Class::TakesDeviceAway && self.transport.command_sent() => {
+                return Ok(Reply::Disconnected(menu));
+            }
+            // A refusal of the transport's own clock names the menu it refused.
+            Err(GateError::Timeout(mut timeout)) if timeout.menu.is_none() => {
+                timeout.menu = Some(menu);
+                return Err(of_operation(operation, GateError::Timeout(timeout)));
+            }
+            Err(e) => return Err(of_operation(operation, e)),
+        };
         authorized.read(output)
     }
 
@@ -1769,13 +1970,14 @@ enum Selected<'a> {
 
 /// The steps the version read and a request's read share, in order: how the output
 /// ended, the bound on output, standard output or standard error, the console's error
-/// lines, and an exit status other than 0. `menu` is `None` for the version read; with a
-/// menu, the catalogue entry read for it and the form the read parses, a timeout carries the
-/// complete records of what had arrived (list form only), selected under `selection` and
-/// redacted under `show_secrets`.
+/// lines — and, when `action` holds, a confirmation prompt — and an exit status other than 0.
+/// `menu` is `None` for the version read; with a menu, the catalogue entry read for it and the
+/// form the read parses, a timeout carries the complete records of what had arrived (list form
+/// only), selected under `selection` and redacted under `show_secrets`.
 fn select<'a>(
     output: &'a Output,
     menu: Option<(Menu, &Variant, Form)>,
+    action: bool,
     show_secrets: bool,
     selection: &Selection,
 ) -> Result<Selected<'a>, GateError> {
@@ -1834,6 +2036,10 @@ fn select<'a>(
     if let Some(message) = parse::device_message(text) {
         return Ok(Selected::Message(message));
     }
+    // The crate answers no prompt: an action the device asks to confirm was not done.
+    if let Some(message) = action.then(|| parse::prompt(text)).flatten() {
+        return Ok(Selected::Message(message));
+    }
     if on_stderr {
         let allow =
             variant.map_or_else(parse::ShapeAllow::none, |(variant, _)| parse::ShapeAllow {
@@ -1888,7 +2094,7 @@ fn read_version(command: &Command, output: Output) -> Result<(String, Option<Str
         )));
     }
     let total = output.stdout.len() + output.stderr.len();
-    let text = match select(&output, None, false, &Selection::default())? {
+    let text = match select(&output, None, false, false, &Selection::default())? {
         Selected::Form(text) => text,
         Selected::Message(message) => return Err(device_error(None, message)),
     };
@@ -1945,11 +2151,12 @@ const FETCH_LIMIT: usize = 64512;
 /// A request's output for `menu`, read through the parser in the form `form` by `variant`,
 /// the catalogue entry read for the device's version and platform, and redacted: a reply, or an
 /// error that carries only what the parser accepted. A count is neither selected nor
-/// redacted.
+/// redacted. For an action, `action` holds, and a confirmation prompt is a device error.
 fn interpret(
     menu: Menu,
     variant: &Variant,
     form: Form,
+    action: bool,
     output: Output,
     show_secrets: bool,
     selection: &Selection,
@@ -1957,6 +2164,7 @@ fn interpret(
     let text = match select(
         &output,
         Some((menu, variant, form)),
+        action,
         show_secrets,
         selection,
     )? {

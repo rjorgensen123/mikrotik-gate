@@ -13,8 +13,9 @@
 //! - **Default-deny.** Under a filter — a policy built with [`Policy::builder`] — a menu
 //!   is readable only if the filter names it ([`PolicyBuilder::allow`]) or a branch it
 //!   lies in ([`PolicyBuilder::allow_branch`]). [`Policy::deny_all`] reads nothing.
-//! - **The floor is absolute for every filter.** A filter that names a floor menu fails
-//!   to build, and a branch never covers one.
+//! - **The floor is absolute for every filter.** A filter that names a floor menu, or an
+//!   operation under the floor ([`Operation::is_floor`]), fails to build, and a branch never
+//!   covers a floor menu.
 //! - **One deliberate way out.** [`Policy::all_free`], the open policy, allows every
 //!   catalogued menu, the floor menus included, and redacts no field. A consumer has it
 //!   only by naming it.
@@ -27,8 +28,10 @@
 //!   monitor, counting for `/ip/route`, `/ipv6/route` and `/ip/firewall/connection`, the
 //!   diagnostics, each on its command — `ping` for [`Menu::Ping`], `traceroute`, `torch`,
 //!   `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch` for their `/tool` commands, `wol` for
-//!   [`Menu::ToolWol`] —, the action
-//!   `reset-counters` for `/interface`, the stream `follow` for `/log` — is allowed by name,
+//!   [`Menu::ToolWol`] —, the actions — `reset-counters` for `/interface`, `cable-test` for
+//!   `/interface/ethernet`, `disconnect` for `/ppp/active`, `check-for-updates` for
+//!   `/system/package/update`, `renew` for `/ip/dhcp-client`, `reboot` for
+//!   [`Menu::SystemReboot`] —, the stream `follow` for `/log` — is allowed by name,
 //!   for one menu the filter also allows ([`PolicyBuilder::allow_operation`]), and an action
 //!   only at the writing level; a branch allows listing, nothing more. The open policy allows
 //!   every operation the catalogue gives; at read-only it refuses an action for its level.
@@ -42,8 +45,10 @@
 //! - **Named filters.** [`Policy::named`] starts a filter from a group at a time —
 //!   [`Named::Configuration`], listing every allowable menu, [`Named::Status`], that and
 //!   every status operation the catalogue gives an allowable menu, [`Named::Diagnostics`],
-//!   that and every diagnostic operation, each read-only, and [`Named::Actions`], that and
-//!   every action that changes state, at the writing level; none holds a stream. It is
+//!   that and every diagnostic operation, each read-only, [`Named::Actions`], that and
+//!   every action that changes state, and [`Named::Writing`], the same, which leads to the
+//!   write call, each at the writing level; none holds a stream, rebooting or an operation
+//!   under the floor. It is
 //!   filled from the catalogue when it is called, is narrowed or extended like any builder,
 //!   and is a filter: the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
@@ -164,9 +169,15 @@ pub enum Named {
     Diagnostics,
     /// Diagnostics, and every action that changes state ([`Class::ChangesState`]) the
     /// catalogue gives a menu that is not under the floor: `reset-counters` on
-    /// [`Menu::Interface`]; at the writing level, [`Access::ReadWrite`]. Never an action
-    /// that takes the device away ([`Class::TakesDeviceAway`]).
+    /// [`Menu::Interface`], `cable-test` on [`Menu::InterfaceEthernet`], `disconnect` on
+    /// [`Menu::PppActive`], `check-for-updates` on [`Menu::SystemPackageUpdate`], `renew` on
+    /// [`Menu::IpDhcpClient`]; at the writing level, [`Access::ReadWrite`]. Never an action
+    /// that takes the device away ([`Class::TakesDeviceAway`]) — rebooting among them — and
+    /// never an operation under the floor.
     Actions,
+    /// The same as [`Named::Actions`], at the writing level, which leads to the write call,
+    /// [`Session::write`](crate::Session::write).
+    Writing,
 }
 
 impl fmt::Display for Named {
@@ -176,6 +187,7 @@ impl fmt::Display for Named {
             Named::Status => "status",
             Named::Diagnostics => "diagnostics",
             Named::Actions => "actions",
+            Named::Writing => "writing",
         })
     }
 }
@@ -244,8 +256,8 @@ impl Policy {
     }
 
     /// A builder for the named filter `named`, at [`Access::ReadOnly`] — at
-    /// [`Access::ReadWrite`] for [`Named::Actions`] —, filled from the catalogue when it is
-    /// called, so it grows with the catalogue:
+    /// [`Access::ReadWrite`] for [`Named::Actions`] and [`Named::Writing`] —, filled from the
+    /// catalogue when it is called, so it grows with the catalogue:
     ///
     /// - [`Named::Configuration`] allows, as [`PolicyBuilder::allow`] does, every catalogued
     ///   menu that is not under the floor and has listing.
@@ -265,8 +277,14 @@ impl Policy {
     ///   [`Operation::BandwidthTest`], [`Operation::Fetch`], [`Operation::Wol`].
     /// - [`Named::Actions`] allows what [`Named::Diagnostics`] allows, and every operation of
     ///   [`Class::ChangesState`] the catalogue gives a menu that is not under the floor:
-    ///   [`Operation::ResetCounters`] on [`Menu::Interface`]. It never allows an operation of
-    ///   [`Class::TakesDeviceAway`].
+    ///   [`Operation::ResetCounters`] on [`Menu::Interface`], [`Operation::CableTest`] on
+    ///   [`Menu::InterfaceEthernet`], [`Operation::Disconnect`] on [`Menu::PppActive`],
+    ///   [`Operation::CheckForUpdates`] on [`Menu::SystemPackageUpdate`] and
+    ///   [`Operation::Renew`] on [`Menu::IpDhcpClient`]. It never allows an operation of
+    ///   [`Class::TakesDeviceAway`]: not [`Operation::Reboot`], which a filter allows only by
+    ///   naming it, and no operation under the floor.
+    /// - [`Named::Writing`] allows what [`Named::Actions`] allows, at the writing level, which
+    ///   leads to the write call, [`Session::write`](crate::Session::write).
     ///
     /// No named filter allows a stream, [`Operation::Follow`]: a filter allows it by naming
     /// it, and the open policy allows it.
@@ -294,7 +312,7 @@ impl Policy {
             Named::Configuration => (&[], Access::ReadOnly),
             Named::Status => (&[Class::Reads], Access::ReadOnly),
             Named::Diagnostics => (&[Class::Reads, Class::SendsTraffic], Access::ReadOnly),
-            Named::Actions => (
+            Named::Actions | Named::Writing => (
                 &[Class::Reads, Class::SendsTraffic, Class::ChangesState],
                 Access::ReadWrite,
             ),
@@ -486,7 +504,9 @@ impl Policy {
     }
 
     /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
-    /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, or for an
+    /// filter, [`PolicyError::OperationRefusedByFloor`] for an operation under the floor
+    /// ([`Operation::is_floor`]) under a filter, [`PolicyError::NotAllowed`] for a menu the
+    /// policy does not allow, or for an
     /// operation it does not allow on the menu ([`operations`](Self::operations)),
     /// [`PolicyError::RefusedForLevel`] with the operation for an action under a read-only
     /// policy, [`PolicyError::TargetMissing`] for an operation that names a target when the request
@@ -534,12 +554,19 @@ impl Policy {
             tracing::warn!(event = "request_refused", reason = %e, "request refused, nothing sent");
             e
         };
+        let operation = request.operation();
         let show_secrets = match self.decide(menu) {
+            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
+            // Under a filter an operation under the floor is refused as a floor menu is, before
+            // whether the filter allows the menu.
+            _ if !self.open && operation.is_floor() => {
+                return Err(refused(PolicyError::OperationRefusedByFloor(
+                    menu, operation,
+                )));
+            }
             Decision::Send { show_secrets } => show_secrets,
             Decision::NotAllowed => return Err(refused(PolicyError::NotAllowed(menu))),
-            Decision::RefusedByFloor => return Err(refused(PolicyError::RefusedByFloor(menu))),
         };
-        let operation = request.operation();
         if self.open
             && self.access == Access::ReadOnly
             && operation.class().is_action()
@@ -703,12 +730,17 @@ impl PolicyBuilder {
     /// [`Operation::IpScan`] on [`Menu::ToolIpScan`], [`Operation::MacScan`] on
     /// [`Menu::ToolMacScan`], [`Operation::BandwidthTest`] on [`Menu::ToolBandwidthTest`],
     /// [`Operation::Fetch`] on [`Menu::ToolFetch`] and [`Operation::Wol`] on
-    /// [`Menu::ToolWol`], the action
-    /// [`Operation::ResetCounters`] on [`Menu::Interface`], or the stream
+    /// [`Menu::ToolWol`], the actions
+    /// [`Operation::ResetCounters`] on [`Menu::Interface`], [`Operation::CableTest`] on
+    /// [`Menu::InterfaceEthernet`], [`Operation::Disconnect`] on [`Menu::PppActive`],
+    /// [`Operation::CheckForUpdates`] on [`Menu::SystemPackageUpdate`], [`Operation::Renew`]
+    /// on [`Menu::IpDhcpClient`] and [`Operation::Reboot`] on [`Menu::SystemReboot`], or the stream
     /// [`Operation::Follow`] on [`Menu::Log`]. `menu` must be one the policy allows, named or
     /// in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
-    /// [`PolicyError::OperationNotAllowed`]. An action needs the writing level: at
+    /// [`PolicyError::OperationNotAllowed`]. An operation under the floor
+    /// ([`Operation::is_floor`]) fails with [`PolicyError::FloorOperationNamed`]. An action
+    /// needs the writing level: at
     /// [`Access::ReadOnly`], `build` fails with [`PolicyError::NeedsWritingLevel`]. Counting a menu the policy selects records in
     /// fails with [`PolicyError::CountUnderRecordSelection`]. Allowing a menu, or a branch,
     /// allows listing, and nothing more.
@@ -752,8 +784,10 @@ impl PolicyBuilder {
     /// and at [`Access::ReadWrite`]. Checked in this order: every allowed menu against the
     /// floor, every menu secrets are shown for against the floor and against what the
     /// policy allows, then every selection: its menu against the floor and against what the policy allows, and its field names
-    /// against the catalogue; then every operation: its menu against what the policy allows,
-    /// and against the operations the catalogue gives it; then every action against the
+    /// against the catalogue; then every operation against the floor: an operation under the
+    /// floor fails with [`PolicyError::FloorOperationNamed`]; then every operation: its menu
+    /// against what the policy allows, and against the operations the catalogue gives it;
+    /// then every action against the
     /// access level: an action at [`Access::ReadOnly`] fails with
     /// [`PolicyError::NeedsWritingLevel`]; last, every menu the policy allows
     /// counting against its record selections: a filter that selects records in a menu and
@@ -835,6 +869,13 @@ impl PolicyBuilder {
                 .or_default()
                 .records
                 .push((field, values, list));
+        }
+        if let Some((menu, operation)) = self
+            .operations
+            .iter()
+            .find(|(_, operation)| operation.is_floor())
+        {
+            return Err(PolicyError::FloorOperationNamed(*menu, *operation));
         }
         if let Some((menu, operation)) = self
             .operations

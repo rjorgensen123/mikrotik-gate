@@ -51,6 +51,10 @@
 6 /tool/mac-scan
 6 /tool/bandwidth-test
 6 /tool/fetch
+6 /ppp/active
+6 /ip/dhcp-client
+6 /system/package/update
+6 /system/reboot
 6 /user
 6 /user/group
 6 /user/ssh-keys
@@ -61,6 +65,8 @@
 6 /system/scheduler
 6 /ip/ipsec/installed-sa
 6 /zerotier
+6 /system/shutdown
+6 /system/reset-configuration
 7 /system/identity
 7 /system/resource
 7 /system/routerboard
@@ -114,6 +120,10 @@
 7 /tool/mac-scan
 7 /tool/bandwidth-test
 7 /tool/fetch
+7 /ppp/active
+7 /ip/dhcp-client
+7 /system/package/update
+7 /system/reboot
 7 /user
 7 /user/group
 7 /user/ssh-keys
@@ -124,3 +134,5 @@
 7 /system/scheduler
 7 /ip/ipsec/installed-sa
 7 /zerotier
+7 /system/shutdown
+7 /system/reset-configuration

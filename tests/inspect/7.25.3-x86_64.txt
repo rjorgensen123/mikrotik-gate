@@ -1792,6 +1792,94 @@ path /tool/bandwidth-test
 command /tool/bandwidth-test bandwidth-test address append as-value connection-count direction do duration file freeze-frame-interval interval local-tx-speed local-udp-tx-size once password proplist protocol random-data remote-tx-speed remote-udp-tx-size user without-paging
 path /tool/fetch
 command /tool/fetch fetch address as-value ascii certificate check-certificate dst-path duration host http-auth-scheme http-content-encoding http-data http-header-field http-max-redirect-count http-method http-percent-encoding http-version idle-timeout ip-type keep-result mode once output password port proplist sftp-known-hosts-ignore src-address src-path upload url user without-paging
+path /ppp/active
+command /ppp/active find where
+command /ppp/active get as-string as-string-value number value-name
+command /ppp/active print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ppp/active remove numbers
+command /ppp/active reset comment numbers
+field /ppp/active about
+field /ppp/active address
+field /ppp/active caller-id
+field /ppp/active comment
+field /ppp/active encoding
+field /ppp/active limit-bytes-in
+field /ppp/active limit-bytes-out
+field /ppp/active name
+field /ppp/active radius
+field /ppp/active service
+field /ppp/active session-id
+field /ppp/active uptime
+path /ip/dhcp-client
+command /ip/dhcp-client add add-default-route allow-reconfigure check-gateway comment copy-from default-route-distance default-route-tables dhcp-options disabled dscp interface name script use-broadcast use-peer-dns use-peer-ntp vlan-priority
+command /ip/dhcp-client comment comment numbers
+command /ip/dhcp-client disable numbers
+command /ip/dhcp-client edit number value-name
+command /ip/dhcp-client enable numbers
+command /ip/dhcp-client export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/dhcp-client find where
+command /ip/dhcp-client get as-string as-string-value number value-name
+command /ip/dhcp-client print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/dhcp-client release numbers
+command /ip/dhcp-client remove numbers
+command /ip/dhcp-client renew numbers
+command /ip/dhcp-client reset add-default-route allow-reconfigure check-gateway comment default-route-distance default-route-tables dhcp-options disabled dscp interface name numbers script use-broadcast use-peer-dns use-peer-ntp vlan-priority
+command /ip/dhcp-client set add-default-route allow-reconfigure check-gateway comment default-route-distance default-route-tables dhcp-options disabled dscp interface name numbers script use-broadcast use-peer-dns use-peer-ntp vlan-priority
+command /ip/dhcp-client unset numbers value-name
+field /ip/dhcp-client about
+field /ip/dhcp-client add-default-route
+field /ip/dhcp-client address
+field /ip/dhcp-client allow-reconfigure
+field /ip/dhcp-client caps-managers
+field /ip/dhcp-client check-gateway
+field /ip/dhcp-client comment
+field /ip/dhcp-client custom-hostname-suffix
+field /ip/dhcp-client custom-source-mac-address
+field /ip/dhcp-client default-route-distance
+field /ip/dhcp-client default-route-tables
+field /ip/dhcp-client dhcp-options
+field /ip/dhcp-client dhcp-server
+field /ip/dhcp-client disabled
+field /ip/dhcp-client dscp
+field /ip/dhcp-client dynamic
+field /ip/dhcp-client expires-after
+field /ip/dhcp-client gateway
+field /ip/dhcp-client interface
+field /ip/dhcp-client invalid
+field /ip/dhcp-client name
+field /ip/dhcp-client netmask
+field /ip/dhcp-client primary-dns
+field /ip/dhcp-client primary-ntp
+field /ip/dhcp-client reconfigure-key
+field /ip/dhcp-client reconfigure-last-counter
+field /ip/dhcp-client script
+field /ip/dhcp-client secondary-dns
+field /ip/dhcp-client secondary-ntp
+field /ip/dhcp-client status
+field /ip/dhcp-client use-broadcast
+field /ip/dhcp-client use-peer-dns
+field /ip/dhcp-client use-peer-ntp
+field /ip/dhcp-client vlan-priority
+path /system/package/update
+command /system/package/update cancel as-value
+command /system/package/update check-for-updates append as-value do duration fetch-changelog file freeze-frame-interval interval once proplist without-paging
+command /system/package/update download append as-value do duration file freeze-frame-interval ignore-missing interval once proplist without-paging
+command /system/package/update edit value-name
+command /system/package/update export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/package/update get as-string as-string-value value-name
+command /system/package/update install append as-value do duration file freeze-frame-interval ignore-missing interval once proplist without-paging
+command /system/package/update print as-value comments file interval without-paging
+command /system/package/update reset channel check-certificate ip-version mode
+command /system/package/update set channel check-certificate ip-version mode
+field /system/package/update channel
+field /system/package/update check-certificate
+field /system/package/update installed-version
+field /system/package/update ip-version
+field /system/package/update latest-version
+field /system/package/update mode
+field /system/package/update status
+path /system/reboot
+command /system/reboot reboot
 path /user
 command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
 command /user comment comment numbers
@@ -1970,3 +2058,7 @@ field /ip/ipsec/installed-sa spi
 field /ip/ipsec/installed-sa src-address
 field /ip/ipsec/installed-sa state
 absent /zerotier
+path /system/shutdown
+command /system/shutdown shutdown
+path /system/reset-configuration
+command /system/reset-configuration reset-configuration caps-mode force-v6-to-v7-configuration-upgrade keep-apps keep-users no-defaults run-after-reset shutdown skip-backup

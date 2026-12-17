@@ -7,7 +7,8 @@
 //! - its path, written with slashes (`/ip/address`), and the command the crate sends to
 //!   read it ([`Menu::command`]);
 //! - whether it is under the floor — refused under every filter — and why
-//!   ([`Menu::floor_reason`]);
+//!   ([`Menu::floor_reason`]); an operation can be under the floor too
+//!   ([`Operation::is_floor`]);
 //! - which of its fields carry secrets ([`Menu::secret_fields`], from
 //!   [`SENSITIVE_FIELDS`](crate::SENSITIVE_FIELDS)), and so whether the menu is
 //!   secret-bearing ([`Menu::is_secret_bearing`]);
@@ -28,8 +29,14 @@
 //!   own — `/tool/ping` on v7, `/ping` on v6 —, the diagnostics `traceroute`, `torch`,
 //!   `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch`, each the one operation of a command
 //!   without a menu of its own under `/tool`, the diagnostic `wol`, the one operation of
-//!   [`Menu::ToolWol`], `/tool/wol`, the action `reset-counters` for `/interface`, which names
-//!   its target, and the stream `follow` for `/log` ([`Operation`]);
+//!   [`Menu::ToolWol`], `/tool/wol`, the actions — `reset-counters` for `/interface`,
+//!   `cable-test` for `/interface/ethernet`, `disconnect` for `/ppp/active`, `renew` and, under the
+//!   floor, `release` for `/ip/dhcp-client`, each of which names its target,
+//!   `check-for-updates` and, under the floor, `install` for `/system/package/update`,
+//!   `upgrade`, under the floor, for `/system/routerboard`, and `reboot`, `shutdown` and
+//!   `reset-configuration`, the one operation of [`Menu::SystemReboot`],
+//!   [`Menu::SystemShutdown`] and [`Menu::SystemResetConfiguration`] —, and the stream
+//!   `follow` for `/log` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -220,6 +227,21 @@ pub enum Menu {
     /// operation is [`Operation::Fetch`], and it has no listing. `/tool/fetch` on v6 and v7.
     /// `fetch` to a file is not offered (FILTER §4.1).
     ToolFetch,
+    /// `/ppp/active` — the active PPP sessions. Disconnecting one is an action on it,
+    /// [`Operation::Disconnect`].
+    PppActive,
+    /// `/ip/dhcp-client` — the DHCP clients. Secret-bearing: `script`. Renewing a lease is an
+    /// action on it, [`Operation::Renew`]; releasing one, [`Operation::Release`], is under the
+    /// floor.
+    IpDhcpClient,
+    /// `/system/package/update` — the update channel and what the last check found. One
+    /// record. Checking for updates is an action on it, [`Operation::CheckForUpdates`];
+    /// installing what it found, [`Operation::Install`], is under the floor.
+    SystemPackageUpdate,
+    /// `reboot` — a command without a menu of its own, an action that takes the device away
+    /// for a while: its one operation is [`Operation::Reboot`], and it has no listing.
+    /// `/system/reboot` on v6 and v7. A filter allows it only by naming it.
+    SystemReboot,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -240,6 +262,13 @@ pub enum Menu {
     IpIpsecInstalledSa,
     /// `/zerotier` — under the floor.
     Zerotier,
+    /// `shutdown` — a command without a menu of its own, under the floor: its one operation
+    /// is [`Operation::Shutdown`], and it has no listing. `/system/shutdown` on v6 and v7.
+    SystemShutdown,
+    /// `reset-configuration` — a command without a menu of its own, under the floor: its one
+    /// operation is [`Operation::ResetConfiguration`], and it has no listing.
+    /// `/system/reset-configuration` on v6 and v7.
+    SystemResetConfiguration,
 }
 
 /// Whether a menu holds a list of records or exactly one, which decides the output form
@@ -320,12 +349,14 @@ impl Variant {
     /// The command line for `operation`: the path with spaces, the fixed words of the
     /// operation and the output form, and, for an operation that names a target, the checked
     /// values of `argument` where the operation puts them: a monitoring operation's target,
-    /// `reset-counters`' target, the address of `ping` and `traceroute`, the interface of
+    /// the target of `reset-counters`, `cable-test`, `disconnect`, `renew` and `release`, the
+    /// address of `ping` and `traceroute`, the interface of
     /// `torch`, `ip-scan`, `mac-scan` and `wol`, and `fetch`'s URL, each in double quotes; the
     /// count of `ping` and `traceroute`, a duration as `<n>s`, `ip-scan`'s address range,
     /// `bandwidth-test`'s address, protocol and direction, `fetch`'s `output=user` and, for an
     /// `https` URL, its certificate check, and `wol`'s MAC address, each without quotes;
-    /// `follow` adds `follow` to the list form's words. `None` for an
+    /// `follow` adds `follow` to the list form's words; `cable-test` and `check-for-updates`
+    /// add `once`; `reboot`, `shutdown` and `reset-configuration` are the path alone. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
     pub(crate) fn command_for(
@@ -407,6 +438,17 @@ impl Variant {
                 _ => return None,
             },
             (Operation::ResetCounters, _) => format!("/{words} reset-counters {}", quoted()?),
+            (Operation::CableTest, _) => format!("/{words} cable-test {} once", quoted()?),
+            (Operation::Disconnect, _) => format!("/{words} remove {}", quoted()?),
+            (Operation::CheckForUpdates, _) => format!("/{words} check-for-updates once"),
+            (Operation::Renew, _) => format!("/{words} renew {}", quoted()?),
+            (Operation::Release, _) => format!("/{words} release {}", quoted()?),
+            (Operation::Install, _) => format!("/{words} install"),
+            (Operation::Upgrade, _) => format!("/{words} upgrade"),
+            // A command without a menu of its own: the path is the command.
+            (Operation::Reboot | Operation::Shutdown | Operation::ResetConfiguration, _) => {
+                format!("/{words}")
+            }
             (Operation::Follow, _) => format!("/{words} print detail follow without-paging"),
         })
     }
@@ -415,8 +457,9 @@ impl Variant {
     /// for statistics, the properties form for monitoring once, the count form for counting,
     /// the table form with `ping`'s fixed header for `ping`, the table form as frames, with the
     /// operation's columns, for `traceroute`, `torch`, `ip-scan` and `mac-scan`, the properties
-    /// form as frames for `bandwidth-test`, the fetched form for `fetch`, the empty form for
-    /// `wol` and `reset-counters`, the list form for `follow`, each record as it comes.
+    /// form as frames for `bandwidth-test`, `cable-test` and `check-for-updates`, the fetched
+    /// form for `fetch`, the empty form for `wol` and the other actions, the list form for
+    /// `follow`, each record as it comes.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -445,9 +488,20 @@ impl Variant {
                 columns: MAC_SCAN_COLUMNS,
                 refreshes: true,
             }),
-            Operation::BandwidthTest => Form::Frames,
+            Operation::BandwidthTest | Operation::CableTest | Operation::CheckForUpdates => {
+                Form::Frames
+            }
             Operation::Fetch => Form::Fetched,
-            Operation::Wol | Operation::ResetCounters => Form::Empty,
+            Operation::Wol
+            | Operation::ResetCounters
+            | Operation::Disconnect
+            | Operation::Renew
+            | Operation::Reboot
+            | Operation::Shutdown
+            | Operation::ResetConfiguration
+            | Operation::Release
+            | Operation::Install
+            | Operation::Upgrade => Form::Empty,
         }
     }
 }
@@ -1882,6 +1936,72 @@ const IRQ_FIELDS: &[&str] = &[
     "users",
 ];
 
+/// The fields of `/ppp/active` the crate knows, all ordinary, from the saved 7.25.3 tree.
+const PPP_ACTIVE_FIELDS: &[&str] = &[
+    "address",
+    "caller-id",
+    "encoding",
+    "limit-bytes-in",
+    "limit-bytes-out",
+    "name",
+    "radius",
+    "service",
+    "session-id",
+    "uptime",
+];
+
+/// The ordinary fields of `/ip/dhcp-client`, from the saved 7.25.3 tree. `script` is secret;
+/// `reconfigure-key` is not classified, and is redacted as an unknown field of a
+/// secret-bearing menu.
+const DHCP_CLIENT_FIELDS: &[&str] = &[
+    "add-default-route",
+    "address",
+    "allow-reconfigure",
+    "caps-managers",
+    "check-gateway",
+    "custom-hostname-suffix",
+    "custom-source-mac-address",
+    "default-route-distance",
+    "default-route-tables",
+    "dhcp-options",
+    "dhcp-server",
+    "disabled",
+    "dscp",
+    "dynamic",
+    "expires-after",
+    "gateway",
+    "interface",
+    "invalid",
+    "name",
+    "netmask",
+    "primary-dns",
+    "primary-ntp",
+    "reconfigure-last-counter",
+    "secondary-dns",
+    "secondary-ntp",
+    "status",
+    "use-broadcast",
+    "use-peer-dns",
+    "use-peer-ntp",
+    "vlan-priority",
+];
+
+/// The fields of `/system/package/update` the crate knows, all ordinary, from the saved 7.25.3
+/// tree.
+const PACKAGE_UPDATE_FIELDS: &[&str] = &[
+    "channel",
+    "check-certificate",
+    "installed-version",
+    "ip-version",
+    "latest-version",
+    "mode",
+    "status",
+];
+
+/// Why shutting the device down is under the floor (FILTER §4.1).
+const SHUTDOWN: &str =
+    "it takes the device away, or cuts the management path, with nothing to bring it back";
+
 pub(crate) const fn variant(
     path: &'static str,
     shape: Shape,
@@ -1952,13 +2072,17 @@ const CATALOGUE: &[Entry] = &[
         &[],
         RESOURCE_FIELDS,
     ),
-    allowable(
-        Menu::SystemRouterboard,
-        "/system/routerboard",
-        Shape::Single,
-        &["routerboard"],
-        ROUTERBOARD_FIELDS,
-    ),
+    // Upgrading the RouterBOARD firmware is an operation under the floor.
+    Entry {
+        operations: &[Operation::Upgrade],
+        ..allowable(
+            Menu::SystemRouterboard,
+            "/system/routerboard",
+            Shape::Single,
+            &["routerboard"],
+            ROUTERBOARD_FIELDS,
+        )
+    },
     Entry {
         operations: &[
             Operation::Stats,
@@ -1974,7 +2098,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Stats, Operation::Monitor],
+        operations: &[Operation::Stats, Operation::Monitor, Operation::CableTest],
         ..allowable(
             Menu::InterfaceEthernet,
             "/interface/ethernet",
@@ -2411,6 +2535,45 @@ const CATALOGUE: &[Entry] = &[
             FETCH_FIELDS,
         )
     },
+    Entry {
+        operations: &[Operation::Disconnect],
+        ..allowable(
+            Menu::PppActive,
+            "/ppp/active",
+            Shape::List,
+            &[],
+            PPP_ACTIVE_FIELDS,
+        )
+    },
+    // Releasing a lease is an operation under the floor.
+    Entry {
+        operations: &[Operation::Renew, Operation::Release],
+        ..allowable(
+            Menu::IpDhcpClient,
+            "/ip/dhcp-client",
+            Shape::List,
+            &[],
+            DHCP_CLIENT_FIELDS,
+        )
+    },
+    // Installing what the check found is an operation under the floor.
+    Entry {
+        operations: &[Operation::CheckForUpdates, Operation::Install],
+        ..allowable(
+            Menu::SystemPackageUpdate,
+            "/system/package/update",
+            Shape::Single,
+            &[],
+            PACKAGE_UPDATE_FIELDS,
+        )
+    },
+    // `reboot` is a command without a menu of its own: its one operation is `reboot`. Its
+    // output is empty, so it has no fields.
+    Entry {
+        lists: false,
+        operations: &[Operation::Reboot],
+        ..allowable(Menu::SystemReboot, "/system/reboot", Shape::List, &[], &[])
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -2452,6 +2615,22 @@ const CATALOGUE: &[Entry] = &[
             Menu::Zerotier,
             "/zerotier",
             "the device's ZeroTier identity, whose secret half lets anyone act as the device",
+        )
+    },
+    // Shutting down and resetting the configuration are commands without a menu of their
+    // own, under the floor: the one operation of each is the command, and neither has a read.
+    Entry {
+        lists: false,
+        operations: &[Operation::Shutdown],
+        ..floor(Menu::SystemShutdown, "/system/shutdown", SHUTDOWN)
+    },
+    Entry {
+        lists: false,
+        operations: &[Operation::ResetConfiguration],
+        ..floor(
+            Menu::SystemResetConfiguration,
+            "/system/reset-configuration",
+            "it takes the device away and changes what it is",
         )
     },
 ];
@@ -2512,6 +2691,10 @@ impl Menu {
         Menu::ToolMacScan,
         Menu::ToolBandwidthTest,
         Menu::ToolFetch,
+        Menu::PppActive,
+        Menu::IpDhcpClient,
+        Menu::SystemPackageUpdate,
+        Menu::SystemReboot,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -2522,6 +2705,8 @@ impl Menu {
         Menu::SystemScheduler,
         Menu::IpIpsecInstalledSa,
         Menu::Zerotier,
+        Menu::SystemShutdown,
+        Menu::SystemResetConfiguration,
     ];
 
     /// The data menus — identity, resource, routerboard, licence, the
@@ -2672,7 +2857,8 @@ impl Menu {
     /// which the device cannot print, and which has no read under any policy, for
     /// `/ip/firewall/connection`, which is counted only, and for the diagnostics' commands —
     /// `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and
-    /// `wol` —, commands whose one operation is the command. Under a filter a floor menu is refused before its
+    /// `wol` — and of `reboot`, `shutdown` and `reset-configuration`, commands whose one
+    /// operation is the command. Under a filter a floor menu is refused before its
     /// command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
@@ -2809,10 +2995,13 @@ mod tests {
                         Menu::ToolMacScan,
                         Menu::ToolBandwidthTest,
                         Menu::ToolFetch,
+                        Menu::SystemReboot,
+                        Menu::SystemShutdown,
+                        Menu::SystemResetConfiguration,
                     ]
                     .contains(menu),
-                    "only /system/backup, /ip/firewall/connection and the diagnostics' commands \
-                     have no listing command"
+                    "only /system/backup, /ip/firewall/connection, the diagnostics' commands and \
+                     the actions' commands have no listing command"
                 ),
             }
         }
@@ -2967,7 +3156,8 @@ mod inspect_trees {
 
     /// Whether `operation` is the operation of a command without a menu of its own: the
     /// path's last word is then the command — the diagnostics, `ping`, `traceroute`, `torch`,
-    /// `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`.
+    /// `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`, and the actions `reboot`,
+    /// `shutdown` and `reset-configuration`.
     fn is_command_entry(operation: Operation) -> bool {
         matches!(
             operation,
@@ -2979,6 +3169,9 @@ mod inspect_trees {
                 | Operation::BandwidthTest
                 | Operation::Fetch
                 | Operation::Wol
+                | Operation::Reboot
+                | Operation::Shutdown
+                | Operation::ResetConfiguration
         )
     }
 
@@ -2993,11 +3186,17 @@ mod inspect_trees {
     }
 
     /// The name the tree gives the target in quotes of `operation`, an operation of a menu,
-    /// where the check holds it to that argument: `numbers` for `monitor` and for
-    /// `reset-counters`. `None` for an operation whose target in quotes is left out.
+    /// where the check holds it to that argument: `numbers` for `monitor` and for the actions
+    /// that name a target, `reset-counters`, `cable-test`, `disconnect`, `renew` and `release`.
+    /// `None` for an operation whose target in quotes is left out.
     fn target_argument(operation: Operation) -> Option<&'static str> {
         match operation {
-            Operation::Monitor | Operation::ResetCounters => Some("numbers"),
+            Operation::Monitor
+            | Operation::ResetCounters
+            | Operation::CableTest
+            | Operation::Disconnect
+            | Operation::Renew
+            | Operation::Release => Some("numbers"),
             _ => None,
         }
     }

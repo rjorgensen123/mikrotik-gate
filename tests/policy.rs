@@ -15,7 +15,8 @@ use mikrotik_gate::{
     Target,
 };
 
-/// The floor menus FILTER §4.2 lists by path.
+/// The floor menus FILTER §4.2 lists by path, then the command entries FILTER §5 places under
+/// the floor.
 const FLOOR: &[&str] = &[
     "/user",
     "/user/group",
@@ -27,6 +28,8 @@ const FLOOR: &[&str] = &[
     "/system/scheduler",
     "/ip/ipsec/installed-sa",
     "/zerotier",
+    "/system/shutdown",
+    "/system/reset-configuration",
 ];
 
 fn floor_menus() -> Vec<Menu> {
@@ -205,7 +208,9 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemHistory,
             Menu::SystemHealth,
             Menu::SystemResourceCpu,
-            Menu::SystemResourceIrq
+            Menu::SystemResourceIrq,
+            Menu::SystemPackageUpdate,
+            Menu::SystemReboot
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.
@@ -751,6 +756,153 @@ fn an_action_in_a_read_only_filter_fails_to_build() {
          action needs the writing level; the policy was not built — build the policy with \
          Access::ReadWrite, or do not allow the action"
     );
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::InterfaceEthernet)
+            .allow_operation(Menu::InterfaceEthernet, Operation::CableTest)
+            .build(),
+        Err(PolicyError::NeedsWritingLevel(
+            Menu::InterfaceEthernet,
+            Operation::CableTest
+        ))
+    );
+}
+
+/// Each new action sends its command, under the open policy at the writing level.
+#[test]
+fn each_action_sends_its_command() {
+    let policy = Policy::all_free(Access::ReadWrite).unwrap();
+    let ether1 = || Target::new("ether1").unwrap();
+    for (request, command) in [
+        (
+            Request::cable_test(Menu::InterfaceEthernet, ether1()),
+            "/interface ethernet cable-test \"ether1\" once",
+        ),
+        (
+            Request::disconnect(Menu::PppActive, Target::new("user1").unwrap()),
+            "/ppp active remove \"user1\"",
+        ),
+        (
+            Request::check_for_updates(Menu::SystemPackageUpdate),
+            "/system package update check-for-updates once",
+        ),
+        (
+            Request::renew(Menu::IpDhcpClient, ether1()),
+            "/ip dhcp-client renew \"ether1\"",
+        ),
+        (Request::reboot(), "/system reboot"),
+        (Request::shutdown(), "/system shutdown"),
+        (
+            Request::reset_configuration(),
+            "/system reset-configuration",
+        ),
+        (
+            Request::release(Menu::IpDhcpClient, ether1()),
+            "/ip dhcp-client release \"ether1\"",
+        ),
+        (
+            Request::install(Menu::SystemPackageUpdate),
+            "/system package update install",
+        ),
+        (
+            Request::upgrade(Menu::SystemRouterboard),
+            "/system routerboard upgrade",
+        ),
+    ] {
+        let authorized = policy.authorize(request).unwrap();
+        assert_eq!(authorized.command().as_str(), command);
+    }
+}
+
+/// Shutting down is a floor menu and releasing a lease a floor operation: a filter that names
+/// either fails to build, and a request for the release under a filter is refused by the
+/// floor. The open policy runs both at the writing level, and at read-only refuses them for
+/// their level.
+#[test]
+fn the_floor_holds_for_shutting_down_and_releasing_a_lease() {
+    let ether1 = || Target::new("ether1").unwrap();
+    assert_eq!(
+        Policy::builder(Access::ReadWrite)
+            .allow(Menu::SystemShutdown)
+            .build(),
+        Err(PolicyError::FloorMenuNamed(Menu::SystemShutdown))
+    );
+    let error = Policy::builder(Access::ReadWrite)
+        .allow(Menu::IpDhcpClient)
+        .allow_operation(Menu::IpDhcpClient, Operation::Release)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        error,
+        PolicyError::FloorOperationNamed(Menu::IpDhcpClient, Operation::Release)
+    );
+    assert!(
+        error
+            .to_string()
+            .ends_with("— remove the operation from the policy"),
+        "{error}"
+    );
+    let filter = Policy::builder(Access::ReadWrite)
+        .allow(Menu::IpDhcpClient)
+        .allow_operation(Menu::IpDhcpClient, Operation::Renew)
+        .build()
+        .unwrap();
+    assert_eq!(
+        filter.authorize(Request::release(Menu::IpDhcpClient, ether1())),
+        Err(PolicyError::OperationRefusedByFloor(
+            Menu::IpDhcpClient,
+            Operation::Release
+        ))
+    );
+    let writing = Policy::all_free(Access::ReadWrite).unwrap();
+    let read_only = Policy::all_free(Access::ReadOnly).unwrap();
+    for (request, menu, operation) in [
+        (
+            Request::shutdown(),
+            Menu::SystemShutdown,
+            Operation::Shutdown,
+        ),
+        (
+            Request::release(Menu::IpDhcpClient, ether1()),
+            Menu::IpDhcpClient,
+            Operation::Release,
+        ),
+    ] {
+        assert!(writing.authorize(request.clone()).is_ok(), "{menu}");
+        assert_eq!(
+            read_only.authorize(request),
+            Err(PolicyError::RefusedForLevel(menu, Some(operation)))
+        );
+    }
+}
+
+/// The writing named filter is at the writing level and holds the actions that change
+/// state; neither it nor the actions named filter holds rebooting or an operation under the
+/// floor.
+#[test]
+fn the_writing_filter_holds_the_actions_and_not_reboot() {
+    let policy = Policy::named(Named::Writing).build().unwrap();
+    assert_eq!(policy.access(), Access::ReadWrite);
+    assert_eq!(policy.named_filter(), Some(Named::Writing));
+    for (menu, operation) in [
+        (Menu::Interface, Operation::ResetCounters),
+        (Menu::InterfaceEthernet, Operation::CableTest),
+        (Menu::PppActive, Operation::Disconnect),
+        (Menu::SystemPackageUpdate, Operation::CheckForUpdates),
+        (Menu::IpDhcpClient, Operation::Renew),
+    ] {
+        assert!(policy.operations(menu).contains(&operation), "{menu}");
+    }
+    for named in [Named::Actions, Named::Writing] {
+        let policy = Policy::named(named).build().unwrap();
+        assert!(!policy.allows(Menu::SystemReboot), "{named}");
+        for menu in Menu::ALL.iter().copied() {
+            assert!(
+                policy.operations(menu).iter().all(|op| !op.is_floor()),
+                "{named}: {menu}"
+            );
+        }
+    }
 }
 
 /// The open policy at read-only refuses an action for its level, naming the operation.

@@ -205,6 +205,25 @@ Every notable change to this crate is recorded here. The format follows
   value, from the operation's full list in the catalogue in its order; output that refreshes is
   read as frames, each as strictly as one reply, and the reply is the last frame, in a table and
   in the properties form. Runs of text that follow each other in one column form one value.
+- The remaining actions, each needing the writing level: `cable-test` on `/interface/ethernet`
+  (properties form, the last frame), disconnecting an active PPP session on `/ppp/active`
+  (`Operation::Disconnect`), checking for updates on `/system/package/update`, renewing a DHCP
+  client lease on `/ip/dhcp-client`, and rebooting (`/system/reboot`), which a filter allows only
+  by name. The new menus `/ppp/active`, `/ip/dhcp-client` (secret-bearing by `script`) and
+  `/system/package/update` are allowable and listed. `Named::Actions` holds the actions that
+  change state; `Named::Writing`, at the writing level, holds the same and leads to the write
+  call; neither holds rebooting.
+- Floor operations: shutting down (`/system/shutdown`) and resetting the configuration
+  (`/system/reset-configuration`) are floor menus, and releasing a DHCP lease, installing the
+  packages an update check found and upgrading the RouterBOARD firmware are floor operations of
+  allowable menus (`Operation::is_floor`). A filter that names one fails to build with
+  `PolicyError::FloorOperationNamed`, a request for one under a filter is refused with
+  `PolicyError::OperationRefusedByFloor`, and only the open policy at the writing level runs them.
+- A confirmation prompt (a last line ending `[y/N]:`) is a device error of kind
+  `DeviceErrorKind::Prompted`: the crate answers none, and nothing was done.
+- `Reply::Disconnected(menu)`: an action that takes the device away whose connection ended after
+  the command was sent, as the transport confirms with `Transport::command_sent`; it says the
+  command was sent and the connection ended, never that the device rebooted.
 
 ### Changed
 

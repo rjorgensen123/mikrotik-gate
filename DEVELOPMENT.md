@@ -282,6 +282,15 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | `fetch` | `/tool fetch url="<url>" output=user idle-timeout=<n>s`, and `check-certificate=yes` or `no` for `https` | the fetched form |
 | `wol` | `/tool wol mac=<MAC> interface="<name>"` | the empty form |
 | `reset-counters` | `/interface reset-counters "<name>"` | the empty form |
+| `cable-test` | `/interface ethernet cable-test "<name>" once` | the properties form, as frames |
+| `disconnect` | `/ppp active remove "<name>"` | the empty form |
+| `check-for-updates` | `/system package update check-for-updates once` | the properties form, as frames |
+| `renew` | `/ip dhcp-client renew "<interface>"` | the empty form |
+| `reboot` | `/system reboot` | the empty form |
+| `shutdown`, `reset-configuration` | `/system shutdown`, `/system reset-configuration` | the empty form |
+| `release` | `/ip dhcp-client release "<interface>"` | the empty form |
+| `install` | `/system package update install` | the empty form |
+| `upgrade` | `/system routerboard upgrade` | the empty form |
 | `follow` | `/log print detail follow without-paging` | the list form, record by record |
 
 Why these:
@@ -391,8 +400,8 @@ and `mac-scan`. The catalogue holds, for each, every column it can print, in the
   control characters fail it: a redraw by cursor movement or by clearing a line is a control
   sequence, and fails.
 
-How the properties form is read as frames (`parse::parse_frames`), for `bandwidth-test`, which
-redraws its output while it runs: each line as in the properties form, and a field name the
+How the properties form is read as frames (`parse::parse_frames`), for `bandwidth-test`,
+`cable-test` and `check-for-updates`, which redraw their output while they run: each line as in the properties form, and a field name the
 frame already holds begins a new frame. Each frame is read as strictly as one record, and the
 reply is one record, the last frame. The fetched form (`parse::parse_fetched`), for `fetch` into
 memory, is the same, and its last frame must hold `status`, `downloaded` and `data`; the session
@@ -400,9 +409,15 @@ says the body may be cut (`Records::body_may_be_cut`) when the `data` it returns
 bytes long, the most the device stores.
 
 How the empty form is read (`parse::parse_empty`), for an operation that prints nothing when it
-succeeds, the action `reset-counters` and the diagnostic `wol`: no output at all, with exit status 0, is a reply with no records. A
+succeeds, the actions but `cable-test` and `check-for-updates`, and the diagnostic `wol`: no output at all, with exit status 0, is a reply with no records. A
 console error line the crate recognises is a device error, as for every read; any other output,
 a line end alone included, fails the reply.
+
+How a confirmation prompt is read (`parse::prompt`), for every action, after the console's
+error lines: output whose last line that is not blank, its trailing spaces removed, ends with
+`[y/N]:` and holds only printable ASCII — with or without a line end after it — is a device
+error of kind `Prompted`, its message that line; the lines before it are not kept. The crate
+sends nothing after the command, so the device was answered no prompt, and nothing was done.
 
 How a stream reads the list form (`parse::ListStream`), for `follow`: the lines that have ended
 are read as by `parse::parse_list`, record numbers counted over the whole stream, and each
@@ -472,10 +487,11 @@ against trees saved from it, one file per RouterOS version and platform in `test
 version and platform, as a session would, and checks it: the path is in the tree, or the tree
 records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
 its command and the argument words the crate's command line uses (`print` with `detail` and
-`without-paging` for a list, `print` with `count-only` for counting, `monitor` and `reset-counters` with the target as `numbers`, `monitor` with `once`, `monitor-slaves` with `bond`
+`without-paging` for a list, `print` with `count-only` for counting, `monitor` and the actions that name a target — `reset-counters`, `cable-test`, `disconnect`, `renew`, `release` — with the target as `numbers`, `monitor`, `cable-test` and `check-for-updates` with `once`, `monitor-slaves` with `bond`
 and `once`, …). A command without a menu of its own — `ping` at `/tool/ping` on v7, `wol` at
-`/tool/wol`, and `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch` under
-`/tool` — is the command of its own path: its name is the path's last word, and a value in
+`/tool/wol`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test` and `fetch` under
+`/tool`, and `reboot`, `shutdown` and `reset-configuration` under `/system` — is the command of
+its own path: its name is the path's last word, and a value in
 quotes is the argument the tree names, so `ping` and `traceroute` are checked with `address`
 and `count`, `wol` with `mac` and `interface`, and each other diagnostic with every argument word
 its command line uses — `fetch` with `url`, `output`, `idle-timeout` and `check-certificate`.
@@ -750,6 +766,11 @@ forms is the parser's side of the same assumptions.
 | 33 | `traceroute`, `torch` and the scans print at least a header line, also when they found nothing | `parse::parse_table` | empty output is `Protocol`: `Report`, not a reply with no records |
 | 34 | `fetch` with `output=user` prints `data: <body>` on one line of the properties form, the body as it came, with `status` and `downloaded`; a failed fetch prints no such last frame | `parse::parse_fetched`, `Records::body_may_be_cut` | a body with a line end or a control character, and a failure the device prints as `failure: …` without them, are `Protocol`: `Report`; a body's trailing spaces are removed, as in every value of the form, so the cut is not seen for a body of 64512 bytes that ends in spaces |
 | 35 | Where `ip-scan` and `mac-scan` do not exist (SMIPS), the device answers with a console error | the catalogue: neither has `may_be_absent` words | `Device` of kind `BadCommand`: `Report`, not `Reply::Absent` |
+| 36 | An action that asks for confirmation over an exec channel prints its prompt as the output's last line that is not blank, ending with `[y/N]:`, on either stream, and does nothing without an answer. Which actions prompt is not established (COMMANDS §9); the crate looks for a prompt after every action | `parse::prompt`, `Authorized::read` | a prompt in another form is `Protocol`: `Report`, without saying that nothing was done; an action's output whose last line ends with `[y/N]:` for another reason is `Device` of kind `Prompted`: `Report` |
+| 37 | `cable-test "<name>" once` and `check-for-updates once` print the properties form, redrawn as `bandwidth-test`'s is, and end on their own. What `check-for-updates` prints and whether it ends is not established (COMMANDS §9) | `Variant::form_for` | another form is `Protocol`: `Report`; one that does not end runs into `Timeouts::per_request`: a `Timeout` of `action`, `Reconnect` |
+| 38 | `disconnect` on `/ppp/active`, `renew` on `/ip/dhcp-client` and `reboot` print nothing when they succeed | `Variant::form_for`: the empty form | any output is `Protocol`: `Report`, and the action may have been done |
+| 39 | The documentation does not say what `shutdown`, `reset-configuration`, `release`, `install` and `upgrade` print; the crate reads each in the empty form, the strictest, so only no output at all is a reply. `install` without `once` may redraw its status until the device goes away | `Variant::form_for`: the empty form | any output is `Protocol`: `Report`, and the action may have been done; a connection that ends first is `Reply::Disconnected` |
+| 40 | The target in quotes of `disconnect` (`/ppp active remove`) names the active session by its `name`, the user name, and that of `renew` and `release` names the DHCP client by its interface; the 7.25.3 tree names the argument `numbers`, and also gives a DHCP client a `name` of its own | `Variant::command_for` | a target the device does not match is an error line the crate does not recognise: `Protocol`: `Report`; one that matches more than one record acts on what the device chooses |
 
 ### Build forms
 

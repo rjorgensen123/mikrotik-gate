@@ -144,10 +144,13 @@ pub enum Menu {
     ToolWol, // a command without a menu of its own
     ToolTraceroute, ToolTorch, ToolIpScan, ToolMacScan, ToolBandwidthTest,
     ToolFetch, // commands without a menu of their own
+    PppActive, IpDhcpClient, SystemPackageUpdate,
+    SystemReboot, // a command without a menu of its own
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
     IpIpsecInstalledSa, Zerotier,
+    SystemShutdown, SystemResetConfiguration, // commands without a menu of their own
 }
 
 impl Menu {
@@ -162,7 +165,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection and the diagnostics' commands
+    pub fn command(self) -> Option<String>;             // None for SystemBackup, IpFirewallConnection and the diagnostics' and actions' commands
 }
 impl Display for Menu; // the path
 ```
@@ -245,6 +248,10 @@ impl Display for Branch;
 | `ToolMacScan` | `/tool/mac-scan` | allowable | `List` | — | no |
 | `ToolBandwidthTest` | `/tool/bandwidth-test` | allowable | `Single` | — | no |
 | `ToolFetch` | `/tool/fetch` | allowable | `Single` | — | no |
+| `PppActive` | `/ppp/active` | allowable | `List` | — | no |
+| `IpDhcpClient` | `/ip/dhcp-client` | allowable | `List` | — | yes (`script`) |
+| `SystemPackageUpdate` | `/system/package/update` | allowable | `Single` | — | no |
+| `SystemReboot` | `/system/reboot` | allowable | `List` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -252,6 +259,8 @@ impl Display for Branch;
 | `SystemScheduler` | `/system/scheduler` | floor | `List` | — | yes (`on-event`) |
 | `IpIpsecInstalledSa` | `/ip/ipsec/installed-sa` | floor | `List` | — | yes (`auth-key`, `enc-key`) |
 | `Zerotier` | `/zerotier` | floor | `List` | `zerotier` | yes (`identity`) |
+| `SystemShutdown` | `/system/shutdown` | floor | `List` | — | no |
+| `SystemResetConfiguration` | `/system/reset-configuration` | floor | `List` | — | no |
 
 **`INVENTORY`** is the twelve data menus — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
@@ -289,6 +298,19 @@ listed, and is unknown. `InterfaceWifi` prints its fields dotted (`security.pass
 dotted names are unknown, and redacted, since the menu is secret-bearing. `InterfaceWireless`
 comes with the wireless package, which the tree's base build lacks: it lists no ordinary fields,
 so every field is unknown, and redacted, since the menu is secret-bearing.
+`PppActive`, `IpDhcpClient` and `SystemPackageUpdate` are listed, and have the actions of §5:
+disconnecting a PPP session (`Operation::Disconnect`), renewing a DHCP client's lease
+(`Operation::Renew`) and checking for updates (`Operation::CheckForUpdates`); releasing a lease
+(`Operation::Release`) and installing what the check found (`Operation::Install`) are operations
+under the floor, as is upgrading the RouterBOARD firmware (`Operation::Upgrade`) on
+`SystemRouterboard`. Their known fields are the printed fields of the RouterOS 7.25.3 command
+tree, all ordinary but `IpDhcpClient`'s `script`, a secret; its `reconfigure-key` is not
+classified, and is unknown, and redacted, since the menu is secret-bearing. `SystemReboot` is a
+command without a menu of its own, an action, `/system/reboot` on v6 and v7: its one operation is
+`Operation::Reboot`, it has no listing and no known fields. `SystemShutdown` and
+`SystemResetConfiguration` are commands without a menu of their own under the floor,
+`/system/shutdown` and `/system/reset-configuration`: the one operation of each is the command,
+`Operation::Shutdown` and `Operation::ResetConfiguration`, and neither has a listing.
 
 **`command`** is the exact line the crate sends to list the menu: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -299,8 +321,9 @@ the device cannot print `/system/backup`, so it has no read operation, under any
 open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
 `IpFirewallConnection` has none either: it is counted only, and a request to list it is refused
 as `PolicyError::NotAllowed`, under every policy, before anything is sent. Nor have `Ping`,
-`ToolWol` and the other diagnostics' commands, whose one operation is the command: a request to
-list one is refused the same way.
+`ToolWol` and the other diagnostics' commands, nor `SystemReboot`, `SystemShutdown` and
+`SystemResetConfiguration`, whose one operation is the command: a request to list one is refused
+the same way.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
@@ -334,13 +357,13 @@ every field there is unknown.
 #[non_exhaustive] pub enum Access { ReadOnly, ReadWrite }
 impl Display for Access; // "read-only", "read-write"
 
-#[non_exhaustive] pub enum Named { Configuration, Status, Diagnostics, Actions }
-impl Display for Named; // "configuration", "status", "diagnostics", "actions"
+#[non_exhaustive] pub enum Named { Configuration, Status, Diagnostics, Actions, Writing }
+impl Display for Named; // "configuration", "status", "diagnostics", "actions", "writing"
 
 pub struct Policy { /* private */ }
 impl Policy {
     pub fn builder(access: Access) -> PolicyBuilder;
-    pub fn named(named: Named) -> PolicyBuilder;  // a named filter; Actions at ReadWrite
+    pub fn named(named: Named) -> PolicyBuilder;  // a named filter; Actions and Writing at ReadWrite
     pub fn deny_all() -> Policy;                 // read-only, allows nothing
     pub fn all_free(access: Access) -> Result<Policy, PolicyError>; // the open policy
     pub fn access(&self) -> Access;
@@ -383,7 +406,9 @@ against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`),
 selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
 (`SelectionForMenuNotAllowed`), and its field names against the catalogue — a record selection
 by a secret field is `RecordSelectionOnSecretField`, a name the catalogue does not know for the
-menu `UnknownField` — then every operation `allow_operation` names, against what the policy
+menu `UnknownField` — then every operation `allow_operation` names against the floor: an
+operation under the floor (`Operation::is_floor`, §5) is `FloorOperationNamed`; then every
+operation `allow_operation` names, against what the policy
 allows and the operations the catalogue gives the menu (`OperationNotAllowed`), then every action
 `allow_operation` names against the access level: an action at `ReadOnly` is
 `NeedsWritingLevel`, and last every
@@ -392,7 +417,9 @@ device holds, so it would tell how many records the selection leaves out, and a 
 selects records in a menu and allows counting it is `CountUnderRecordSelection`. A policy from
 `build` or `deny_all` is a filter: every one has passed these
 rules. Under a filter `decide`
-refuses a floor menu as `RefusedByFloor`, before anything else.
+refuses a floor menu as `RefusedByFloor`, before anything else, and `authorize` refuses an
+operation under the floor as `OperationRefusedByFloor`, before whether the filter allows the
+menu.
 
 `all_free` is the open policy, the one way out of the filters. `all_free(Access::ReadOnly)` allows
 every catalogued menu, the floor menus included, and redacts no field: `decide` is
@@ -408,7 +435,8 @@ and `secrets_shown` are every menu. It allows every operation the catalogue give
 `ReadOnly`, `operations` leaves out the actions, which it refuses for their level.
 
 **Named filters** (COMMANDS §7) take a group at a time. `named` returns a builder at
-`Access::ReadOnly` — at `Access::ReadWrite` for `Named::Actions` —, filled from the catalogue when
+`Access::ReadOnly` — at `Access::ReadWrite` for `Named::Actions` and `Named::Writing` —, filled
+from the catalogue when
 it is called, so it grows with the catalogue:
 `Named::Configuration` allows, as `allow` does, every catalogued menu that is not under the floor
 and has listing; `Named::Status` allows the same menus, and every other menu that is not under
@@ -422,8 +450,13 @@ the floor and has a diagnostic operation — `Ping`, `ToolTraceroute`, `ToolTorc
 catalogue gives it, of `Class::SendsTraffic`: `Operation::Ping`, `Traceroute`, `Torch`, `IpScan`,
 `MacScan`, `BandwidthTest`, `Fetch`, `Wol`. `Named::Actions` allows what
 `Named::Diagnostics` allows, and every operation of `Class::ChangesState` the catalogue gives a
-menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`; never an
-operation of `Class::TakesDeviceAway`. No named filter allows a stream, `Operation::Follow`
+menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface`,
+`Operation::CableTest` on `Menu::InterfaceEthernet`, `Operation::Disconnect` on `Menu::PppActive`,
+`Operation::CheckForUpdates` on `Menu::SystemPackageUpdate`, `Operation::Renew` on
+`Menu::IpDhcpClient`; never an operation of `Class::TakesDeviceAway` — not `Operation::Reboot`,
+which a filter allows only by naming it, and no operation under the floor. `Named::Writing`
+allows what `Named::Actions` allows, at the writing level, which leads to the write call,
+`Session::write` (§5). No named filter allows a stream, `Operation::Follow`
 (COMMANDS §6): a filter allows it by naming it, and the open policy allows it. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
@@ -443,8 +476,12 @@ the diagnostic `Operation::Ping` on `Menu::Ping`, which has no listing: a filter
 `Operation::Traceroute` on `Menu::ToolTraceroute`, `Operation::Torch` on `Menu::ToolTorch`,
 `Operation::IpScan` on `Menu::ToolIpScan`, `Operation::MacScan` on `Menu::ToolMacScan`,
 `Operation::BandwidthTest` on `Menu::ToolBandwidthTest`, `Operation::Fetch` on `Menu::ToolFetch`
-and `Operation::Wol` on `Menu::ToolWol`, each allowed the same way, the action
-`Operation::ResetCounters` on `Menu::Interface`, only in a filter at `Access::ReadWrite`, and the
+and `Operation::Wol` on `Menu::ToolWol`, each allowed the same way, the actions
+`Operation::ResetCounters` on `Menu::Interface`, `Operation::CableTest` on
+`Menu::InterfaceEthernet`, `Operation::Disconnect` on `Menu::PppActive`, `Operation::CheckForUpdates`
+on `Menu::SystemPackageUpdate`, `Operation::Renew` on `Menu::IpDhcpClient` and
+`Operation::Reboot` on `Menu::SystemReboot`, which has no listing, each only in a filter at
+`Access::ReadWrite`, and the
 stream `Operation::Follow` on `Menu::Log`, read with `Session::stream` (§5). `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
@@ -472,7 +509,8 @@ policy and `deny_all` have no selections: `selected_fields` is `None` and `selec
 empty for every menu.
 
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
-filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
+filter, `Err(PolicyError::OperationRefusedByFloor(menu, operation))` for an operation under the
+floor under a filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
 it does not allow on the menu, `Err(PolicyError::RefusedForLevel(menu, Some(operation)))` for an
 action under a read-only policy, `Err(PolicyError::TargetMissing(menu, operation))` for an
 operation that names a target when the request holds none — each logged as `request_refused` —
@@ -486,7 +524,7 @@ a menu whose entry differs by platform by the platform it read at open.
 
 `describe` writes one item per line: `access: read-only` (or `access: read-write`), then, for a
 policy started from a named filter, `named filter: configuration` (or `named filter: status`,
-`named filter: diagnostics`, `named filter: actions`),
+`named filter: diagnostics`, `named filter: actions`, `named filter: writing`),
 then `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
@@ -537,14 +575,14 @@ their menus, and `community` is not a hint. The SNMP v3 `authentication-password
 
 ```rust
 #[non_exhaustive]
-pub enum Reply { Records(Records), Absent(Menu, Absence) }
+pub enum Reply { Records(Records), Absent(Menu, Absence), Disconnected(Menu) }
 #[non_exhaustive]
 pub enum Absence { Device, Version(u32) } // why: the device answered so, or the major version
 impl Reply {
     pub fn menu(&self) -> Menu;
-    pub fn records(&self) -> Option<&Records>; // None when absent
+    pub fn records(&self) -> Option<&Records>; // None when absent or disconnected
     pub fn is_absent(&self) -> bool;
-    pub fn rows(&self) -> &[Record];            // the records; empty when absent
+    pub fn rows(&self) -> &[Record];            // the records; empty when absent or disconnected
     pub fn single(&self) -> Option<&Record>;   // Some only when there is exactly one record
 }
 
@@ -603,6 +641,15 @@ the device's `bad command name` error and it names exactly one of the menu's `ma
 words. `Absence::Version(major)`: the catalogue holds no entry for the menu on the device's major
 version, `major` (§1); nothing was sent.
 
+`Disconnected(menu)` is the outcome of an action that takes the device away
+(`Class::TakesDeviceAway`, §5) — rebooting, and the operations under the floor — whose connection
+ended after the command was sent and before an answer: `Session::request` gives it for
+`Transport(Closed)` with `session_ended`, or `Transport(Io)` without `connecting`, in answer to
+such an action, when the transport says it sent the command (`Transport::command_sent`, §6); a
+failure before that — while the channel opens — stays the error. It says that the command was sent and the connection ended, and never that the
+device rebooted: the crate cannot tell it from a connection that broke for another reason at the
+same moment. The consumer confirms it on a new session. It has no records.
+
 A reply in the table form (`ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, §5) holds one
 record per row, in the device's order, its fields named by the header as the device wrote it; a
 column with no value in a row gives no field. The last line of `name=value` pairs, when the
@@ -610,7 +657,8 @@ device printed one, is `summary`, a record of its own, not among `records`. The 
 selections and redaction apply to it as to the rows: a record selection by a column keeps no
 summary, which holds none of the columns. For an operation the device redraws while it runs —
 `traceroute`, `torch`, the scans, `bandwidth-test`, `fetch` — the reply is the last frame, the
-state when the operation ended (§6, "What the parser reads").
+state when the operation ended (§6, "What the parser reads"); so is the reply of `cable-test`
+and `check-for-updates`, read in the properties form as frames.
 
 `body_may_be_cut` is `true` when the reply is `fetch`'s and the `data` it returns is exactly
 64512 bytes long: the device stores at most that much of a body and cuts a longer one without an
@@ -628,10 +676,14 @@ pub const VERSION_COMMAND: &str = "/system resource print";
 #[non_exhaustive]
 pub enum Operation {
     List, Stats, Monitor, MonitorTraffic, MonitorSlaves, Count, Ping,
-    Traceroute, Torch, IpScan, MacScan, BandwidthTest, Fetch, Wol, ResetCounters, Follow,
+    Traceroute, Torch, IpScan, MacScan, BandwidthTest, Fetch, Wol, ResetCounters,
+    CableTest, Disconnect, CheckForUpdates, Renew, Reboot,
+    Shutdown, ResetConfiguration, Release, Install, Upgrade, // under the floor
+    Follow,
 }
 impl Operation {
     pub fn class(self) -> Class;
+    pub fn is_floor(self) -> bool;
 }
 
 #[non_exhaustive] pub enum Class { Reads, SendsTraffic, ChangesState, TakesDeviceAway }
@@ -726,6 +778,16 @@ impl Request {
         -> Request;                                                // Operation::Fetch
     pub fn wol(mac: MacAddress, interface: Target) -> Request;     // Operation::Wol on Menu::ToolWol
     pub fn reset_counters(menu: Menu, target: Target) -> Request;  // Operation::ResetCounters
+    pub fn cable_test(menu: Menu, target: Target) -> Request;      // Operation::CableTest
+    pub fn disconnect(menu: Menu, target: Target) -> Request;          // Operation::Disconnect
+    pub fn check_for_updates(menu: Menu) -> Request;               // Operation::CheckForUpdates
+    pub fn renew(menu: Menu, target: Target) -> Request;           // Operation::Renew
+    pub fn reboot() -> Request;                                    // Operation::Reboot on Menu::SystemReboot
+    pub fn shutdown() -> Request;                                  // Operation::Shutdown on Menu::SystemShutdown
+    pub fn reset_configuration() -> Request;                       // Operation::ResetConfiguration
+    pub fn release(menu: Menu, target: Target) -> Request;         // Operation::Release
+    pub fn install(menu: Menu) -> Request;                         // Operation::Install
+    pub fn upgrade(menu: Menu) -> Request;                         // Operation::Upgrade
     pub fn menu(&self) -> Menu;
     pub fn operation(&self) -> Operation;
 }
@@ -786,7 +848,8 @@ impl Facts {
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) refuses a
   stream, `Operation::Follow`, as `Policy(WrongCall)`, before the policy is asked; then it calls
-  `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
+  `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, an operation under
+  the floor under a filter `Policy(OperationRefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
   operation, an operation that names a target without one — a target, `ping`'s
   address and count, or `wol`'s MAC address and interface — `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
@@ -795,7 +858,11 @@ impl Facts {
   when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
   by platform when `architecture()` is `None` is `Policy(PlatformUnknown)`; in each the
   transport is not touched.
-  Then the transport runs `Authorized::command`, and `Authorized::read` reads the output:
+  Then the transport runs `Authorized::command`. For an action that takes the device away
+  (`Class::TakesDeviceAway`), a connection that ends after the transport sent the command
+  (`Transport::command_sent`) and before an answer — `Transport(Closed)` with `session_ended`, or
+  `Transport(Io)` without `connecting` — is `Reply::Disconnected(menu)` (§4); a failure before
+  the command was sent, and every other action and operation, keep the error. `Authorized::read` reads the output:
   0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`
      with the authorization's menu, before anything of it is read: one menu's output is never
      read, nor its secrets shown, under another menu's policy;
@@ -805,7 +872,9 @@ impl Facts {
   3. output on both standard output and standard error → `Protocol`;
   4. one of the console's error lines (§6, "What the parser reads") → `Reply::Absent` with `Absence::Device` when it is
      `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words; otherwise
-     `Device` with the line;
+     `Device` with the line; for an action, output whose last line that is not blank ends with
+     `[y/N]:`, a confirmation prompt, → `Device` of kind `Prompted` with that line: the crate
+     answers no prompt, and nothing was done;
   5. anything else on standard error → `Protocol`;
   6. an exit status other than 0 → `Protocol`, naming the status: never records, never
      `Reply::Absent`;
@@ -814,8 +883,9 @@ impl Facts {
      are read in the list form, whatever the menu's shape, monitoring once in the
      properties form, counting in the count form, whose one record is neither selected nor
      redacted, `ping` in the table form, whose rows are the records and whose summary line is
-     `Records::summary` (§4), and `wol` and `reset-counters` in the empty form: no output at
-     all is `Reply::Records` with no records, and any output is `Protocol`.
+     `Records::summary` (§4), `cable-test` and `check-for-updates` in the properties form as
+     frames, the last frame the one record, and `wol` and the other actions in the empty form: no
+     output at all is `Reply::Records` with no records, and any output is `Protocol`.
 - **A stream.** `stream(request, limits)` reads an operation that does not end on its own
   (COMMANDS §6), `Operation::Follow` on `Menu::Log`. An operation that is not a stream is
   `Policy(WrongCall)`, before the policy is asked, and nothing is sent. Then the policy and the
@@ -883,7 +953,8 @@ the password from its store for each new session.
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
 gives; every menu has it but `SystemBackup`, which has no read operation, and
 `IpFirewallConnection`, which is counted only, and the diagnostics' commands — `Ping`, `ToolWol`
-and the others under `/tool` —, whose one operation is the command. `Operation::Stats` reads the menu's statistics, for the menus the
+and the others under `/tool` — and the actions' commands — `SystemReboot`, `SystemShutdown`,
+`SystemResetConfiguration` —, whose one operation is the command. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` and `Menu::InterfaceEthernet` — with
 `print stats-detail without-paging` on the path: `/interface print stats-detail without-paging`,
 `/interface ethernet print stats-detail without-paging`. Its output is read in the list form; another
@@ -1041,6 +1112,36 @@ It needs the writing level: a filter at `Access::ReadOnly` that allows it fails 
 (`NeedsWritingLevel`), and the open policy at `ReadOnly` refuses it (`RefusedForLevel`). The
 device account needs the `write` policy for it (COMMANDS §2).
 
+**The other actions** (COMMANDS §5) are built the same way, each with its own request
+constructor, and each needs the writing level as `reset-counters` does:
+
+| Operation | Menu | Command | Form | Class |
+|---|---|---|---|---|
+| `CableTest` | `InterfaceEthernet` | `/interface ethernet cable-test "<name>" once` | properties, last frame | `ChangesState` |
+| `Disconnect` | `PppActive` | `/ppp active remove "<name>"` | empty | `ChangesState` |
+| `CheckForUpdates` | `SystemPackageUpdate` | `/system package update check-for-updates once` | properties, last frame | `ChangesState` |
+| `Renew` | `IpDhcpClient` | `/ip dhcp-client renew "<interface>"` | empty | `ChangesState` |
+| `Reboot` | `SystemReboot` | `/system reboot` | empty | `TakesDeviceAway` |
+| `Shutdown` | `SystemShutdown` (floor) | `/system shutdown` | empty | `TakesDeviceAway`, under the floor |
+| `ResetConfiguration` | `SystemResetConfiguration` (floor) | `/system reset-configuration` | empty | `TakesDeviceAway`, under the floor |
+| `Release` | `IpDhcpClient` | `/ip dhcp-client release "<interface>"` | empty | `TakesDeviceAway`, under the floor |
+| `Install` | `SystemPackageUpdate` | `/system package update install` | empty | `TakesDeviceAway`, under the floor |
+| `Upgrade` | `SystemRouterboard` | `/system routerboard upgrade` | empty | `TakesDeviceAway`, under the floor |
+
+A target is a `Target` in double quotes; a request made with `Request::new` for an operation that
+names one holds none, and is refused as `Policy(TargetMissing)`, nothing sent. `cable-test` is
+classed as changing state because the manual does not say whether it interrupts the link.
+Rebooting is in no named filter: a filter allows it only by naming it, with
+`allow(Menu::SystemReboot)` and `allow_operation(Menu::SystemReboot, Operation::Reboot)`.
+**`is_floor`** is `true` for `Shutdown`, `ResetConfiguration`, `Release`, `Install` and
+`Upgrade`: a filter that names one fails to build (`FloorOperationNamed`), a request for one
+under a filter is refused (`OperationRefusedByFloor`), and only the open policy at
+`Access::ReadWrite` runs them; at `ReadOnly` it refuses them for their level. The crate answers no
+prompt: a device that asks to confirm an action is `Device` of kind `Prompted`, and nothing was
+done. A connection that ends after an action of `TakesDeviceAway` was sent is
+`Reply::Disconnected` (§4). The device account needs the `reboot` policy for rebooting, and
+`write` for the other actions (COMMANDS §2).
+
 **Following the log**, `Operation::Follow`, is the first stream (COMMANDS §6) and an operation
 of `Menu::Log`: `/log print detail follow without-paging`, the log as it is written, read in the
 list form, each record as it comes, with `Session::stream`; `Session::request` refuses it as
@@ -1052,7 +1153,9 @@ is a secret field of `/log`, redacted unless the policy shows the menu's secrets
 listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic`, which
 makes the device send or receive traffic, for the diagnostics — `ping`, `traceroute`, `torch`,
 `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`;
-`Class::ChangesState` for `reset-counters`. `Class::TakesDeviceAway` has no operation today.
+`Class::ChangesState` for `reset-counters`, `cable-test`, `disconnect`, `check-for-updates` and
+`renew`; `Class::TakesDeviceAway` for `reboot` and the operations under the floor, `shutdown`,
+`reset-configuration`, `release`, `install` and `upgrade`.
 `ChangesState` and `TakesDeviceAway` are actions, and need the writing level; `Reads` and
 `SendsTraffic` need read-only.
 
@@ -1083,6 +1186,7 @@ pub trait Transport: Send + Sized {
     fn host_key(&self) -> Option<HostKey> { None }
     fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> { Vec::new() }
     fn is_closed(&self) -> bool { false }
+    fn command_sent(&self) -> bool { false } // whether the last run sent its command
 }
 
 pub struct Command { /* private; built only by the crate */ }
@@ -1295,8 +1399,8 @@ The parser is crate-internal. It reads:
   its first token is a field name and `=`, which fails the reply — and a further `;;;` line adds
   a line to it, joined by a line feed;
 - **the properties form** — one `name: value` per line, trailing spaces removed, after an
-  optional `;;;` comment line. For an operation the device redraws, `bandwidth-test`, it is read
-  as frames: a field name the frame already holds begins a new frame, each frame is read as
+  optional `;;;` comment line. For an operation the device redraws, `bandwidth-test`,
+  `cable-test` and `check-for-updates`, it is read as frames: a field name the frame already holds begins a new frame, each frame is read as
   strictly as one record, and the reply is the last frame;
 - **the fetched form**, for `fetch` — the properties form as frames, whose last frame holds
   `status`, `downloaded` and `data`; a last frame without one of them fails the reply;
@@ -1322,7 +1426,10 @@ The parser is crate-internal. It reads:
   Any output, a line end alone included, fails the reply;
 - **the console's error lines** — `bad command name <word>`, `syntax error`,
   `expected end of command`, `not enough permissions` with an optional ` (<n>)`, each with an
-  optional ` (line <n> column <n>)`, as the whole output.
+  optional ` (line <n> column <n>)`, as the whole output;
+- **a confirmation prompt**, in answer to an action — output whose last line that is not blank,
+  its trailing spaces removed, ends with `[y/N]:` and holds only printable ASCII, with or without
+  a line end after it; the lines before it are not kept.
 
 The forms cannot tell every case apart, and in these the reply is not what the device holds:
 
@@ -1375,6 +1482,7 @@ impl From<PolicyError> for GateError; impl From<TransportError> for GateError;
 #[non_exhaustive]
 pub enum PolicyError {
     FloorMenuNamed(Menu),
+    FloorOperationNamed(Menu, Operation), // an operation under the floor allowed in a filter
     SecretsForMenuNotAllowed(Menu),
     SelectionForMenuNotAllowed(Menu),
     UnknownField(Menu, &'static str),              // the field a selection names
@@ -1383,6 +1491,7 @@ pub enum PolicyError {
     CountUnderRecordSelection(Menu), // counting allowed in a menu the policy selects records in
     NeedsWritingLevel(Menu, Operation), // an action allowed in a filter at read-only
     RefusedByFloor(Menu),
+    OperationRefusedByFloor(Menu, Operation), // an operation under the floor requested under a filter
     NotAllowed(Menu),
     RefusedForLevel(Menu, Option<Operation>), // a write (None) or an action under a read-only policy
     TargetMissing(Menu, Operation), // an operation that names a target, requested without one
@@ -1417,7 +1526,7 @@ impl TransportError {
 pub enum NegotiationKind { KeyExchange, HostKey, Cipher, Mac, Unknown }
 
 #[non_exhaustive]
-pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions }
+pub enum DeviceErrorKind { BadCommand, SyntaxError, ExpectedEnd, NotEnoughPermissions, Prompted }
 
 #[non_exhaustive]
 pub struct DeviceError { pub menu: Option<Menu>, pub kind: DeviceErrorKind, pub message: String }
@@ -1458,7 +1567,7 @@ impl GateError {
 |---|---|---|
 | `Policy` | A policy could not be built, the policy refused a request, a read was handed the output of another command (`OutputOfAnotherCommand`), or a request was made through the call that does not read its operation (`WrongCall`: a stream through `Session::request`, an operation that is not one through `Session::stream`) | Nothing; for the output of another command, that command |
 | `Transport` | Options refused before connecting (`InvalidOptions`); host key not the pin (`HostKey`, with the key the device presented, and `certificate` set when it came as a host certificate, which is never accepted); no algorithm of one kind in common (`Negotiation`, with the kind and every name the device offered for it, and `probe` when it came from the enrollment probe); a host key the crate cannot use (`UnusableHostKey`: to the enrollment probe, a host certificate or a key of an unknown type; to the probe or a connection, a key the device did not prove it holds — a bad signature, never read as another key); login refused or incomplete (`AuthRejected`, `partial_success` when the password was accepted and more is required); a channel or the command refused (`Refused`, `resource_shortage` when the device gave a resource shortage as the reason it opened no channel); a command that did not complete (`Closed`: `session_ended` when the connection ended, not when only its channel closed or the command ended on a signal); the network or SSH failed (`Io`: `connecting` while connecting, when no session existed; otherwise on an established connection, its state unknown) | A connection, and the command only when the failure came while it ran (`Refused`, `Closed`, or `Io` on an established connection) |
-| `Device` | One of the console's error lines, other than an absent menu | The command |
+| `Device` | One of the console's error lines, other than an absent menu; a confirmation prompt in answer to an action (`Prompted`: the crate answers none, and nothing was done) | The command |
 | `Protocol` | Output the parser could not read, output past the bound, output on both standard output and standard error, output on standard error the crate does not recognise, an exit status other than 0 with output that is not a console error, or a version read without a printable `version` field | The command |
 | `Timeout` | `ssh-connect` (`TimeoutError::CONNECT`), `request` (`REQUEST`), `action` (`ACTION`: a request for an action, which may or may not have been done) or `session-ttl` (`SESSION_TTL`) ran out; a session-ttl refusal of a request names the menu | Possibly the command |
 | `WriteNotImplemented` | A write through `Session::write` under a policy at the writing level: writing is not implemented yet | Nothing |
@@ -1475,12 +1584,12 @@ crate documentation, and a test holds it to the code:
 |---|---|---|
 | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
-| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, and `write` for actions that change state |
+| `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, `reboot` for rebooting, and `write` for the other actions |
 | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of `action` (the action may or may not have been done: find out on the new session); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 | `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
-| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+| `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError`, `ExpectedEnd` or `Prompted`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 
 `Retry` holds only while the session is open; once `is_closed()` is `true`, a new session is
 needed. `Reconnect` may follow at once. `ReconnectLater` waits: a first wait of seconds, longer
@@ -1515,7 +1624,7 @@ that the session has ended, or that the command did not complete, and that a new
 needed; `Io` while connecting that the device was not reached and to try again
 later, and otherwise that the connection's state is unknown and a new session is needed; `Device`
 by its kind (`NotEnoughPermissions`: the account's group needs at least the `ssh` and `read`
-policies, `test` for ping, and `write` for actions that change state; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
+policies, `test` for ping, `reboot` for rebooting, and `write` for the other actions; `BadCommand`: the device does not know the command's path, to report it with the device's version); `Protocol` to
 report it with the device's version, and with the shape when there is one — output past the
 bound and output on both streams say so in the text and carry no shape; `Timeout` by its tag,
 `ssh-connect` that the device was not reached in time — or, with `reached`, that it was reached
@@ -1664,6 +1773,8 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   `Report` otherwise); TCP or handshake
   failures are `Io` with `connecting: true`.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
+- **`command_sent`** is `true` once the last `run` has sent its command's exec request, and
+  `false` when it ended before that, while the channel was opened.
 - **A connection that ends** under an established session — while a command runs, or when a
   channel cannot be opened on it — is `TransportError::Closed` with `session_ended: true`, logged
   as `ssh_session_failed`. A channel the device closes with neither end-of-file nor an exit

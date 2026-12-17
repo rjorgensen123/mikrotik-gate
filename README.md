@@ -118,6 +118,12 @@ It does:
   value checked when it is made and written in double quotes, which the policy allows by name,
   and only at the writing level; the device's success, no output at all, is a reply with no
   records;
+- run the other actions the same way, each allowed by name at the writing level: test an
+  Ethernet port's cable (`cable-test`), disconnect a PPP session (`disconnect` on `/ppp/active`),
+  check for updates (`check-for-updates`), renew a DHCP client's lease (`renew`), and reboot
+  (`/system reboot`), which no named filter holds; a connection that ends after a reboot was
+  sent is a reply that says only that, never that the device rebooted. The crate answers no
+  prompt: a device that asks to confirm an action is a device error, and nothing was done;
 - follow the log as it is written, the stream `follow` on `/log`, which the policy allows by
   name and no named filter holds: each record is handed over once it is whole, selected and
   redacted, until the stream's duration, its number of records, the bound on output or the
@@ -125,10 +131,12 @@ It does:
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - start a policy from a named filter, `configuration`, `status` or `diagnostics`, read-only, or
-  `actions`, at the writing level, a group at a time, and narrow or extend it from there;
+  `actions` or `writing`, at the writing level, a group at a time, and narrow or extend it from
+  there;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
   `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`,
-  `/ip/ipsec/installed-sa`, `/zerotier`;
+  `/ip/ipsec/installed-sa`, `/zerotier`, shutting down, resetting the configuration, releasing a
+  DHCP lease, installing updates and upgrading the RouterBOARD firmware;
 - return each menu's records as the device gave them, or the distinct fact that the menu is
   absent on this device, and why: the device answered so, or the catalogue holds no entry for
   the menu on the device's major version;
@@ -185,8 +193,8 @@ crate assumes RouterOS v7 works with the default, `modern`. A device that needs 
 text.
 
 Use a RouterOS account with only the `ssh` and `read` policies, which the crate assumes suffice,
-`test` as well to run `ping` and `traceroute`, `sniff` to run `torch`, `write` for actions that
-change state, such as `reset-counters`,
+`test` as well to run `ping` and `traceroute`, `sniff` to run `torch`, `reboot` for rebooting,
+`write` for the other actions, such as `reset-counters`,
 and no SSH key of its own. The
 walkthrough is [`docs/Usage.md`](docs/Usage.md); how an application embeds the crate — the
 session's lifecycle, errors as operator actions, reconnecting, storing the pin — is its section 9

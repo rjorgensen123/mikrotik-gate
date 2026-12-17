@@ -325,7 +325,8 @@ pub enum Absence {
 }
 
 /// The outcome of a read that succeeded: the menu's records, or the fact that the menu
-/// does not exist on this device. The two cannot be mistaken for each other: an empty
+/// does not exist on this device, or, for an action that takes the device away, that the
+/// command was sent and the connection ended. None can be mistaken for another: an empty
 /// menu is `Records` with no records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -335,6 +336,12 @@ pub enum Reply {
     /// The menu is absent on this device, and why: the device answered so, or the catalogue
     /// holds no entry for the menu on the device's major version.
     Absent(Menu, Absence),
+    /// An action that takes the device away
+    /// ([`Class::TakesDeviceAway`](crate::Class::TakesDeviceAway)), rebooting among them, was
+    /// sent on the menu, and the connection ended before an answer. It says only that: the
+    /// crate cannot tell it from a connection that broke for another reason at the same
+    /// moment, so it never says that the device rebooted. A new session confirms it.
+    Disconnected(Menu),
 }
 
 impl Reply {
@@ -342,15 +349,16 @@ impl Reply {
     pub fn menu(&self) -> Menu {
         match self {
             Reply::Records(records) => records.menu(),
-            Reply::Absent(menu, _) => *menu,
+            Reply::Absent(menu, _) | Reply::Disconnected(menu) => *menu,
         }
     }
 
-    /// The records, or `None` when the menu is absent.
+    /// The records, or `None` when the menu is absent or the connection ended after an
+    /// action that takes the device away.
     pub fn records(&self) -> Option<&Records> {
         match self {
             Reply::Records(records) => Some(records),
-            Reply::Absent(..) => None,
+            Reply::Absent(..) | Reply::Disconnected(_) => None,
         }
     }
 
@@ -359,12 +367,13 @@ impl Reply {
         matches!(self, Reply::Absent(..))
     }
 
-    /// The records, in the device's order; empty when the menu is absent. For a menu
-    /// whose absence matters, look at [`is_absent`](Self::is_absent) as well.
+    /// The records, in the device's order; empty when the menu is absent, and after
+    /// [`Reply::Disconnected`]. For a menu whose absence matters, look at
+    /// [`is_absent`](Self::is_absent) as well.
     pub fn rows(&self) -> &[Record] {
         match self {
             Reply::Records(records) => records.records(),
-            Reply::Absent(..) => &[],
+            Reply::Absent(..) | Reply::Disconnected(_) => &[],
         }
     }
 

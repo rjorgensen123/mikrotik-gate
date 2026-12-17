@@ -55,6 +55,7 @@ fn declared(name: &str) -> BTreeSet<String> {
 fn every_policy_error_ends_with_what_to_do() {
     let errors = [
         PolicyError::FloorMenuNamed(Menu::User),
+        PolicyError::FloorOperationNamed(Menu::IpDhcpClient, Operation::Release),
         PolicyError::SecretsForMenuNotAllowed(Menu::Radius),
         PolicyError::SelectionForMenuNotAllowed(Menu::Interface),
         PolicyError::UnknownField(Menu::Interface, "not-a-field"),
@@ -64,6 +65,7 @@ fn every_policy_error_ends_with_what_to_do() {
         PolicyError::CountUnderRecordSelection(Menu::IpRoute),
         PolicyError::NeedsWritingLevel(Menu::Interface, Operation::ResetCounters),
         PolicyError::RefusedByFloor(Menu::User),
+        PolicyError::OperationRefusedByFloor(Menu::IpDhcpClient, Operation::Release),
         PolicyError::NotAllowed(Menu::Interface),
         PolicyError::RefusedForLevel(Menu::Interface, None),
         PolicyError::RefusedForLevel(Menu::Interface, Some(Operation::ResetCounters)),
@@ -79,8 +81,8 @@ fn every_policy_error_ends_with_what_to_do() {
         ends_with_what_to_do(&GateError::Policy(e).to_string());
     }
     // Both branches of `OperationNotAllowed` are among them.
-    assert!(!errors[5].to_string().contains("does not give"));
-    assert!(errors[6].to_string().contains("does not give"));
+    assert!(!errors[6].to_string().contains("does not give"));
+    assert!(errors[7].to_string().contains("does not give"));
     let covered: BTreeSet<String> = errors.iter().map(|e| variant(&format!("{e:?}"))).collect();
     assert_eq!(covered, declared("PolicyError"));
 }
@@ -246,6 +248,14 @@ fn every_gate_error_ends_with_what_to_do() {
             }
             other => panic!("{line:?}: expected a device error, got {other:?}"),
         }
+    }
+    // A confirmation prompt is a device error of an action.
+    match read_request(reset(), "Reset? [y/N]:", Some(0), OutputEnd::Complete) {
+        Err(GateError::Device(e)) => {
+            assert_eq!(e.kind, DeviceErrorKind::Prompted);
+            errors.push(GateError::Device(e));
+        }
+        other => panic!("expected a prompt, got {other:?}"),
     }
     for (text, shaped) in [(" 0  R name=\"a\r\n", true), ("", false)] {
         let status = if shaped { 0 } else { 1 };

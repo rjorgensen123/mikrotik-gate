@@ -8,8 +8,8 @@ in [`API.md`](API.md).
 
 For every request, before anything is sent:
 
-1. **May it be sent?** Under a filter — a policy the program builds — only if the menu is not
-   under the floor, and the filter allows it. Under the open policy, `Policy::all_free`, every
+1. **May it be sent?** Under a filter — a policy the program builds — only if neither the menu
+   nor the operation is under the floor, and the filter allows it. Under the open policy, `Policy::all_free`, every
    catalogued menu may be sent.
 2. **What of the reply may be seen?** Under a filter, every secret field is redacted unless the
    filter shows secrets for that menu. The open policy shows them in every reply.
@@ -47,6 +47,7 @@ never silently downgraded.
 | The rule | What happens otherwise |
 |---|---|
 | No floor menu is named | `PolicyError::FloorMenuNamed`, at build |
+| No operation under the floor is named | `PolicyError::FloorOperationNamed`, at build |
 | Secrets are shown only for a menu the policy allows | `PolicyError::SecretsForMenuNotAllowed`, at build |
 | A selection is made only in a menu the policy allows | `PolicyError::SelectionForMenuNotAllowed`, at build |
 | A selection names a field the catalogue knows for the menu | `PolicyError::UnknownField`, at build |
@@ -63,8 +64,11 @@ receive none from a v7 device.
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
   `/system/routerboard`, `/system/ntp/key`, `/system/license`, `/system/package`,
-  `/system/device-mode`, `/system/history`, `/system/health`, `/system/resource/cpu` and
-  `/system/resource/irq`, and never `/system/backup`, `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
+  `/system/device-mode`, `/system/history`, `/system/health`, `/system/resource/cpu`,
+  `/system/resource/irq`, `/system/package/update` and `/system/reboot`, which has no listing, so
+  the branch allows nothing there, and never `/system/backup`, `/system/script`,
+  `/system/scheduler`, `/system/shutdown` or `/system/reset-configuration`; `describe()` lists
+  those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
@@ -94,10 +98,14 @@ diagnostic operation the catalogue gives: `Operation::Ping` on `Menu::Ping`,
 `Operation::BandwidthTest` on `Menu::ToolBandwidthTest`, `Operation::Fetch` on `Menu::ToolFetch`
 and `Operation::Wol` on `Menu::ToolWol`. These three are
 read-only. `Named::Actions` allows what `Named::Diagnostics` allows, and every action that changes
-state the catalogue gives, `Operation::ResetCounters` on `/interface`, at `Access::ReadWrite`; it
-never allows an action that takes the device away. None of the four allows a stream,
-`Operation::Follow` on `/log`: a filter allows it by naming it, and the open policy allows it.
-All four are filled from the catalogue when
+state the catalogue gives — `Operation::ResetCounters` on `/interface`, `Operation::CableTest` on
+`/interface/ethernet`, `Operation::Disconnect` on `/ppp/active`, `Operation::CheckForUpdates` on
+`/system/package/update`, `Operation::Renew` on `/ip/dhcp-client` —, at `Access::ReadWrite`; it
+never allows an action that takes the device away: not rebooting, which a filter allows only by
+naming it, and no operation under the floor. `Named::Writing` allows what `Named::Actions`
+allows, at the writing level, which leads to the write call, `Session::write`. None of the five
+allows a stream, `Operation::Follow` on `/log`: a filter allows it by naming it, and the open
+policy allows it. All five are filled from the catalogue when
 `Policy::named` is called: they grow with it, and the changelog lists new entries. The consumer
 narrows what a named filter returns with selections (`select_fields`, `select_records`) or extends
 it with entries (`allow`, `allow_operation`, …); a consumer that wants fewer menus or operations
@@ -150,7 +158,13 @@ URL). The action
 `Operation::ResetCounters` for
 `/interface` (`reset-counters "<name>"`) names its target, and a filter allows it by name only at
 `Access::ReadWrite`; at `Access::ReadOnly` the filter fails to build,
-`PolicyError::NeedsWritingLevel`. The stream `Operation::Follow` for `/log`
+`PolicyError::NeedsWritingLevel`. The other actions are allowed the same way:
+`Operation::CableTest` for `/interface/ethernet` (`cable-test "<name>" once`),
+`Operation::Disconnect` for `/ppp/active` (`remove "<name>"`), `Operation::CheckForUpdates` for
+`/system/package/update` (`check-for-updates once`), `Operation::Renew` for `/ip/dhcp-client`
+(`renew "<interface>"`), and `Operation::Reboot`, the one operation of `Menu::SystemReboot`,
+`/system/reboot`, which has no listing: `allow(Menu::SystemReboot)` and
+`allow_operation(Menu::SystemReboot, Operation::Reboot)`. Rebooting is in no named filter. The stream `Operation::Follow` for `/log`
 (`print detail follow without-paging`) reads only; a filter allows it by name,
 `allow(Menu::Log)` and `allow_operation(Menu::Log, Operation::Follow)`, and no named filter holds
 it. It is read with `Session::stream`, not `Session::request`.
@@ -213,8 +227,23 @@ Refused under every filter; a filter that names one fails to build:
 | `/system/scheduler` | Runs scripts, and holds script text |
 | `/ip/ipsec/installed-sa` | The live security associations, with the keys that encrypt the traffic now |
 | `/zerotier` | The device's ZeroTier identity, whose secret half lets anyone act as the device |
+| `/system/shutdown` | Takes the device away, with nothing to bring it back |
+| `/system/reset-configuration` | Takes the device away and changes what it is |
 
-No request executes anything or makes the device act; the one write call, `Session::write`,
+These operations are under the floor too (`Operation::is_floor`): a filter that names one fails to
+build, `PolicyError::FloorOperationNamed`, and a request for one under a filter is refused,
+`PolicyError::OperationRefusedByFloor`, before anything is sent:
+
+| Operation | Why |
+|---|---|
+| `Operation::Release` on `/ip/dhcp-client` | Cuts the management path when the device is reached over that lease, with nothing to bring it back |
+| `Operation::Install` on `/system/package/update` | Takes the device away and changes what it is |
+| `Operation::Upgrade` on `/system/routerboard` | Takes the device away and changes what it is |
+
+Only the open policy, at `Access::ReadWrite`, runs them, and the commands of
+`/system/shutdown` and `/system/reset-configuration`.
+
+No request executes anything; the one write call, `Session::write`,
 answers that writing is not implemented yet and sends nothing. No entry in a filter opens the
 floor; the one way out is the open policy.
 
@@ -232,7 +261,7 @@ It is for a program that needs everything and chooses it on purpose; it is never
 filter that was hard to write. `is_all_free()` says it is the open policy, and `describe()` writes
 `open policy: all_free`, so a reviewer sees it in one line.
 
-What it lifts: default-deny, the floor menus, and the redaction of fields. What still holds:
+What it lifts: default-deny, the floor menus and operations, and the redaction of fields. What still holds:
 
 - the access level: `all_free(Access::ReadOnly)` refuses an action for its level,
   `PolicyError::RefusedForLevel`; `all_free(Access::ReadWrite)` builds, as `build` does, sends

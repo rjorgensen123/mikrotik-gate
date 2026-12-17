@@ -118,6 +118,7 @@ fn no_named_filter_opens_the_floor_or_shows_a_secret() {
         Named::Status,
         Named::Diagnostics,
         Named::Actions,
+        Named::Writing,
     ] {
         let policy = Policy::named(named).build().unwrap();
         assert!(!policy.is_all_free(), "{named}");

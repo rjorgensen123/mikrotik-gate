@@ -1665,6 +1665,29 @@ pub(crate) fn device_message(out: &[u8]) -> Option<DeviceMessage> {
     })
 }
 
+/// The console's confirmation prompt, when the output ends with one: its last line that is
+/// not blank, without trailing spaces, ends with `[y/N]:` and holds only printable ASCII. The
+/// output may end with that line or with line ends after it; the lines before it are not
+/// kept. `None` for anything else.
+pub(crate) fn prompt(out: &[u8]) -> Option<DeviceMessage> {
+    let line = out
+        .split(|b| *b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .rfind(|line| !is_blank(line))?;
+    let line = trim_end(line);
+    if !line.ends_with(PROMPT) || !line.iter().all(|b| (b' '..=b'~').contains(b)) {
+        return None;
+    }
+    Some(DeviceMessage {
+        bad_command: None,
+        kind: crate::error::DeviceErrorKind::Prompted,
+        line: String::from_utf8(line.to_vec()).ok()?,
+    })
+}
+
+/// How the console's confirmation prompt ends.
+const PROMPT: &[u8] = b"[y/N]:";
+
 /// `line` without a trailing ` (line <n> column <n>)`, if it has one.
 fn strip_position(line: &str) -> &str {
     let Some((core, position)) = line.rsplit_once(" (line ") else {

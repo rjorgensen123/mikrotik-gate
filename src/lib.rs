@@ -23,7 +23,9 @@
 //!   [`Branch`] it lies in. [`Policy::deny_all`] reads nothing.
 //! - **An absolute floor for every filter.** The device's accounts, files and backups,
 //!   scripts and the scheduler, the live IPsec keys and the ZeroTier identity are refused
-//!   under every filter; a filter that names one fails to build. The one way out is the
+//!   under every filter, and so are shutting down, resetting the configuration, releasing a
+//!   DHCP lease, installing updates and upgrading the RouterBOARD firmware; a filter that names
+//!   one fails to build. The one way out is the
 //!   open policy, [`Policy::all_free`], chosen by name: it reads every catalogued menu that
 //!   has a read and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
@@ -33,7 +35,8 @@
 //!   checked [`AddressRange`], for `bandwidth-test` a checked [`Address`],
 //!   [`BandwidthDuration`], [`BandwidthProtocol`] and [`BandwidthDirection`], for `fetch` a
 //!   checked [`Url`] and [`DiagnosticDuration`], for `wol` a checked [`MacAddress`] and
-//!   [`Target`], for `reset-counters` a checked [`Target`], and the crate builds the command.
+//!   [`Target`], for `reset-counters`, `cable-test`, `disconnect`, `renew` and `release` a checked
+//!   [`Target`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
@@ -64,8 +67,8 @@
 //!
 //! 1. Give the application a RouterOS account whose group has the `ssh` and `read`
 //!    policies — the crate assumes they suffice to read every catalogued menu —, `test` as
-//!    well to run `ping` and `traceroute`, `sniff` to run `torch`, and `write` for actions
-//!    that change state, such as `reset-counters` (COMMANDS §2), and no SSH key assigned to
+//!    well to run `ping` and `traceroute`, `sniff` to run `torch`, `reboot` for rebooting, and
+//!    `write` for the other actions, such as `reset-counters` (COMMANDS §2), and no SSH key assigned to
 //!    the account (RouterOS then refuses its password). The user name may not hold `+`.
 //! 2. Enroll each device once: read its host key with no credential, have an operator
 //!    confirm it, store it with the device (section 3).
@@ -394,12 +397,12 @@
 //! |---|---|---|
 //! | `Transport(HostKey)` without `certificate`; `Transport(Negotiation)` of kind `HostKey` under a typed pin, unless `suggests_legacy()` | `ReEnroll` | not the pinned key: re-enroll only after an operator has confirmed it on the device |
 //! | `Transport(Negotiation)` with `suggests_legacy()` | `UseLegacy` | store `SshPolicy::Legacy` for the device, if the operator accepts older algorithms |
-//! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, and `write` for actions that change state |
+//! | `Transport(AuthRejected)`; `Device` of kind `NotEnoughPermissions` | `FixAccount` | fix the account: user, password, no SSH key, a group with the `ssh` and `read` policies, `test` for ping, `reboot` for rebooting, and `write` for the other actions |
 //! | `Transport(InvalidOptions)`; `Transport(Refused)` without `resource_shortage`; `Transport(HostKey)` or `Transport(UnusableHostKey)` with `certificate`; `Transport(Negotiation)` of kind `HostKey` from the enrollment probe under a key type, unless `suggests_legacy()`; `Policy(_)`; `WriteNotImplemented`; `ConfigError`; `SecretError` | `FixConfig` | fix the stored settings, the device's SSH service or host-key setting, the policy in code, or the process's locked-memory limit |
 //! | `Transport(Io)` with `connecting`; `Timeout` of `ssh-connect`; `Transport(Refused)` with `resource_shortage` | `ReconnectLater` | the device was not reached, or is short of resources: try again later, backing off — seconds at first, longer each time up to a cap, never a tight loop |
 //! | `Transport(Io)` without `connecting`; `Transport(Closed)`; `Timeout` of `session-ttl`; `Timeout` of `request` with no menu (the version read at open); `Timeout` of `action` (the action may or may not have been done: find out on the new session); `Timeout` of any other tag, from a consumer's transport | `Reconnect` | open a new session, with a fresh password |
 //! | `Timeout` of `request` with a menu | `Retry` | the session is usable: retry the read, while `is_closed()` is `false` |
-//! | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError` or `ExpectedEnd`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
+//! | `Protocol(_)`; `Device` of kind `BadCommand`, `SyntaxError`, `ExpectedEnd` or `Prompted`; `Transport(UnusableHostKey)` without `certificate`; any other `Negotiation`; a variant a later release adds | `Report` | report the error text — it holds no values — with the device's version |
 //!
 //! `Retry` holds only while the session is open; once [`Session::is_closed`] is `true`,
 //! open a new one. `Reconnect` may follow at once. `ReconnectLater` waits: a first wait

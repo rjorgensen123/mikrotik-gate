@@ -32,8 +32,8 @@ the parser and redaction, and a `Session` over a transport of your own.
 The crate logs in as a RouterOS user over SSH, with a password.
 
 - **Make the account narrow.** The policies `ssh` and `read` describe what the crate does,
-  `test` as well for `ping` and `traceroute`, `sniff` for `torch`, and `write` for actions that
-  change state, such as
+  `test` as well for `ping` and `traceroute`, `sniff` for `torch`, `reboot` for rebooting, and
+  `write` for the other actions, such as
   `reset-counters`. The
   device's own group policy is a second wall under the crate's; the default `read` group also
   carries `sensitive` and `reboot`, and MikroTik recommends custom groups. The crate's policy and
@@ -136,8 +136,8 @@ let policy = Policy::builder(Access::ReadOnly)
 print!("{}", policy.describe());
 ```
 
-`build` fails at once for a floor menu (`/user`, `/file`, `/system/script`, …), before any
-connection. `Access::ReadWrite` builds; it covers actions, and leads to `Session::write`, which
+`build` fails at once for a floor menu (`/user`, `/file`, `/system/script`, …), or an operation
+under the floor (`Operation::Release`, `Install`, `Upgrade`, …), before any connection. `Access::ReadWrite` builds; it covers actions, and leads to `Session::write`, which
 answers that writing is not implemented yet. A branch — `allow_branch(Branch::Interface)` — allows every catalogued menu below it
 except floor menus. `show_secrets(menu)` returns one allowed menu's secret fields as the device
 wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
@@ -170,8 +170,11 @@ statistics for `/interface` and `/interface/ethernet`, `Operation::Stats`, monit
 for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/route` and
 `/ip/firewall/connection`, the diagnostics `Operation::Ping` for `Menu::Ping`,
 `Operation::Traceroute`, `Torch`, `IpScan`, `MacScan`, `BandwidthTest` and `Fetch` for their
-`/tool` commands, and `Operation::Wol` for `Menu::ToolWol`, the action
-`Operation::ResetCounters` for `/interface`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+`/tool` commands, and `Operation::Wol` for `Menu::ToolWol`, the actions
+`Operation::ResetCounters` for `/interface`, `Operation::CableTest` for `/interface/ethernet`,
+`Operation::Disconnect` for `/ppp/active`, `Operation::CheckForUpdates` for
+`/system/package/update`, `Operation::Renew` for `/ip/dhcp-client` and `Operation::Reboot` for
+`Menu::SystemReboot`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
 `PolicyError::NeedsWritingLevel`, as an action needs the writing level; a filter that selects records in a menu and allows counting
@@ -400,6 +403,26 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   The crate sends `/interface reset-counters "ether1"`. The device prints nothing when it
   succeeds: no output, with exit status 0, is a reply with no records. A console error the crate
   recognises is a `Device` error; any other output is a `Protocol` error.
+- **The other actions** are made the same way, each with its own request and each allowed by
+  name at `Access::ReadWrite`: `Request::cable_test(Menu::InterfaceEthernet, target)`
+  (`/interface ethernet cable-test "ether1" once`, one record, the last frame),
+  `Request::disconnect(Menu::PppActive, target)` (`/ppp active remove "<name>"`),
+  `Request::check_for_updates(Menu::SystemPackageUpdate)`
+  (`/system package update check-for-updates once`, one record, the last frame),
+  `Request::renew(Menu::IpDhcpClient, target)` (`/ip dhcp-client renew "ether1"`), and
+  `Request::reboot()` (`/system reboot`). `Policy::named(Named::Actions)` and
+  `Policy::named(Named::Writing)` hold all but rebooting, which a filter allows only by naming
+  it: `allow(Menu::SystemReboot)` and `allow_operation(Menu::SystemReboot, Operation::Reboot)`.
+- **The crate answers no prompt.** A device that asks to confirm an action — a last line that
+  ends with `[y/N]:` — gives a `Device` error of kind `Prompted`: nothing was done.
+- **A reboot whose connection ends** after it was sent and before an answer is
+  `Reply::Disconnected(menu)`: the command was sent and the connection ended. It never says
+  that the device rebooted; confirm it on a new session.
+- **Under the floor**: shutting down (`Request::shutdown()`), resetting the configuration
+  (`Request::reset_configuration()`), releasing a lease (`Request::release`), installing updates
+  (`Request::install`) and upgrading the RouterBOARD firmware (`Request::upgrade`). A filter that
+  names one fails to build, and a request for one under a filter is refused; only the open
+  policy at `Access::ReadWrite` runs them.
 
 ### Streams
 
@@ -461,7 +484,7 @@ Match on `GateError` without parsing text:
 |---|---|---|
 | `Policy` | refused by the floor or the policy, a policy that could not be built, the output of another command handed to a read, or a stream asked through `request` or a request through `stream` | nothing; for the output of another command, that command |
 | `Transport` | options, network, SSH, host key, negotiation, login | a connection; the command only when the failure came while it ran (`Refused`, `Closed`, `Io` on an established connection) |
-| `Device` | the console's own error line, made printable | the command |
+| `Device` | the console's own error line, made printable; a confirmation prompt in answer to an action (`Prompted`), and nothing was done | the command |
 | `Protocol` | output the strict parser could not read | the command |
 | `Timeout` | a time limit ran out; `op` says which | possibly the command |
 
