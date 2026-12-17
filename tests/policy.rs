@@ -23,6 +23,8 @@ const FLOOR: &[&str] = &[
     "/system/script",
     "/system/script/environment",
     "/system/scheduler",
+    "/ip/ipsec/installed-sa",
+    "/zerotier",
 ];
 
 fn floor_menus() -> Vec<Menu> {

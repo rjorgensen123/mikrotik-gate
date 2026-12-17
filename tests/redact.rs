@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use mikrotik_gate::{
     Access, GateError, Menu, Output, OutputEnd, Policy, PolicyError, REDACTED, Request,
-    SECRET_HINTS, Value,
+    SECRET_HINTS, Value, is_sensitive,
 };
 
 fn radius(show: bool) -> Policy {
@@ -204,4 +204,12 @@ fn the_log_message_is_redacted_unless_shown() {
         reply.rows()[0].text("message"),
         Some("user admin logged in")
     );
+}
+
+/// The LDP `tcp-md5-key` is on the sensitive list in `/mpls/ldp` and in
+/// `/mpls/ldp/neighbor`.
+#[test]
+fn the_ldp_tcp_md5_key_is_sensitive() {
+    assert!(is_sensitive("/mpls/ldp", "tcp-md5-key"));
+    assert!(is_sensitive("/mpls/ldp/neighbor", "tcp-md5-key"));
 }

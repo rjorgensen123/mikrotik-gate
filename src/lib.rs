@@ -15,9 +15,10 @@
 //! - **Default-deny.** Under a filter, a menu is read only if the [`Policy`] names it, or a
 //!   [`Branch`] it lies in. [`Policy::deny_all`] reads nothing.
 //! - **An absolute floor for every filter.** The device's accounts, files and backups,
-//!   scripts and the scheduler are refused under every filter; a filter that names one
-//!   fails to build. The one way out is the open policy, [`Policy::all_free`], chosen by
-//!   name: it reads every catalogued menu and redacts no field.
+//!   scripts and the scheduler, the live IPsec keys and the ZeroTier identity are refused
+//!   under every filter; a filter that names one fails to build. The one way out is the
+//!   open policy, [`Policy::all_free`], chosen by name: it reads every catalogued menu and
+//!   redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`] and an [`Operation`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or

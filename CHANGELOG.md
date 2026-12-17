@@ -36,6 +36,8 @@ Every notable change to this crate is recorded here. The format follows
   (`PolicyError::SelectionForMenuNotAllowed`, `UnknownField`, `RecordSelectionOnSecretField`).
   `Policy::selected_fields`, `selected_records` and `describe` read the selections back. The open
   policy has none.
+- `/mpls/ldp` `tcp-md5-key` on `SENSITIVE_FIELDS`, next to `/mpls/ldp/neighbor` `tcp-md5-key`:
+  the LDP TCP MD5 key is a secret in both menus.
 
 ### Changed
 
@@ -45,6 +47,13 @@ Every notable change to this crate is recorded here. The format follows
   open policy sends. Under a filter a floor menu is refused before its command is used, as before.
 - The text of `PolicyError::RefusedByFloor` says the menu is refused under every filter and that
   no filter can allow it, where it said every policy and no policy: the open policy reads it.
+- Two more floor menus in the catalogue, refused under every filter: `/ip/ipsec/installed-sa`
+  (`Menu::IpIpsecInstalledSa`), the live security associations with the keys that encrypt the
+  traffic now, and `/zerotier` (`Menu::Zerotier`), the device's ZeroTier identity, whose secret
+  half lets anyone act as the device. Both are new in the catalogue, so no filter can have named
+  them. Each has a read command of the same form as the other floor menus, which only the open
+  policy sends. `Branch::Ip` does not cover `/ip/ipsec/installed-sa`, and a policy's description
+  names it among the floor menus the branch skips.
 
 ## [0.2.0-rc4]
 

@@ -39,7 +39,7 @@ where a device's identity, model, interfaces, bonding and addresses are found in
   `/interface`, `/ip/address` and the rest of the crate's catalogue — and the crate refuses
   everything else before anything is sent.
 - **Refuses a floor under every filter:** the device's accounts, files and backups, scripts and
-  the scheduler. The one way out is the open policy, `all_free`, chosen by name: it reads every
+  the scheduler, the live IPsec keys and the ZeroTier identity. The one way out is the open policy, `all_free`, chosen by name: it reads every
   catalogued menu and hides no secret.
 - **Returns what the device says.** Each menu's records, field by field, as the device gave them,
   with their state flags; or the plain fact that a menu does not exist on this device.

@@ -113,6 +113,10 @@ pub enum Menu {
     SystemScriptEnvironment,
     /// `/system/scheduler` — under the floor.
     SystemScheduler,
+    /// `/ip/ipsec/installed-sa` — under the floor.
+    IpIpsecInstalledSa,
+    /// `/zerotier` — under the floor.
+    Zerotier,
 }
 
 /// Whether a menu holds a list of records or exactly one, which decides the output form
@@ -831,6 +835,16 @@ const CATALOGUE: &[Entry] = &[
         "/system/scheduler",
         "runs scripts at set times, and its entries hold script text",
     ),
+    floor(
+        Menu::IpIpsecInstalledSa,
+        "/ip/ipsec/installed-sa",
+        "the live security associations, with the keys that encrypt the traffic now",
+    ),
+    floor(
+        Menu::Zerotier,
+        "/zerotier",
+        "the device's ZeroTier identity, whose secret half lets anyone act as the device",
+    ),
 ];
 
 impl Menu {
@@ -870,6 +884,8 @@ impl Menu {
         Menu::SystemScript,
         Menu::SystemScriptEnvironment,
         Menu::SystemScheduler,
+        Menu::IpIpsecInstalledSa,
+        Menu::Zerotier,
     ];
 
     /// The data menus — identity, resource, routerboard, licence, the

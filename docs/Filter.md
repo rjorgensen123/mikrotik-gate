@@ -100,6 +100,8 @@ Refused under every filter; a filter that names one fails to build:
 | `/system/backup` | A full binary copy of the device |
 | `/system/script`, `/system/script/environment` | Code and stored values that can hold any secret |
 | `/system/scheduler` | Runs scripts, and holds script text |
+| `/ip/ipsec/installed-sa` | The live security associations, with the keys that encrypt the traffic now |
+| `/zerotier` | The device's ZeroTier identity, whose secret half lets anyone act as the device |
 
 Anything that writes, executes or makes the device act cannot be expressed at all, under any
 policy. No entry in a filter opens the floor; the one way out is the open policy.

@@ -153,6 +153,7 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     s("/ip/smb/users", "password"),
     s("/ip/socks/users", "password"),
     s("/ip/ssh", "passphrase"),
+    s("/mpls/ldp", "tcp-md5-key"),
     s("/mpls/ldp/neighbor", "tcp-md5-key"),
     s("/password", "old-password"),
     s("/password", "new-password"),

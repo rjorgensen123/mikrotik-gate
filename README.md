@@ -79,7 +79,8 @@ It does:
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
-  `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`;
+  `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`,
+  `/ip/ipsec/installed-sa`, `/zerotier`;
 - return each menu's records as the device gave them, or the distinct fact that the menu is
   absent on this device;
 - redact the device's secrets by its own list, unless the policy shows them for that menu;

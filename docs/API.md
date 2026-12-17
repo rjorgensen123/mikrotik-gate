@@ -130,6 +130,7 @@ pub enum Menu {
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
+    IpIpsecInstalledSa, Zerotier,
 }
 
 impl Menu {
@@ -205,6 +206,8 @@ impl Display for Branch;
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
 | `SystemScript`, `SystemScriptEnvironment` | `/system/script`, `/system/script/environment` | floor | `List` | — | `SystemScript` yes (`source`) |
 | `SystemScheduler` | `/system/scheduler` | floor | `List` | — | yes (`on-event`) |
+| `IpIpsecInstalledSa` | `/ip/ipsec/installed-sa` | floor | `List` | — | yes (`auth-key`, `enc-key`) |
+| `Zerotier` | `/zerotier` | floor | `List` | — | yes (`identity`) |
 
 **`INVENTORY`** is the twelve data menus — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
