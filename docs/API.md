@@ -48,7 +48,7 @@ pub use error::{
 };
 #[doc(no_inline)] pub use krypto::SecretString;      // the password's type
 #[doc(no_inline)] pub use krypto::Error as SecretError; // SecretString::from_string's error
-pub use policy::{Access, Decision, Policy, PolicyBuilder};
+pub use policy::{Access, Decision, Named, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
@@ -97,7 +97,7 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
   event — but the masked shape of a protocol error (§7), which holds no values.
 - **The password is only a `krypto::SecretString`**, and is never logged or put in an error.
 
-**Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Shape`, `MenuClass`,
+**Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Named`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
 `Recovery`, `Dropped` and `Absence` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
 `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`).
@@ -261,13 +261,18 @@ every field there is unknown.
 #[non_exhaustive] pub enum Access { ReadOnly, ReadWrite }
 impl Display for Access; // "read-only", "read-write"
 
+#[non_exhaustive] pub enum Named { Configuration, Status }
+impl Display for Named; // "configuration", "status"
+
 pub struct Policy { /* private */ }
 impl Policy {
     pub fn builder(access: Access) -> PolicyBuilder;
+    pub fn named(named: Named) -> PolicyBuilder;  // a named filter, read-only
     pub fn deny_all() -> Policy;                 // read-only, allows nothing
     pub fn all_free(access: Access) -> Result<Policy, PolicyError>; // the open policy
     pub fn access(&self) -> Access;
     pub fn is_all_free(&self) -> bool;
+    pub fn named_filter(&self) -> Option<Named>; // None but from Policy::named
     pub fn menus(&self) -> Vec<Menu>;            // named one by one
     pub fn branches(&self) -> Vec<Branch>;
     pub fn secrets_shown(&self) -> Vec<Menu>;    // every menu under the open policy
@@ -320,6 +325,15 @@ command, and the masking of device text in errors and in the device's error stre
 every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
 and `secrets_shown` are every menu. It allows every operation the catalogue gives each menu.
 
+**Named filters** (COMMANDS §7) take a group at a time. `named` returns a builder at
+`Access::ReadOnly`, filled from the catalogue when it is called, so it grows with the catalogue:
+`Named::Configuration` allows, as `allow` does, every catalogued menu that is not under the floor
+and has listing; `Named::Status` allows the same menus and, as `allow_operation` does, every
+operation beyond listing the catalogue gives each of them. The consumer narrows or extends it
+with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
+rule above hold under it. `named_filter` reads back the named filter a policy was started from;
+it is `None` for a policy from `builder`, `deny_all` or `all_free`.
+
 **Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`; a
 branch allows listing its menus, nothing more. Any other operation is allowed by name with
 `allow_operation`, for one menu the policy also allows, named or by branch, and only where the
@@ -358,7 +372,9 @@ once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also l
 `request_refused`. A session judges such a menu by the major version it read at open, and on v7
 a menu whose entry differs by platform by the platform it read at open.
 
-`describe` writes one item per line: `access: read-only` (or `access: read-write`), `allows: nothing`,
+`describe` writes one item per line: `access: read-only` (or `access: read-write`), then, for a
+policy started from a named filter, `named filter: configuration` (or `named filter: status`),
+then `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `allows operation: /interface: statistics`,
 `shows secrets: in no menu` or

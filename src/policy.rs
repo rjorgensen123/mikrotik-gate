@@ -28,9 +28,14 @@
 //!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
 //!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
 //!   parsed: nothing goes on the command line. The open policy has none.
+//! - **Named filters.** [`Policy::named`] starts a read-only filter from a group at a
+//!   time — [`Named::Configuration`], listing every allowable menu, and [`Named::Status`],
+//!   that and every other operation the catalogue gives those menus. It is filled from the
+//!   catalogue when it is called, is narrowed or extended like any builder, and is a filter:
+//!   the floor, redaction and every rule of a filter hold under it.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
-//!   out in plain text, the floor menus its branches do not cover, its operations and its
-//!   selections included.
+//!   out in plain text, the named filter it started from, the floor menus its branches do
+//!   not cover, its operations and its selections included.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -118,6 +123,26 @@ impl fmt::Display for Access {
     }
 }
 
+/// A named filter (COMMANDS §7): a group at a time, read-only, started with
+/// [`Policy::named`]. `#[non_exhaustive]`: named filters arrive with their groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Named {
+    /// Listing every catalogued menu that is not under the floor and has listing.
+    Configuration,
+    /// Configuration, and every other operation the catalogue gives those menus.
+    Status,
+}
+
+impl fmt::Display for Named {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Named::Configuration => "configuration",
+            Named::Status => "status",
+        })
+    }
+}
+
 /// What the policy says about one request, before anything is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -141,6 +166,8 @@ pub enum Decision {
 pub struct Policy {
     access: Access,
     open: bool,
+    /// The named filter the policy was started from, if any.
+    named: Option<Named>,
     menus: BTreeSet<Menu>,
     branches: BTreeSet<Branch>,
     secrets: BTreeSet<Menu>,
@@ -155,6 +182,7 @@ pub struct Policy {
 #[must_use = "a builder does nothing until build() is called"]
 pub struct PolicyBuilder {
     access: Access,
+    named: Option<Named>,
     menus: Vec<Menu>,
     branches: Vec<Branch>,
     secrets: Vec<Menu>,
@@ -168,6 +196,7 @@ impl Policy {
     pub fn builder(access: Access) -> PolicyBuilder {
         PolicyBuilder {
             access,
+            named: None,
             menus: Vec::new(),
             branches: Vec::new(),
             secrets: Vec::new(),
@@ -177,12 +206,59 @@ impl Policy {
         }
     }
 
+    /// A builder for the named filter `named`, at [`Access::ReadOnly`], filled from the
+    /// catalogue when it is called, so it grows with the catalogue:
+    ///
+    /// - [`Named::Configuration`] allows, as [`PolicyBuilder::allow`] does, every catalogued
+    ///   menu that is not under the floor and has listing.
+    /// - [`Named::Status`] allows the same menus, and on each, as
+    ///   [`PolicyBuilder::allow_operation`] does, every operation beyond listing the
+    ///   catalogue gives it.
+    ///
+    /// The consumer narrows or extends it with the builder's methods. It is a filter: the
+    /// floor, redaction and every rule [`build`](PolicyBuilder::build) checks hold as for any
+    /// filter. The policy it builds remembers the named filter
+    /// ([`named_filter`](Self::named_filter)).
+    ///
+    /// ```
+    /// use mikrotik_gate::{Menu, Named, Operation, Policy};
+    ///
+    /// let policy = Policy::named(Named::Status).build().expect("a named filter builds");
+    /// assert_eq!(policy.named_filter(), Some(Named::Status));
+    /// assert!(policy.operations(Menu::Interface).contains(&Operation::Stats));
+    /// assert!(!policy.allows(Menu::User));
+    /// ```
+    pub fn named(named: Named) -> PolicyBuilder {
+        let status = match named {
+            Named::Configuration => false,
+            Named::Status => true,
+        };
+        let mut builder = Policy::builder(Access::ReadOnly);
+        builder.named = Some(named);
+        for menu in Menu::ALL
+            .iter()
+            .copied()
+            .filter(|m| !m.is_floor() && m.gives(Operation::List))
+        {
+            builder = builder.allow(menu);
+            if status {
+                for operation in menu.operations() {
+                    if operation != Operation::List {
+                        builder = builder.allow_operation(menu, operation);
+                    }
+                }
+            }
+        }
+        builder
+    }
+
     /// The empty policy: read-only, and it allows nothing. A session opened with it
     /// sends nothing beyond the fixed version read at open.
     pub fn deny_all() -> Policy {
         Policy {
             access: Access::ReadOnly,
             open: false,
+            named: None,
             menus: BTreeSet::new(),
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
@@ -217,6 +293,7 @@ impl Policy {
         Ok(Policy {
             access,
             open: true,
+            named: None,
             menus: BTreeSet::new(),
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
@@ -233,6 +310,12 @@ impl Policy {
     /// Whether the policy is the open policy, [`Policy::all_free`].
     pub fn is_all_free(&self) -> bool {
         self.open
+    }
+
+    /// The named filter the policy was started from ([`Policy::named`]); `None` for a
+    /// policy from [`Policy::builder`], [`Policy::deny_all`] or [`Policy::all_free`].
+    pub fn named_filter(&self) -> Option<Named> {
+        self.named
     }
 
     /// The menus the policy names one by one, in catalogue order.
@@ -414,7 +497,8 @@ impl Policy {
         )))
     }
 
-    /// The policy in plain text, for a log or an operator: the access level, each menu
+    /// The policy in plain text, for a log or an operator: the access level, the named
+    /// filter it was started from, if any, each menu
     /// and branch it allows — with the menus a branch covers and the floor menus it does
     /// not —, the operations beyond listing it allows, menu by menu, the menus it shows
     /// secrets for, and its selections, menu by menu. One item per line; a selected value is
@@ -424,6 +508,9 @@ impl Policy {
     /// menu.
     pub fn describe(&self) -> String {
         let mut out = format!("access: {}\n", self.access);
+        if let Some(named) = self.named {
+            let _ = writeln!(out, "named filter: {named}");
+        }
         if self.open {
             out.push_str("open policy: all_free\n");
             out.push_str("allows: every catalogued menu, the floor menus included\n");
@@ -567,6 +654,7 @@ impl PolicyBuilder {
         let policy = Policy {
             access: self.access,
             open: false,
+            named: self.named,
             menus: self.menus.into_iter().collect(),
             branches: self.branches.into_iter().collect(),
             secrets: BTreeSet::new(),

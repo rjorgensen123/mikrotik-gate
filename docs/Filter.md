@@ -64,9 +64,28 @@ receive none from a v7 device.
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
-- **It answers for itself.** `is_all_free()`, `menus()`, `branches()`, `secrets_shown()`,
+- **It answers for itself.** `is_all_free()`, `named_filter()`, `menus()`, `branches()`, `secrets_shown()`,
   `allowed()`, `decide(menu)`, `operations(menu)`, `selected_fields(menu)`,
   `selected_records(menu)` and `describe()` read it back.
+
+## Named filters
+
+```rust
+use mikrotik_gate::{Menu, Named, Policy};
+
+let policy = Policy::named(Named::Status)   // a group at a time, read-only
+    .select_fields(Menu::SystemIdentity, &["name"])
+    .build()
+    .unwrap();
+```
+
+A named filter takes a group at a time. `Named::Configuration` allows listing every catalogued
+menu that is not under the floor; `Named::Status` allows the same, and every other operation the
+catalogue gives those menus. Both are read-only, and filled from the catalogue when
+`Policy::named` is called: they grow with it, and the changelog lists new entries. The builder
+narrows or extends it like any other. It is a filter: the floor, redaction and every rule above
+hold under it. `named_filter()` reads it back, and `describe()` writes `named filter: status`
+after the access level.
 
 ## Operations
 

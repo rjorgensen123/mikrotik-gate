@@ -469,7 +469,7 @@ pub use krypto::Error as SecretError;
 /// without naming `krypto` as a dependency of its own: `mikrotik_gate::SecretString`.
 #[doc(no_inline)]
 pub use krypto::SecretString;
-pub use policy::{Access, Decision, Policy, PolicyBuilder};
+pub use policy::{Access, Decision, Named, Policy, PolicyBuilder};
 pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };

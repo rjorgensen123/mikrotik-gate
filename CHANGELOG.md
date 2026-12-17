@@ -97,6 +97,12 @@ Every notable change to this crate is recorded here. The format follows
   fails with `GateError::WriteNotImplemented`: writing is not implemented yet. Under a read-only
   policy it fails with `PolicyError::RefusedForLevel`. It sends nothing and applies no other
   check. Actions are not writes.
+- Named filters, `Policy::named(Named)`: a whole group in one call, as a builder the consumer
+  narrows or extends. `Named::Configuration` allows listing every catalogue menu that is not under
+  the floor; `Named::Status` adds every status operation the catalogue gives those menus. Both are
+  read-only filters, filled from the catalogue, so each grows with it: the floor, redaction and
+  every guard of a filter hold. `Policy::named_filter` and `describe` (`named filter: status`) say
+  which a policy was started from.
 
 ### Changed
 

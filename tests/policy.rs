@@ -10,8 +10,8 @@ mod common;
 use common::*;
 
 use mikrotik_gate::{
-    Access, Branch, Decision, GateError, Menu, Operation, Output, OutputEnd, Policy, PolicyError,
-    Request, Target,
+    Access, Branch, Decision, GateError, Menu, Named, Operation, Output, OutputEnd, Policy,
+    PolicyError, Request, Target,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -625,4 +625,73 @@ fn a_monitoring_read_takes_only_its_own_targets_output() {
     let records = reply.records().unwrap().records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].text("status"), Some("link-ok"));
+}
+
+/// The menus that are not under the floor and have listing, read from the catalogue through
+/// the open policy, which allows every operation the catalogue gives.
+fn listable_allowable_menus() -> Vec<Menu> {
+    let open = Policy::all_free(Access::ReadOnly).unwrap();
+    allowable_menus()
+        .into_iter()
+        .filter(|m| open.operations(*m).contains(&Operation::List))
+        .collect()
+}
+
+#[test]
+fn the_configuration_filter_lists_every_allowable_menu_and_nothing_more() {
+    let policy = Policy::named(Named::Configuration).build().unwrap();
+    assert_eq!(policy.access(), Access::ReadOnly);
+    assert_eq!(policy.named_filter(), Some(Named::Configuration));
+    for menu in floor_menus() {
+        assert!(!policy.allows(menu), "{menu}");
+    }
+    assert_eq!(policy.allowed(), listable_allowable_menus());
+    for menu in policy.allowed() {
+        assert_eq!(policy.operations(menu), vec![Operation::List], "{menu}");
+    }
+    let description = policy.describe();
+    let mut lines = description.lines();
+    assert_eq!(lines.next(), Some("access: read-only"));
+    assert_eq!(lines.next(), Some("named filter: configuration"));
+    assert_eq!(Policy::deny_all().named_filter(), None);
+}
+
+#[test]
+fn the_status_filter_also_holds_the_status_operations() {
+    let policy = Policy::named(Named::Status).build().unwrap();
+    assert_eq!(policy.access(), Access::ReadOnly);
+    assert_eq!(policy.named_filter(), Some(Named::Status));
+    assert_eq!(policy.allowed(), listable_allowable_menus());
+    assert!(
+        policy
+            .operations(Menu::Interface)
+            .contains(&Operation::Stats)
+    );
+    assert!(
+        policy
+            .operations(Menu::InterfaceEthernet)
+            .contains(&Operation::Monitor)
+    );
+}
+
+#[test]
+fn the_floor_holds_under_a_named_filter() {
+    let policy = Policy::named(Named::Status).build().unwrap();
+    assert_eq!(
+        policy.authorize(Request::list(Menu::User)),
+        Err(PolicyError::RefusedByFloor(Menu::User))
+    );
+}
+
+#[test]
+fn a_named_filter_is_narrowed_with_the_builder() {
+    let policy = Policy::named(Named::Status)
+        .select_fields(Menu::SystemIdentity, &["name"])
+        .build()
+        .unwrap();
+    assert_eq!(policy.named_filter(), Some(Named::Status));
+    assert_eq!(
+        policy.selected_fields(Menu::SystemIdentity),
+        Some(vec!["name"])
+    );
 }

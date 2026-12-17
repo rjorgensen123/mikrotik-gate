@@ -85,6 +85,8 @@ It does:
   policy allows by name;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
+- start a policy from a named filter, `configuration` or `status`, a group at a time, and narrow
+  or extend it from there;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
   `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`,
   `/ip/ipsec/installed-sa`, `/zerotier`;
