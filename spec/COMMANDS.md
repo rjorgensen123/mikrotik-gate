@@ -1,0 +1,174 @@
+# mikrotik-gate — status, diagnostics and actions
+
+This document sets the direction and the frame for everything the crate does on a RouterOS device
+beyond reading configuration and writing it: reading the device's status, running diagnostics,
+reading its logs, and acting on it. Reading configuration is in [SPEC.md](SPEC.md), the policy
+model in [FILTER.md](FILTER.md), writing in [WRITE.md](WRITE.md). The goal is that a consumer can
+do everything an operator does on the device, each part through the same kind of policy, and each
+part specified before it is built. It is not the design of the code; where it leaves a choice, it
+says so and states the requirement.
+
+Facts about RouterOS are cited from MikroTik's manual by URL, and from the surveys as **MI §n** and
+**DP §n**. The manual read for this document is the v7 manual; what it says is not established for
+v6 until a v6 source or a v6 device shows it.
+
+## 1. The groups
+
+Everything the crate does falls into one of five groups. The policy names what it allows group by
+group, and the named filters (section 7) follow the same lines.
+
+| Group | What it does to the device | Examples |
+|---|---|---|
+| **Configuration** | Reads it | `print` of a menu (SPEC §6) |
+| **Status** | Reads what the device reports about itself, and ends | statistics, `monitor … once`, CPU and health, counts, tables the device keeps (leases, neighbours, registrations), the log as it stands |
+| **Diagnostics** | Makes the device send, listen or test, for a bounded time, and ends | `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`, `cable-test`, `wol`, `fetch` into memory |
+| **Actions** | Changes the device's state, not its configuration | resetting counters, renewing a DHCP lease, disconnecting a PPP session, checking for updates, rebooting |
+| **Writing** | Changes its configuration | [WRITE.md](WRITE.md) |
+
+## 2. What every operation in these groups must satisfy
+
+The principles of reading (SPEC §2.3) hold. Each operation added here:
+
+- **is a typed operation of a catalogue menu**, never command text (SPEC §6.1). A target — an
+  address, an interface, a MAC address — is a checked target value (SPEC §6.1), in the one place
+  the catalogue defines for it; any other argument is the crate's own text.
+- **ends on its own.** The crate sets the bound itself — `count=`, `duration=`, `once` — and the
+  consumer chooses it within a range the crate allows. The manual says `ping`, `traceroute`,
+  `torch`, `mac-scan`, `ip-scan` and `bandwidth-test` run until stopped unless bounded
+  ([ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/),
+  [traceroute](https://manual.mikrotik.com/docs/cli-reference/tool/traceroute/),
+  [torch](https://manual.mikrotik.com/docs/cli-reference/tool/torch/),
+  [mac-scan](https://manual.mikrotik.com/docs/cli-reference/tool/mac-scan/),
+  [ip-scan](https://manual.mikrotik.com/docs/cli-reference/tool/ip-scan/),
+  [bandwidth-test](https://manual.mikrotik.com/docs/cli-reference/tool/bandwidth-test/)), and that
+  `once` makes a monitor run a single time
+  ([scripting tips](https://manual.mikrotik.com/docs/developer-guides/scripting/scripting-tips-and-tricks/)).
+  An operation that has no bound the crate can set is not offered here (section 6).
+- **has a class**, which the policy judges: it reads only; it makes the device send or receive
+  traffic; it changes the device's state; or it takes the device away for a while (a reboot).
+- **is established on v6 and v7** before it is offered: that it ends, what it touches, and the form
+  of its output, which the strict parser reads like any other (SPEC §6.4, §9.3).
+- **returns what the device reports, redacted** like any reply (FILTER §5, §6).
+
+## 3. Status
+
+Reading what the device reports about itself. Every operation here reads only and ends. Candidates,
+each classified when added:
+
+- statistics on further menus (`print stats-detail`), and `print status` where a menu has it;
+- `monitor … once` on further menus: wireless and Wi-Fi interfaces, LTE, SFP, PPP clients and
+  tunnels, where each has `monitor`;
+- `/system/resource/cpu`, `/system/resource/irq`, and `/system/health` (SPEC §6.2);
+- counts without the records (`print count-only`), for tables too large to read whole, such as the
+  connection tracking table and the routing table;
+- the tables the device keeps: DHCP leases, wireless and Wi-Fi registration tables
+  ([wifi registration-table](https://manual.mikrotik.com/docs/cli-reference/interface/wifi/registration-table/)),
+  neighbours, LTE information;
+- the log as it stands (`/log print`, already catalogued), with selection by topic.
+
+The menus for wireless and Wi-Fi differ between v6 and v7 and between packages; each takes the
+catalogue entry per version (SPEC §6.2).
+
+## 4. Diagnostics
+
+Operations that make the device send, listen or test. They read nothing secret of their own, but
+they act on the network, and the policy allows each by name (section 7).
+
+| Operation | Bound | Target | What it does |
+|---|---|---|---|
+| `ping` | `count=` | an address | Sends ICMP or ARP echo |
+| `traceroute` | `count=` | an address | Sends probes with rising TTL |
+| `torch` | `duration=` | an interface | Reads traffic passing an interface, as totals per flow |
+| `ip-scan`, `mac-scan` | `duration=` | an interface, an address range | Probes a network for hosts |
+| `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side |
+| `cable-test` | to be established | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
+| `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet |
+| `fetch` into memory | the device's own idle timeout | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
+
+Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
+it stays under the floor for every filter (FILTER §4.1).
+
+## 5. Actions
+
+Operations that change the device's state without changing its configuration. Each is classified
+by what it costs:
+
+| Operation | Class |
+|---|---|
+| Resetting counters on an interface | Changes state |
+| Releasing or renewing a DHCP client lease | Changes state; can cut the management path |
+| Disconnecting an active PPP session | Changes state |
+| Checking for updates (`/system/package/update/check-for-updates`) | Makes the device reach the update server; changes nothing on the device |
+| Rebooting, shutting down | Takes the device away |
+| Resetting the configuration, installing or upgrading packages, upgrading the RouterBOARD firmware | Takes the device away and changes what it is |
+
+An action that can cut the management path or takes the device away is guarded as a write that can
+cut it is (WRITE.md §10.3): under a filter it is allowed only by name and, where a dead-man restore
+can bring the device back, only with it. Resetting the configuration, installing and upgrading stay
+under the floor for every filter; the open policy can run them.
+
+## 6. Operations that never end
+
+`log print follow`, `listen` and a monitor without `once` run until stopped
+([log](https://manual.mikrotik.com/docs/cli-reference/log/)). They are a stream, not a reply, and
+need a design of their own: how the consumer receives records as they come, how the stream is
+bounded and closed, and how the policy judges it. Until that design exists, they are not offered.
+
+## 7. Named filters
+
+Beside the building blocks — allow a menu, a subtree, an operation, show secrets for a menu, select
+fields and records (FILTER §8) — the crate offers named filters along the groups of section 1, so a
+consumer can take a sensible whole in one line and narrow it from there:
+
+| Named filter | What it allows |
+|---|---|
+| nothing | Nothing (`Policy::deny_all`) |
+| configuration | Listing every allowable menu, secrets redacted |
+| status | Configuration, and every status operation (section 3) |
+| diagnostics | Status, and every diagnostic operation (section 4) |
+| operations | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5) |
+| writing | Operations, and writing as WRITE.md allows it under a filter |
+| everything | The open policy, `all_free` (FILTER §7) |
+
+- **Each named filter is a filter**: the floor holds under it, secrets are redacted unless shown,
+  and every guard of a filter applies. Only the open policy lifts them.
+- **Each grows with the catalogue, visibly.** A named filter covers what the catalogue classifies in
+  its groups, as a subtree covers new menus under it (FILTER §8); the changelog names what a release
+  adds to each. A consumer that wants a fixed set names its menus and operations one by one.
+- **A named filter describes itself**, like any policy (FILTER §11).
+
+## 8. Order of introduction
+
+Reading and status come before writing, and each group before the next:
+
+1. Status (section 3), on the menus already catalogued and then on new ones.
+2. The named filters for configuration and status (section 7).
+3. Diagnostics (section 4), starting with `ping` and `traceroute`, which move out of FILTER §4.1
+   into operations allowed by name.
+4. The actions that change state without risk (section 5).
+5. Writing (WRITE.md §15), and with it the actions that can cut the management path or take the
+   device away.
+6. Operations that never end (section 6), when their design exists.
+
+## 9. What must be established on devices
+
+For every operation, on v6 and v7: that it ends with the bound the crate sets; what it sends or
+changes; the form of its output; and the error forms when the target is wrong. In particular:
+whether `cable-test` interrupts the link; whether `torch` and the scans end with `duration=` on v6;
+what `check-for-updates` prints and whether it ends; and which status menus have `monitor`,
+`print stats-detail` and `print status`, on v6 and v7.
+
+## 10. References
+
+- MikroTik, v7 manual: [ping](https://manual.mikrotik.com/docs/cli-reference/tool/ping/),
+  [traceroute](https://manual.mikrotik.com/docs/cli-reference/tool/traceroute/),
+  [torch](https://manual.mikrotik.com/docs/cli-reference/tool/torch/),
+  [mac-scan](https://manual.mikrotik.com/docs/cli-reference/tool/mac-scan/),
+  [ip-scan](https://manual.mikrotik.com/docs/cli-reference/tool/ip-scan/),
+  [bandwidth-test](https://manual.mikrotik.com/docs/cli-reference/tool/bandwidth-test/),
+  [fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/),
+  [log](https://manual.mikrotik.com/docs/cli-reference/log/),
+  [wifi registration-table](https://manual.mikrotik.com/docs/cli-reference/interface/wifi/registration-table/),
+  [reset-configuration](https://manual.mikrotik.com/docs/cli-reference/system/reset-configuration/),
+  [check-for-updates](https://manual.mikrotik.com/docs/cli-reference/system/package/update/check-for-updates/),
+  [scripting tips](https://manual.mikrotik.com/docs/developer-guides/scripting/scripting-tips-and-tricks/).
