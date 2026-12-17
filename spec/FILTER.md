@@ -15,9 +15,10 @@ first; the crate's documentation describes what the policy does, and this docume
 A request is two typed values from the crate's catalogue: one menu and one operation the
 catalogue gives it, with a checked target where the operation has one (SPEC §6.1). For every request, before anything is sent, the policy decides two things:
 
-1. **May it be sent?** Under a filter — a policy the consumer builds — yes only if the menu is
-   not under the floor and the filter allows it. Under the open policy, `all_free`, yes for every
-   menu in the catalogue (section 7).
+1. **May it be sent?** Under a filter — a policy the consumer builds — yes only if neither the
+   menu nor the operation is under the floor (section 4) and the filter allows both. Under the
+   open policy, `all_free`, yes for everything the catalogue offers at its access level
+   (section 7).
 2. **What of the reply may be seen?** Under a filter, every field the crate classifies as secret
    is redacted, unless the filter shows secrets for that menu. The open policy shows them in every
    reply.
@@ -35,7 +36,7 @@ A request ends in one of these ways:
 
 | Outcome | When | What the device sees |
 |---|---|---|
-| Refused by the floor | The policy is a filter, and the menu is under the floor (section 4) | Nothing |
+| Refused by the floor | The policy is a filter, and the menu or the operation is under the floor (section 4) | Nothing |
 | Refused by the policy | The policy does not allow the menu | Nothing |
 | Sent | The policy allows it | One command, built by the crate |
 

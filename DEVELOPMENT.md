@@ -415,9 +415,8 @@ job. The local gates above build both forms.
 | `tokio` (feature) | the runtime russh needs; the crate itself uses its TCP stream and timers (`net`, `time`) |
 | `zeroize` (feature) | wipes the transient copy of the password made for the login |
 
-Each dependency in `Cargo.toml` names, as its lowest version, the release `Cargo.lock` holds;
-`krypto`, a pre-release whose type the crate re-exports, is held to exactly that release with
-`=`. `Cargo.lock` is committed, and CI builds with `--locked`. When a dependency moves, its line
+Each dependency in `Cargo.toml` names, as its lowest version, the release `Cargo.lock` holds,
+`krypto` among them. `Cargo.lock` is committed, and CI builds with `--locked`. When a dependency moves, its line
 in `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_LICENSES.md` move together.
 
 crates.io only: no `path`, no `git`, no `registry` in `Cargo.toml`; `deny.toml` enforces it,

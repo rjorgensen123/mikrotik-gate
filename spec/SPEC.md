@@ -54,6 +54,7 @@ must establish on v6 and v7.
 | **reply** | The outcome of one request: the records, the explicit fact that the menu is absent on this device, or, for an action, what the device did (COMMANDS §2) |
 | **catalogue** | The crate's own list of the menus it knows, each one classified, with the operations each has |
 | **operation** | What a request does with a menu: listing, a status operation, a diagnostic, an action, or a change (COMMANDS §1); each has a class |
+| **class** | Of an operation: what it does to the device — reads only, sends or receives traffic, changes state, or takes the device away (COMMANDS §2). Not the same as the classification of a menu (floor or allowable, secret-bearing or not; FILTER §5) |
 | **target** | A checked value from the consumer in a place the catalogue defines for an operation: a name, an address, a MAC address, a URL, a record's identity (section 6.1) |
 | **policy** | The consumer's statement of what it may do: its access level, the menus and operations it allows, what it selects, and where it may see secrets |
 | **floor** | What the crate refuses under every filter: menus, operations, arguments and channels (FILTER §4), and for writing its own floor (WRITE.md §10.3) |
@@ -359,7 +360,9 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
   included [DP §2], and `architecture-name`, which tells a platform whose output differs (section
   6.2). The rest is discarded: none of its values is returned or logged; a failed
   version read carries only the masked shape of the output, or the console's recognised error
-  line (section 9.2). This is the one read the crate makes that the consumer did not request. It
+  line (section 9.2). When it reads, this is the one read the crate makes that the consumer did not
+  request; a write makes its own reads as part of the change the policy judged (WRITE.md §6, §9,
+  §11). It
   is needed because the commands the crate builds may differ between versions (sections 6.2,
   6.3). If
   it fails, the session does not open.
@@ -854,7 +857,7 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | VLANs | `/interface/vlan` | `name`, `vlan-id`, `interface` (the parent) | v6 and v7 | DP §4 |
 | Bridges | `/interface/bridge` | `name`, `vlan-filtering`, `protocol-mode` | v6 and v7 | DP §4 |
 | Bridge ports | `/interface/bridge/port` | `bridge`, `interface`, `pvid`, `hw` | v6 and v7 | DP §4 |
-| Licence | `/system/license` | `software-id`, `nlevel` (hardware, x86); `system-id`, `level` (CHR) | One record. Secret-bearing: `password` | DP §2 |
+| Licence | `/system/license` | `software-id`, `nlevel` (hardware, x86); `system-id`, `level` (CHR) | One record. Secret-bearing: `password` (FILTER §5) | DP §2 |
 
 The catalogue for 0.1.0 held these menus as allowable, and the floor menus listed in FILTER §4.2;
 section 11.2.1 names the menus added since.
@@ -970,8 +973,8 @@ These are directions, not designs. Each will be specified when it is taken up.
 The long-term direction is a catalogue that covers every readable menu in RouterOS, each one
 classified, with replies structured as the device structures them — menu by menu, record by
 record. `/console/inspect` describes the command tree [MI §7] and is a possible source for
-building and checking the catalogue; it gives no types or value ranges [MI §7]. The common read
-targets in MI §14 are a natural next set.
+building and checking the catalogue; it gives no types or value ranges [MI §7]. The menus MI §14
+names as commonly read are a natural next set.
 
 ### 12.2 More read operations
 
