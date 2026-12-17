@@ -684,9 +684,9 @@ dependencies = [
 
 [[package]]
 name = "krypto"
-version = "0.10.0-rc4"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b33b379a42f4a2335bb4243fad5038833945a81362f7c9223a5886c0bedee07c"
+checksum = "0d640b17bbc3c308ee99a99e16ab100bac8d3ce66668b8de142a01fc5b90d0ec"
 dependencies = [
  "aegis",
  "aes-gcm",
@@ -726,7 +726,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "mikrotik-gate"
-version = "0.2.0-rc3"
+version = "0.2.0-rc4"
 dependencies = [
  "async-trait",
  "krypto",

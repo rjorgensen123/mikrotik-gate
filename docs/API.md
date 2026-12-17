@@ -30,7 +30,7 @@ Two rules bind whoever changes the surface:
 A narrow, asynchronous client that **reads** configuration and state from **MikroTik RouterOS v6
 and v7** over SSH, through a policy the consumer builds in its own source. No model layer: a
 reply holds the menu's records as the device gave them. `#![forbid(unsafe_code)]`. The device
-password is taken **only** as a `krypto::SecretString` (krypto 0.10.0-rc4).
+password is taken **only** as a `krypto::SecretString` (krypto 0.10.0).
 
 ## Root exports — 1:1 with `lib.rs`
 
@@ -64,8 +64,8 @@ pub use transport::{
 `krypto::SecretString`, the same type the crate takes — and its error as
 `mikrotik_gate::SecretError`, without naming `krypto` as a dependency of its own. Both are
 `#[doc(no_inline)]`: docs.rs links to krypto's own pages,
-[`SecretString`](https://docs.rs/krypto/0.10.0-rc4/krypto/struct.SecretString.html) and
-[`Error`](https://docs.rs/krypto/0.10.0-rc4/krypto/enum.Error.html). The password is built with
+[`SecretString`](https://docs.rs/krypto/0.10.0/krypto/struct.SecretString.html) and
+[`Error`](https://docs.rs/krypto/0.10.0/krypto/enum.Error.html). The password is built with
 `pub fn from_string(s: String) -> Result<SecretString, SecretError>`, which moves `s` into memory
 of its own, locked in RAM and kept out of core dumps, and wipes `s` on every path; it fails when
 that memory cannot be had or locked (krypto's `LockedMemory`, usually the locked-memory limit

@@ -10,7 +10,7 @@ the policy rules in prose are in [`Filter.md`](Filter.md).
 
 ```toml
 [dependencies]
-mikrotik-gate = { version = "0.2.0-rc3", features = ["russh-transport"] }
+mikrotik-gate = { version = "0.2.0-rc4", features = ["russh-transport"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # Only to implement `Transport` yourself, as in §9's offline tests:
 async-trait = "0.1"
@@ -136,11 +136,11 @@ async fn connect(policy: Policy, from_store: String) -> Result<(), Box<dyn std::
 ```
 
 - The password is a `mikrotik_gate::SecretString` and nothing else: krypto's type,
-  [documented on docs.rs](https://docs.rs/krypto/0.10.0-rc4/krypto/struct.SecretString.html),
+  [documented on docs.rs](https://docs.rs/krypto/0.10.0/krypto/struct.SecretString.html),
   built with `pub fn from_string(s: String) -> Result<SecretString, SecretError>`. It moves the
   `String` into memory of its own, locked in RAM and kept out of core dumps, and wipes the
   `String` on every path; it fails with a
-  [`SecretError`](https://docs.rs/krypto/0.10.0-rc4/krypto/enum.Error.html) when that memory
+  [`SecretError`](https://docs.rs/krypto/0.10.0/krypto/enum.Error.html) when that memory
   cannot be had or locked (`LockedMemory`, usually the locked-memory limit `RLIMIT_MEMLOCK`: the
   secret is then not made, and never placed in ordinary memory instead) or the text is longer
   than krypto's limit (`Format`). Either is `Recovery::FixConfig`: raise the process's

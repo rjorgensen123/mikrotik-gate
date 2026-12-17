@@ -6,6 +6,14 @@ Every notable change to this crate is recorded here. The format follows
 
 > **Note:** before 1.0 the API can change between minor versions.
 
+## [0.2.0-rc4]
+
+### Changed
+
+- **Breaking:** `krypto` is `0.10.0`, the release, instead of exactly `0.10.0-rc4`, and is named
+  like the other dependencies, by the release `Cargo.lock` holds. An application that names
+  krypto itself, for the `SecretString` the crate re-exports, names `0.10.0`.
+
 ## [0.2.0-rc3]
 
 ### Fixed

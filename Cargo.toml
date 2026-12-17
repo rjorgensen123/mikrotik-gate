@@ -1,6 +1,6 @@
 [package]
 name = "mikrotik-gate"
-version = "0.2.0-rc3"
+version = "0.2.0-rc4"
 edition = "2024"
 # The crate follows the newest stable Rust it is built with and asks for it, with edition
 # 2024. CI installs exactly the version named here.
@@ -35,15 +35,13 @@ include = [
 publish = ["crates-io"]
 
 [dependencies]
-# Each dependency names, as its lowest version, the release Cargo.lock holds. krypto is a
-# pre-release, and its next release may change the API the crate re-exports: `=` holds it to
-# exactly that release.
+# Each dependency names, as its lowest version, the release Cargo.lock holds.
 #
 # krypto: the secret type the device password is taken as, and nothing else. The crate
 # re-exports that one type, `SecretString`, so an application needs no krypto line of its own.
 # It comes from crates.io, as published: no `path`, so no build depends on a local
 # checkout, and no `registry`, so the packaged crate names no other source.
-krypto = "=0.10.0-rc4"
+krypto = "0.10.0"
 async-trait = "0.1.92"
 # Structured logging as a FACADE: the crate emits events (connecting, host-key
 # verification, policy refusals, algorithms outside the default set), and never decides
