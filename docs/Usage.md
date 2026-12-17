@@ -82,10 +82,14 @@ not documented. For versions before 7.25 the manual documents no place that show
 The program builds its policy in its own source. The data menus are `Menu::INVENTORY`, a
 fixed list that no later release changes: name it, or the exact menus — never `Menu::ALL`, which
 holds the floor menus and grows with the catalogue. The inventory is not free of secrets:
-`/system/license` holds the licence's `password`, a secret field. Three catalogued menus are
+`/system/license` holds the licence's `password`, a secret field. More catalogued menus are
 outside the inventory, for an application that needs them: `/radius` and `/snmp/community`, which hold secrets
 (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`, whose keys are shown as
-configuration. The inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
+configuration; and the status and configuration menus `/system/package`, `/system/device-mode`,
+`/system/history`, `/log`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`,
+`/ip/route`, `/ipv6/route`, `/ip/neighbor` and `/routing/ospf/neighbor`, of which
+`/system/history` (`action`, `undo`, `redo`) and `/log` (`message`, free text) hold secrets. The
+inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
 and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
 
 ```rust
@@ -116,6 +120,26 @@ except floor menus. `show_secrets(menu)` returns one allowed menu's secret field
 wrote them. RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
 receive none from a v7 device.
+
+A filter can narrow what a read of an allowed menu returns. `select_fields(menu, &[…])` keeps
+only the named fields of each record — the flags stay, the comment only when the list names
+`comment` — and `select_records(menu, field, &[…])` keeps the records whose ordinary field equals
+one of the values, exactly as the device wrote it. The crate does both on the records it has
+parsed, before redaction, and nothing goes on the command line. A name the catalogue does not
+know for the menu, or a record selection on a secret field, fails at `build`; a selection that
+keeps no record gives an empty reply. `describe()` lists the selections.
+
+```rust
+use mikrotik_gate::{Access, Menu, Policy};
+
+let policy = Policy::builder(Access::ReadOnly)
+    .allow(Menu::IpRoute)
+    .select_fields(Menu::IpRoute, &["dst-address", "gateway", "distance"])
+    .select_records(Menu::IpRoute, "routing-table", &["main"])
+    .build()
+    .expect("allowed menu, catalogued ordinary fields");
+assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main"])]);
+```
 
 The one way out of these filters is the open policy, for a program that needs everything and
 chooses it on purpose. It allows every catalogued menu, the floor menus included, and redacts no
@@ -223,7 +247,8 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 - **State is flags.** `record.flags()` holds the letters the device printed (`D`, `X`, `R`, `S`,
   …), and `flag_legend()` says what each means on that device.
 - **Absent is not empty.** `/system/routerboard` on a v7 CHR or x86, `/ipv6/address` on a v6
-  without the IPv6 package, and `/system/ntp/key` where the device has no NTP keys menu give
+  without the IPv6 package, `/system/ntp/key` where the device has no NTP keys menu,
+  `/system/device-mode` on v6, and `/ipv6/route` without the IPv6 package give
   `Reply::Absent(menu)`. An empty menu is `Reply::Records` with no
   records.
 - **Secrets are redacted** unless the policy shows them for that menu: the field keeps its name

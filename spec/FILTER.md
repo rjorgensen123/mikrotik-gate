@@ -211,7 +211,7 @@ in (section 13):
 | `/ipv6/address` | no | `ipv6`, `address` | |
 | `/radius` | yes: `secret` | no | |
 | `/snmp/community` | yes: the SNMP v3 passwords | no | `name` is shown (above) |
-| `/system/package`, `/system/health`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`, `/ip/neighbor` | no | no | |
+| `/system/package`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`, `/ip/neighbor` | no | no | |
 | `/system/device-mode` | no | `device-mode` | |
 | `/system/history` | yes: `action`, `undo`, `redo` | no | |
 | `/log` | yes: `message` | no | `message` is free text, and treated as secret |

@@ -256,7 +256,8 @@ What each test file covers:
   through `Policy::authorize` and `Authorized::read`, as the session calls them.
 - `tests/policy.rs` — default-deny, no filter opens the floor and the open policy reads it,
   read-only as the only level (refused before the menus, a floor menu among them, are looked
-  at), secrets per single allowed menu, branches and `describe`.
+  at), secrets per single allowed menu, field and record selections (a secret or unknown field
+  refused when the filter is built), branches and `describe`.
 - `tests/redact.rs` — a listed field, the name rule with every hint word and unknown fields (any
   name in a secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
   and a timeout carry, and a read that refuses the output of another menu's command.

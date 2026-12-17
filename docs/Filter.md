@@ -14,6 +14,9 @@ For every request, before anything is sent:
 2. **What of the reply may be seen?** Under a filter, every secret field is redacted unless the
    filter shows secrets for that menu. The open policy shows them in every reply.
 
+A filter can also narrow what a read of an allowed menu returns: the fields it reads, and the
+records it keeps (below).
+
 The session asks `Policy::authorize` before it touches the transport. A refused request returns
 `GateError::Policy` and has no command; only an allowed one comes back as an `Authorized` request
 that holds the command the crate built. A request is a menu and a read operation, both typed
@@ -39,6 +42,9 @@ let policy = Policy::builder(Access::ReadOnly)
 | The access level is `ReadOnly` | `PolicyError::AccessNotImplemented` — `ReadWrite` is not implemented, and never silently downgraded |
 | No floor menu is named | `PolicyError::FloorMenuNamed`, at build |
 | Secrets are shown only for a menu the policy allows | `PolicyError::SecretsForMenuNotAllowed`, at build |
+| A selection is made only in a menu the policy allows | `PolicyError::SelectionForMenuNotAllowed`, at build |
+| A selection names a field the catalogue knows for the menu | `PolicyError::UnknownField`, at build |
+| Records are selected by an ordinary field, never a secret one | `PolicyError::RecordSelectionOnSecretField`, at build |
 
 RouterOS v7 leaves sensitive values out of `print` unless `show-sensitive` is given
 ([MikroTik's manual](https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/)), and the crate never sends it: a policy that shows secrets may
@@ -47,13 +53,41 @@ receive none from a v7 device.
 - **Default-deny.** `Policy::deny_all()` reads nothing; a session opened with it sends only the
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
-  `/system/routerboard`, `/system/ntp/key` and `/system/license`, and never `/system/backup`, `/system/script` or
+  `/system/routerboard`, `/system/ntp/key`, `/system/license`, `/system/package`,
+  `/system/device-mode` and `/system/history`, and never `/system/backup`, `/system/script` or
   `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
 - **It answers for itself.** `is_all_free()`, `menus()`, `branches()`, `secrets_shown()`,
-  `allowed()`, `decide(menu)` and `describe()` read it back.
+  `allowed()`, `decide(menu)`, `selected_fields(menu)`, `selected_records(menu)` and
+  `describe()` read it back.
+
+## Selecting fields and records
+
+```rust
+use mikrotik_gate::{Access, Menu, Policy};
+
+let policy = Policy::builder(Access::ReadOnly)
+    .allow(Menu::IpAddress)
+    .select_fields(Menu::IpAddress, &["address", "interface"]) // only these fields
+    .select_records(Menu::IpAddress, "interface", &["ether1", "ether2"]) // one of these
+    .build()
+    .unwrap();
+```
+
+The crate makes both on the records it has parsed; nothing goes on the command line, and the
+bound on output still applies to everything the device sends. The order is fixed: parse, keep
+the selected records, remove the fields outside the selection, then redact.
+
+- **A field selection** keeps only the named fields of each record; the rest are removed, not
+  marked. The flags stay. The comment is free text, so it stays only when the selection names
+  `comment`. A secret field in the selection is still redacted unless the filter shows secrets
+  for the menu.
+- **A record selection** keeps the records whose ordinary field equals a value, or one of a
+  list, exactly as the device wrote it. A selection on a secret field fails to build, so which
+  records come back never tells a secret. One that keeps no record gives an empty reply.
+- **The open policy has no selections.** A program that wants less builds a filter.
 
 ## The floor
 
@@ -98,12 +132,13 @@ What it lifts: default-deny, the floor menus, and the redaction of fields. What 
 
 The crate keeps its own list of secret fields, `SENSITIVE_FIELDS` — MikroTik's list of menus with
 sensitive parameters, and the crate's additions (the change history's `action`, `undo` and
-`redo`; fields that hold script source) — and applies it to every reply, whatever the device did.
+`redo`; the log's `message`, which is free text; fields that hold script source) — and applies it
+to every reply, whatever the device did.
 
 - A redacted field keeps its **name and place**; its value is `Value::Redacted`, which prints as
   a marker saying the crate hid it and how to see it.
 - **Unknown fields** — not in the catalogue for that menu — are redacted in a secret-bearing menu
-  (`/radius`, `/snmp/community`, `/system/license`), and elsewhere when the name holds `password`, `pass`, `secret`,
+  (`/radius`, `/snmp/community`, `/system/license`, `/system/history`, `/log`), and elsewhere when the name holds `password`, `pass`, `secret`,
   `key`, `passphrase`, `psk`, `pin`, `token` or `credential`. `Records::unknown_fields()` lists
   them.
 - **Shown by decision:** the SNMP community `name` and the NTP key `key-val` in `/system/ntp/key`

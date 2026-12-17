@@ -536,7 +536,9 @@ command stays the catalogue's own (section 6.1).
   filter.
 
 The bound on output (section 6.8) still applies to the whole reply the device sends: a selection
-narrows what is returned, not what is read.
+narrows what is returned, not what is read. The masked shape a protocol error carries (section
+9.2) describes the output as the device sent it, before any selection: it can show the names of
+fields outside a field selection and the shape of a comment, never a value.
 
 ## 7. The policy
 
@@ -774,7 +776,6 @@ classified in FILTER §5. These are allowable, outside the inventory set:
 | Menu | What it holds | Notes |
 |---|---|---|
 | `/system/package` | Installed packages and their versions | |
-| `/system/health` | Voltages, temperatures, fans | What CHR and x86 give must be established |
 | `/system/device-mode` | The device mode and the features it allows | v7 only. May be absent (`device-mode`) |
 | `/system/history` | The device's own record of changes | Secret-bearing: `action`, `undo`, `redo` (FILTER §5) |
 | `/log` | The device's log | Secret-bearing: `message` is free text (FILTER §5) |
@@ -785,8 +786,9 @@ classified in FILTER §5. These are allowable, outside the inventory set:
 | `/ip/neighbor` | Neighbours found by discovery | Values come from other devices |
 | `/routing/ospf/neighbor` | OSPF neighbours | May be absent where routing is not installed; the word must be established |
 
-Menus whose path differs between v6 and v7, BGP among them, wait for the catalogue per version
-(section 4.3).
+Menus whose path differs between v6 and v7, BGP among them, and menus whose form differs between
+platforms, `/system/health` among them (a list of named values on v7 hardware, one record on v6
+and x86), wait for the catalogue per version (section 4.3).
 
 ### 11.3 The example program
 

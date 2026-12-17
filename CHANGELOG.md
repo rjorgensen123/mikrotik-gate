@@ -17,6 +17,25 @@ Every notable change to this crate is recorded here. The format follows
   the parser, the bound on output, a read taking only the output of its own command, and the
   masking of device text in errors still hold under it. `Policy::is_all_free` and `describe` say
   that a policy is the open policy, so a reviewer sees it in one line.
+- Status and configuration menus in the catalogue, allowable and outside the inventory set, each
+  classified: `/system/package` (`Menu::SystemPackage`), `/system/device-mode`
+  (`SystemDeviceMode`, may be absent: `device-mode`), `/system/history` (`SystemHistory`,
+  secret-bearing: `action`, `undo`, `redo`), `/log` (`Log`), `/interface/bridge/host`
+  (`InterfaceBridgeHost`), `/interface/bridge/vlan` (`InterfaceBridgeVlan`), `/ip/arp` (`IpArp`),
+  `/ip/route` (`IpRoute`), `/ipv6/route` (`Ipv6Route`, may be absent: `ipv6`), `/ip/neighbor`
+  (`IpNeighbor`) and `/routing/ospf/neighbor` (`RoutingOspfNeighbor`). `Branch::System`,
+  `Branch::Interface`, `Branch::Ip` and `Branch::Ipv6` cover those below them.
+- `/log` `message` on `SENSITIVE_FIELDS`: a log line is free text and can quote a command that
+  sets a secret, so `/log` is secret-bearing.
+- Field and record selection per allowed menu: `PolicyBuilder::select_fields` keeps only the named
+  fields of each record — the flags stay, the comment only when the selection names `comment` —
+  and `PolicyBuilder::select_records` keeps the records whose ordinary field equals a value or one
+  of a list. The crate does both on the records it has parsed, before redaction, so nothing goes
+  on the command line. A selection in a menu the policy does not allow, on a field the catalogue
+  does not know for the menu, or of records by a secret field fails to build
+  (`PolicyError::SelectionForMenuNotAllowed`, `UnknownField`, `RecordSelectionOnSecretField`).
+  `Policy::selected_fields`, `selected_records` and `describe` read the selections back. The open
+  policy has none.
 
 ### Changed
 

@@ -17,16 +17,66 @@
 //!   only by naming it.
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
+//! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
+//!   fields a filter reads from a menu, and [`PolicyBuilder::select_records`] the records it
+//!   keeps, by an ordinary field (SPEC §6.9). The crate does both on records it has
+//!   parsed: nothing goes on the command line. The open policy has none.
 //! - **It answers for itself.** It can be read back, and [`Policy::describe`] writes it
-//!   out in plain text, the floor menus its branches do not cover included.
+//!   out in plain text, the floor menus its branches do not cover and its selections
+//!   included.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use crate::catalogue::{Branch, Menu};
 use crate::error::PolicyError;
+use crate::parse::RawRecord;
 use crate::session::{Authorized, Operation, Request};
 use crate::transport::Command;
+use crate::wire::printable;
+
+/// The name a field selection gives a record's comment, which is not one of its fields.
+const COMMENT: &str = "comment";
+
+/// What a filter selects in one menu: the fields it reads, and the conditions a record
+/// meets to be kept, each a field and the values it may equal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Selection {
+    fields: Option<BTreeSet<&'static str>>,
+    records: Vec<(&'static str, Vec<String>)>,
+}
+
+impl Selection {
+    /// The records of `raw` that meet every record condition, in their order, each with
+    /// only the selected fields — and its comment only when the selection names it. The
+    /// flags are kept. Without a field selection every field is kept.
+    pub(crate) fn apply(&self, raw: Vec<RawRecord>) -> Vec<RawRecord> {
+        raw.into_iter()
+            .filter(|record| {
+                self.records.iter().all(|(field, values)| {
+                    record
+                        .fields
+                        .iter()
+                        .find(|(name, _)| name == field)
+                        .is_some_and(|(_, value)| {
+                            values.iter().any(|v| v.as_bytes() == value.as_slice())
+                        })
+                })
+            })
+            .map(|mut record| {
+                if let Some(names) = &self.fields {
+                    record
+                        .fields
+                        .retain(|(name, _)| names.contains(name.as_str()));
+                    if !names.contains(COMMENT) {
+                        record.comment = None;
+                    }
+                }
+                record
+            })
+            .collect()
+    }
+}
 
 /// The access level a policy carries. `#[non_exhaustive]`: levels can arrive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +124,7 @@ pub struct Policy {
     menus: BTreeSet<Menu>,
     branches: BTreeSet<Branch>,
     secrets: BTreeSet<Menu>,
+    selections: BTreeMap<Menu, Selection>,
 }
 
 /// Builds a [`Policy`]. The rules are checked in [`build`](Self::build), all of them,
@@ -85,6 +136,8 @@ pub struct PolicyBuilder {
     menus: Vec<Menu>,
     branches: Vec<Branch>,
     secrets: Vec<Menu>,
+    field_selections: Vec<(Menu, Vec<&'static str>)>,
+    record_selections: Vec<(Menu, &'static str, Vec<String>)>,
 }
 
 impl Policy {
@@ -95,6 +148,8 @@ impl Policy {
             menus: Vec::new(),
             branches: Vec::new(),
             secrets: Vec::new(),
+            field_selections: Vec::new(),
+            record_selections: Vec::new(),
         }
     }
 
@@ -107,6 +162,7 @@ impl Policy {
             menus: BTreeSet::new(),
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
+            selections: BTreeMap::new(),
         }
     }
 
@@ -141,6 +197,7 @@ impl Policy {
             menus: BTreeSet::new(),
             branches: BTreeSet::new(),
             secrets: BTreeSet::new(),
+            selections: BTreeMap::new(),
         })
     }
 
@@ -171,6 +228,26 @@ impl Policy {
             return Menu::ALL.to_vec();
         }
         self.secrets.iter().copied().collect()
+    }
+
+    /// The fields the policy selects in `menu`, in name order — `comment` among them when
+    /// the selection keeps the record's comment; `None` when it selects no fields there, and
+    /// so reads every field. Always `None` under the open policy.
+    pub fn selected_fields(&self, menu: Menu) -> Option<Vec<&'static str>> {
+        let fields = self.selections.get(&menu)?.fields.as_ref()?;
+        Some(fields.iter().copied().collect())
+    }
+
+    /// The record selections of `menu`, each a field and the values it may equal; a record
+    /// is kept when it meets every one. Empty when the policy keeps every record there, and
+    /// always under the open policy.
+    pub fn selected_records(&self, menu: Menu) -> Vec<(&'static str, Vec<&str>)> {
+        self.selections.get(&menu).map_or_else(Vec::new, |s| {
+            s.records
+                .iter()
+                .map(|(field, values)| (*field, values.iter().map(String::as_str).collect()))
+                .collect()
+        })
     }
 
     /// Every menu the policy allows: those it names and those its branches cover.
@@ -211,8 +288,9 @@ impl Policy {
     /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
     /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, logged as
     /// `request_refused` — or allowed, as an [`Authorized`] request that holds the one
-    /// command the crate builds for the menu and whether its secrets are shown. This is
-    /// the only way to obtain a command for a menu: a refused request has none to send.
+    /// command the crate builds for the menu, whether its secrets are shown, and what the
+    /// policy selects in it. This is the only way to obtain a command for a menu: a refused
+    /// request has none to send.
     pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError> {
         let menu = request.menu();
         let refused = |e: PolicyError| {
@@ -229,12 +307,15 @@ impl Policy {
         let command = match request.operation() {
             Operation::List => Command::new(text),
         };
-        Ok(Authorized::new(menu, show_secrets, command))
+        let selection = self.selections.get(&menu).cloned().unwrap_or_default();
+        Ok(Authorized::new(menu, show_secrets, command, selection))
     }
 
     /// The policy in plain text, for a log or an operator: the access level, each menu
     /// and branch it allows — with the menus a branch covers and the floor menus it does
-    /// not — and the menus it shows secrets for. One item per line. The open policy says
+    /// not —, the menus it shows secrets for, and its selections, menu by menu. One item per
+    /// line; a selected value is written in quotes, its control characters escaped. The open
+    /// policy says
     /// that it is open, that it allows every catalogued menu, the floor menus included,
     /// and that it shows secrets in every menu.
     pub fn describe(&self) -> String {
@@ -272,6 +353,32 @@ impl Policy {
         for menu in &self.secrets {
             let _ = writeln!(out, "shows secrets: {menu}");
         }
+        for (menu, selection) in &self.selections {
+            if let Some(fields) = &selection.fields {
+                let names: Vec<&str> = fields.iter().copied().collect();
+                let _ = writeln!(
+                    out,
+                    "selects fields: {menu}: {}",
+                    if names.is_empty() {
+                        "nothing".to_string()
+                    } else {
+                        names.join(", ")
+                    }
+                );
+            }
+            for (field, values) in &selection.records {
+                let quoted: Vec<String> = values
+                    .iter()
+                    .map(|v| format!("\"{}\"", printable(v)))
+                    .collect();
+                let condition = match quoted.as_slice() {
+                    [one] => format!("{field} = {one}"),
+                    [] => format!("{field} is one of nothing"),
+                    many => format!("{field} is one of {}", many.join(", ")),
+                };
+                let _ = writeln!(out, "selects records: {menu}: {condition}");
+            }
+        }
         out
     }
 }
@@ -298,9 +405,38 @@ impl PolicyBuilder {
         self
     }
 
+    /// Select the fields the policy reads from `menu`: every other field is removed from
+    /// each of its records before the record leaves the crate, and the record's comment is
+    /// kept only when `fields` names `comment`. The flags are kept. A secret field among
+    /// them is redacted as before, unless the policy shows secrets for the menu. `menu`
+    /// must be one the policy allows, and each name a field the catalogue knows for it
+    /// ([`Menu::ordinary_fields`], [`Menu::secret_fields`]) or `comment`. Called again for
+    /// the same menu, it adds to the fields.
+    pub fn select_fields(mut self, menu: Menu, fields: &[&'static str]) -> Self {
+        self.field_selections.push((menu, fields.to_vec()));
+        self
+    }
+
+    /// Keep only the records of `menu` whose `field` equals one of `values`, exactly as
+    /// the device wrote it; one value is equality. A record without the field is not kept.
+    /// A selection that keeps no record gives an empty reply. `menu` must be one the policy
+    /// allows, and `field` one of its [`Menu::ordinary_fields`]: a selection on a secret
+    /// field fails to build. Called again for the same menu, a record is kept when it meets
+    /// every selection.
+    pub fn select_records(mut self, menu: Menu, field: &'static str, values: &[&str]) -> Self {
+        self.record_selections.push((
+            menu,
+            field,
+            values.iter().map(|v| (*v).to_string()).collect(),
+        ));
+        self
+    }
+
     /// Build the policy, or say what is wrong with it. Checked in this order: the
     /// access level, every allowed menu against the floor, every menu secrets are shown
-    /// for against the floor and against what the policy allows.
+    /// for against the floor and against what the policy allows, then every selection: its
+    /// menu against the floor and against what the policy allows, and its field names
+    /// against the catalogue.
     pub fn build(self) -> Result<Policy, PolicyError> {
         if self.access != Access::ReadOnly {
             return Err(PolicyError::AccessNotImplemented(self.access));
@@ -314,6 +450,7 @@ impl PolicyBuilder {
             menus: self.menus.into_iter().collect(),
             branches: self.branches.into_iter().collect(),
             secrets: BTreeSet::new(),
+            selections: BTreeMap::new(),
         };
         for menu in &self.secrets {
             if menu.is_floor() {
@@ -323,8 +460,48 @@ impl PolicyBuilder {
                 return Err(PolicyError::SecretsForMenuNotAllowed(*menu));
             }
         }
+        let check_menu = |menu: Menu| {
+            if menu.is_floor() {
+                Err(PolicyError::FloorMenuNamed(menu))
+            } else if !policy.allows(menu) {
+                Err(PolicyError::SelectionForMenuNotAllowed(menu))
+            } else {
+                Ok(())
+            }
+        };
+        let mut selections: BTreeMap<Menu, Selection> = BTreeMap::new();
+        for (menu, fields) in self.field_selections {
+            check_menu(menu)?;
+            let secrets = menu.secret_fields();
+            if let Some(field) = fields.iter().find(|f| {
+                **f != COMMENT && !menu.ordinary_fields().contains(f) && !secrets.contains(f)
+            }) {
+                return Err(PolicyError::UnknownField(menu, field));
+            }
+            selections
+                .entry(menu)
+                .or_default()
+                .fields
+                .get_or_insert_with(BTreeSet::new)
+                .extend(fields);
+        }
+        for (menu, field, values) in self.record_selections {
+            check_menu(menu)?;
+            if menu.secret_fields().contains(&field) {
+                return Err(PolicyError::RecordSelectionOnSecretField(menu, field));
+            }
+            if !menu.ordinary_fields().contains(&field) {
+                return Err(PolicyError::UnknownField(menu, field));
+            }
+            selections
+                .entry(menu)
+                .or_default()
+                .records
+                .push((field, values));
+        }
         Ok(Policy {
             secrets: self.secrets.into_iter().collect(),
+            selections,
             ..policy
         })
     }

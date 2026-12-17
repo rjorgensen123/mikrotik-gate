@@ -141,10 +141,10 @@
 //!
 //! `Access::ReadWrite`, or a floor menu (`Menu::User`, `Menu::File`, …), fails at
 //! `build()`. The inventory is not free of secrets: `/system/license` holds the licence's
-//! `password`, a secret field. Three more menus are in the catalogue and outside the
-//! inventory, for an application that needs them: `/radius` and `/snmp/community`, which
-//! hold secrets (the RADIUS shared secrets, the SNMP v3 passwords), and `/system/ntp/key`,
-//! whose keys are shown as configuration. Secret fields come back as [`Value::Redacted`] unless the
+//! `password`, a secret field. More menus are in the catalogue and outside the inventory, for
+//! an application that needs them, among them `/radius` and `/snmp/community`, which hold
+//! secrets (the RADIUS shared secrets, the SNMP v3 passwords), `/system/ntp/key`, whose keys
+//! are shown as configuration, and status menus such as `/log`, `/ip/route` and `/ip/arp`. Secret fields come back as [`Value::Redacted`] unless the
 //! policy shows secrets for that menu ([`PolicyBuilder::show_secrets`]).
 //!
 //! # 6. The password, and connecting

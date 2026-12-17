@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The policy: default-deny, the floor no filter opens, the open policy that reads it,
-//! read-only as the only access level, secrets shown per single allowed menu, and its
-//! account of itself. A refused request gets no command, so nothing can be sent for it;
-//! the session asks the policy before it touches the transport.
+//! read-only as the only access level, secrets shown per single allowed menu, the fields
+//! and records a filter selects, and its account of itself. A refused request gets no
+//! command, so nothing can be sent for it; the session asks the policy before it touches
+//! the transport. The output is CONSTRUCTED (see `tests/common/mod.rs`).
+
+mod common;
+
+use common::*;
 
 use mikrotik_gate::{
     Access, Branch, Decision, Menu, Output, OutputEnd, Policy, PolicyError, Request,
@@ -194,7 +199,10 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemResource,
             Menu::SystemRouterboard,
             Menu::SystemNtpKey,
-            Menu::SystemLicense
+            Menu::SystemLicense,
+            Menu::SystemPackage,
+            Menu::SystemDeviceMode,
+            Menu::SystemHistory
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.
@@ -208,4 +216,132 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             "{text}"
         );
     }
+}
+
+/// A field selection removes every other field and keeps the flags; the comment stays only
+/// when the selection names it, and a secret field in it is still redacted.
+#[test]
+fn a_field_selection_keeps_only_the_named_fields_and_the_flags() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .allow(Menu::Radius)
+        .select_fields(Menu::IpAddress, &["address", "interface"])
+        .select_fields(Menu::Radius, &["address", "secret"])
+        .build()
+        .unwrap();
+    let reply = read(&policy, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    let rows = reply.rows();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let names: Vec<&str> = row.fields().iter().map(|f| f.name()).collect();
+        assert_eq!(names, ["address", "interface"]);
+        assert_eq!(row.comment(), None);
+    }
+    assert_eq!(rows[1].flags(), "D");
+    assert_eq!(rows[2].flags(), "X");
+
+    let with_comment = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .select_fields(Menu::IpAddress, &["address", "comment"])
+        .build()
+        .unwrap();
+    let reply = read(&with_comment, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    assert_eq!(
+        reply.rows()[0].comment().and_then(|c| c.as_str()),
+        Some("defconf")
+    );
+
+    let reply = read(&policy, Menu::Radius, out(RADIUS)).unwrap();
+    let names: Vec<&str> = reply.rows()[0].fields().iter().map(|f| f.name()).collect();
+    assert_eq!(names, ["address", "secret"]);
+    assert!(reply.rows()[0].get("secret").unwrap().is_redacted());
+}
+
+/// A record selection keeps the records whose ordinary field equals a value, or one of a
+/// list; one that keeps none gives an empty reply. It reads back and describes itself.
+#[test]
+fn a_record_selection_keeps_records_by_equality_or_one_of() {
+    let one = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .select_records(Menu::IpAddress, "interface", &["ether1"])
+        .build()
+        .unwrap();
+    let reply = read(&one, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    let addresses: Vec<&str> = reply
+        .rows()
+        .iter()
+        .filter_map(|r| r.text("address"))
+        .collect();
+    assert_eq!(addresses, ["203.0.113.7/24"]);
+
+    let either = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .select_records(Menu::IpAddress, "interface", &["ether2", "wan-backup"])
+        .build()
+        .unwrap();
+    let reply = read(&either, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    let addresses: Vec<&str> = reply
+        .rows()
+        .iter()
+        .filter_map(|r| r.text("address"))
+        .collect();
+    assert_eq!(addresses, ["192.168.88.1/24", "198.51.100.1/30"]);
+    assert_eq!(
+        either.selected_records(Menu::IpAddress),
+        [("interface", vec!["ether2", "wan-backup"])]
+    );
+    assert!(either.describe().contains(
+        "selects records: /ip/address: interface is one of \"ether2\", \"wan-backup\"\n"
+    ));
+
+    let none = Policy::builder(Access::ReadOnly)
+        .allow(Menu::IpAddress)
+        .select_records(Menu::IpAddress, "interface", &["ether9"])
+        .select_fields(Menu::IpAddress, &["address"])
+        .build()
+        .unwrap();
+    let reply = read(&none, Menu::IpAddress, out(V7_IP_ADDRESSES)).unwrap();
+    assert!(!reply.is_absent() && reply.rows().is_empty());
+    assert_eq!(none.selected_fields(Menu::IpAddress), Some(vec!["address"]));
+    assert!(
+        none.describe()
+            .contains("selects fields: /ip/address: address\n")
+    );
+}
+
+/// A selection on a secret field, on a field the catalogue does not know, or in a menu the
+/// policy does not allow fails to build.
+#[test]
+fn a_selection_on_a_secret_or_unknown_field_fails_to_build() {
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::Radius)
+            .select_records(Menu::Radius, "secret", &["x"])
+            .build(),
+        Err(PolicyError::RecordSelectionOnSecretField(
+            Menu::Radius,
+            "secret"
+        ))
+    );
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::IpAddress)
+            .select_fields(Menu::IpAddress, &["address", "adress"])
+            .build(),
+        Err(PolicyError::UnknownField(Menu::IpAddress, "adress"))
+    );
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::IpAddress)
+            .select_records(Menu::IpAddress, "colour", &["blue"])
+            .build(),
+        Err(PolicyError::UnknownField(Menu::IpAddress, "colour"))
+    );
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::IpAddress)
+            .select_fields(Menu::Interface, &["name"])
+            .build(),
+        Err(PolicyError::SelectionForMenuNotAllowed(Menu::Interface))
+    );
 }

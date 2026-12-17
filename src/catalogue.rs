@@ -70,6 +70,33 @@ pub enum Menu {
     /// `/system/license` — the licence: `software-id` and `nlevel` on hardware and x86,
     /// `system-id` and `level` on CHR. One record. Secret-bearing: `password`.
     SystemLicense,
+    /// `/system/package` — the installed packages and their versions.
+    SystemPackage,
+    /// `/system/device-mode` — the device mode and the features it allows. One record.
+    /// v7 only: may be absent (path word `device-mode`).
+    SystemDeviceMode,
+    /// `/system/history` — the device's own record of changes. Secret-bearing: `action`,
+    /// `undo` and `redo`, which record changes, and a change can set a secret.
+    SystemHistory,
+    /// `/log` — the device's log. Secret-bearing: `message` is free text, and a log line can
+    /// quote a command that sets a secret.
+    Log,
+    /// `/interface/bridge/host` — the bridges' MAC tables.
+    InterfaceBridgeHost,
+    /// `/interface/bridge/vlan` — the bridges' VLAN tables.
+    InterfaceBridgeVlan,
+    /// `/ip/arp` — the ARP table.
+    IpArp,
+    /// `/ip/route` — the IPv4 routing table. It can be large; the bound on output applies.
+    IpRoute,
+    /// `/ipv6/route` — the IPv6 routing table. It can be large; the bound on output
+    /// applies. May be absent (path word `ipv6`).
+    Ipv6Route,
+    /// `/ip/neighbor` — the neighbours found by discovery. Its values come from other
+    /// devices.
+    IpNeighbor,
+    /// `/routing/ospf/neighbor` — the OSPF neighbours.
+    RoutingOspfNeighbor,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -435,6 +462,156 @@ const LICENSE_FIELDS: &[&str] = &[
     "deadline-at",
 ];
 
+/// The fields of `/system/package` in MikroTik's manual.
+const PACKAGE_FIELDS: &[&str] = &[
+    "name",
+    "version",
+    "build-time",
+    "scheduled",
+    "bundle",
+    "size",
+];
+
+/// The fields of `/system/device-mode` in MikroTik's manual: the mode, and the features
+/// it allows.
+const DEVICE_MODE_FIELDS: &[&str] = &[
+    "mode",
+    "allowed-versions",
+    "flagged",
+    "flagging-enabled",
+    "scheduler",
+    "socks",
+    "fetch",
+    "pptp",
+    "l2tp",
+    "bandwidth-test",
+    "traffic-gen",
+    "sniffer",
+    "ipsec",
+    "romon",
+    "proxy",
+    "hotspot",
+    "smb",
+    "email",
+    "zerotier",
+    "container",
+    "install-any-version",
+    "partitions",
+    "routerboard",
+    "attempt-count",
+];
+
+/// The ordinary fields of `/system/history`; `action`, `undo` and `redo` are on the
+/// sensitive list.
+const HISTORY_FIELDS: &[&str] = &["by", "policy", "time", "trace"];
+
+/// The ordinary fields of `/log`; `message` is on the sensitive list.
+const LOG_FIELDS: &[&str] = &["time", "topics"];
+
+const BRIDGE_HOST_FIELDS: &[&str] = &[
+    "mac-address",
+    "vid",
+    "interface",
+    "bridge",
+    "on-interface",
+    "remote-ip",
+    "dhcpv4-ip",
+    "dhcpv4-server-id",
+    "dhcpv4-status",
+    "dhcpv4-expires-after",
+];
+
+const BRIDGE_VLAN_FIELDS: &[&str] = &[
+    "bridge",
+    "vlan-ids",
+    "tagged",
+    "untagged",
+    "mvrp-forbidden",
+    "current-tagged",
+    "current-untagged",
+];
+
+const ARP_FIELDS: &[&str] = &[
+    "address",
+    "mac-address",
+    "interface",
+    "published",
+    "status",
+    "vrf",
+];
+
+const IP_ROUTE_FIELDS: &[&str] = &[
+    "dst-address",
+    "routing-table",
+    "pref-src",
+    "gateway",
+    "blackhole",
+    "check-gateway",
+    "distance",
+    "scope",
+    "target-scope",
+    "vrf-interface",
+    "suppress-hw-offload",
+    "immediate-gw",
+    "local-address",
+];
+
+const IPV6_ROUTE_FIELDS: &[&str] = &[
+    "dst-address",
+    "routing-table",
+    "pref-src",
+    "gateway",
+    "blackhole",
+    "check-gateway",
+    "distance",
+    "scope",
+    "target-scope",
+    "vrf-interface",
+    "suppress-hw-offload",
+    "immediate-gw",
+];
+
+const NEIGHBOR_FIELDS: &[&str] = &[
+    "interface",
+    "address",
+    "address4",
+    "address6",
+    "mac-address",
+    "identity",
+    "platform",
+    "version",
+    "unpack",
+    "age",
+    "uptime",
+    "software-id",
+    "board",
+    "ipv6",
+    "interface-name",
+    "system-description",
+    "system-caps",
+    "system-caps-enabled",
+    "discovered-by",
+    "running",
+];
+
+const OSPF_NEIGHBOR_FIELDS: &[&str] = &[
+    "instance",
+    "area",
+    "interface",
+    "address",
+    "priority",
+    "router-id",
+    "dr",
+    "bdr",
+    "state",
+    "state-changes",
+    "ls-retransmits",
+    "ls-requests",
+    "db-summaries",
+    "adjacency",
+    "timeout",
+];
+
 const fn allowable(
     menu: Menu,
     path: &'static str,
@@ -564,6 +741,71 @@ const CATALOGUE: &[Entry] = &[
         &[],
         LICENSE_FIELDS,
     ),
+    allowable(
+        Menu::SystemPackage,
+        "/system/package",
+        Shape::List,
+        &[],
+        PACKAGE_FIELDS,
+    ),
+    allowable(
+        Menu::SystemDeviceMode,
+        "/system/device-mode",
+        Shape::Single,
+        &["device-mode"],
+        DEVICE_MODE_FIELDS,
+    ),
+    allowable(
+        Menu::SystemHistory,
+        "/system/history",
+        Shape::List,
+        &[],
+        HISTORY_FIELDS,
+    ),
+    allowable(Menu::Log, "/log", Shape::List, &[], LOG_FIELDS),
+    allowable(
+        Menu::InterfaceBridgeHost,
+        "/interface/bridge/host",
+        Shape::List,
+        &[],
+        BRIDGE_HOST_FIELDS,
+    ),
+    allowable(
+        Menu::InterfaceBridgeVlan,
+        "/interface/bridge/vlan",
+        Shape::List,
+        &[],
+        BRIDGE_VLAN_FIELDS,
+    ),
+    allowable(Menu::IpArp, "/ip/arp", Shape::List, &[], ARP_FIELDS),
+    allowable(
+        Menu::IpRoute,
+        "/ip/route",
+        Shape::List,
+        &[],
+        IP_ROUTE_FIELDS,
+    ),
+    allowable(
+        Menu::Ipv6Route,
+        "/ipv6/route",
+        Shape::List,
+        &["ipv6"],
+        IPV6_ROUTE_FIELDS,
+    ),
+    allowable(
+        Menu::IpNeighbor,
+        "/ip/neighbor",
+        Shape::List,
+        &[],
+        NEIGHBOR_FIELDS,
+    ),
+    allowable(
+        Menu::RoutingOspfNeighbor,
+        "/routing/ospf/neighbor",
+        Shape::List,
+        &[],
+        OSPF_NEIGHBOR_FIELDS,
+    ),
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -609,6 +851,17 @@ impl Menu {
         Menu::SnmpCommunity,
         Menu::SystemNtpKey,
         Menu::SystemLicense,
+        Menu::SystemPackage,
+        Menu::SystemDeviceMode,
+        Menu::SystemHistory,
+        Menu::Log,
+        Menu::InterfaceBridgeHost,
+        Menu::InterfaceBridgeVlan,
+        Menu::IpArp,
+        Menu::IpRoute,
+        Menu::Ipv6Route,
+        Menu::IpNeighbor,
+        Menu::RoutingOspfNeighbor,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -693,8 +946,8 @@ impl Menu {
     /// The path words whose `bad command name <word>` error means the menu is missing on
     /// that version or platform: `routerboard` for `/system/routerboard`; `ipv6` and
     /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
-    /// `key` for `/system/ntp/key`. Empty for every other menu: no other menu can give the
-    /// absent outcome.
+    /// `key` for `/system/ntp/key`; `device-mode` for `/system/device-mode`; `ipv6` for
+    /// `/ipv6/route`. Empty for every other menu: no other menu can give the absent outcome.
     pub fn may_be_absent(self) -> &'static [&'static str] {
         self.entry().may_be_absent
     }

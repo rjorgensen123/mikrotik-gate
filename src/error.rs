@@ -54,10 +54,20 @@ pub enum PolicyError {
     /// The policy names an access level the crate does not implement. Only
     /// [`Access::ReadOnly`] is.
     AccessNotImplemented(Access),
-    /// The policy names a floor menu, to allow it or to show its secrets. No filter can.
+    /// The policy names a floor menu, to allow it, to show its secrets or to select in it.
+    /// No filter can.
     FloorMenuNamed(Menu),
     /// The policy shows secrets for a menu it does not allow.
     SecretsForMenuNotAllowed(Menu),
+    /// The policy selects fields or records in a menu it does not allow.
+    SelectionForMenuNotAllowed(Menu),
+    /// A selection names a field the catalogue does not know for the menu: a field
+    /// selection one that is none of the menu's ordinary or secret fields, nor `comment`; a
+    /// record selection one that is not among its ordinary fields.
+    UnknownField(Menu, &'static str),
+    /// The policy selects records by a secret field: which records are kept would tell what
+    /// the secret is.
+    RecordSelectionOnSecretField(Menu, &'static str),
     /// A request for a floor menu under a filter: refused under every filter.
     RefusedByFloor(Menu),
     /// A request for a menu the policy does not allow.
@@ -88,6 +98,26 @@ impl fmt::Display for PolicyError {
                 "the policy shows secrets for {menu}, which it does not allow; secrets are \
                  shown only for a menu the policy also allows — allow the menu, or do not \
                  show its secrets"
+            ),
+            PolicyError::SelectionForMenuNotAllowed(menu) => write!(
+                f,
+                "the policy selects fields or records in {menu}, which it does not allow; a \
+                 selection is made only in a menu the policy also allows, and the policy was \
+                 not built — allow the menu, or remove the selection"
+            ),
+            PolicyError::UnknownField(menu, field) => write!(
+                f,
+                "a selection in {menu} names the field {}, which the catalogue does not know \
+                 for the menu; the policy was not built — name a field of \
+                 Menu::ordinary_fields, or for a field selection also of \
+                 Menu::secret_fields or comment",
+                crate::wire::printable(field)
+            ),
+            PolicyError::RecordSelectionOnSecretField(menu, field) => write!(
+                f,
+                "the policy selects records of {menu} by {field}, a secret field: which \
+                 records are kept would tell what the secret is, and the policy was not \
+                 built — select records by an ordinary field"
             ),
             PolicyError::RefusedByFloor(menu) => write!(
                 f,

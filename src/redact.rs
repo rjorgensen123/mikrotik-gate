@@ -187,11 +187,13 @@ pub const SENSITIVE_FIELDS: &[SensitiveField] = &[
     s("/user-manager/advanced", "web-private-password"),
     s("/zerotier", "identity"),
     // The crate's own additions (FILTER §5): the change history records changes, and a
-    // change can set a secret; fields that hold script source or command text can carry
+    // change can set a secret; the log's message is free text, and a log line can quote a
+    // command that sets a secret; fields that hold script source or command text can carry
     // any secret.
     s("/system/history", "action"),
     s("/system/history", "undo"),
     s("/system/history", "redo"),
+    s("/log", "message"),
     s("/system/script", "source"),
     s("/system/scheduler", "on-event"),
     s("/tool/netwatch", "up-script"),

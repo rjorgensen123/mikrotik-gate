@@ -72,8 +72,12 @@ It does:
 - read RouterOS menus — `/system/identity`, `/system/resource`, `/system/routerboard`,
   `/interface`, `/interface/ethernet`, `/interface/bonding`, `/ip/address`, `/ipv6/address`,
   `/interface/vlan`, `/interface/bridge`, `/interface/bridge/port`, `/radius`, `/snmp/community`,
-  `/system/ntp/key`, `/system/license` — through a policy the program builds in its own
-  source;
+  `/system/ntp/key`, `/system/license`, and the status and configuration menus
+  `/system/package`, `/system/device-mode`, `/system/history`, `/log`, `/interface/bridge/host`,
+  `/interface/bridge/vlan`, `/ip/arp`, `/ip/route`, `/ipv6/route`, `/ip/neighbor`,
+  `/routing/ospf/neighbor` — through a policy the program builds in its own source;
+- select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
+  on the records it has parsed: nothing of the selection goes on the command line;
 - refuse the floor under every filter — every policy but the open one: `/user` and below,
   `/file`, `/system/backup`, `/system/script` and below, `/system/scheduler`;
 - return each menu's records as the device gave them, or the distinct fact that the menu is

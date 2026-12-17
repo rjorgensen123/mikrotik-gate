@@ -124,6 +124,9 @@ pub enum Menu {
     Interface, InterfaceEthernet, InterfaceBonding,
     InterfaceVlan, InterfaceBridge, InterfaceBridgePort,
     IpAddress, Ipv6Address, Radius, SnmpCommunity, SystemNtpKey, SystemLicense,
+    SystemPackage, SystemDeviceMode, SystemHistory, Log,
+    InterfaceBridgeHost, InterfaceBridgeVlan, IpArp, IpRoute, Ipv6Route, IpNeighbor,
+    RoutingOspfNeighbor,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -186,6 +189,17 @@ impl Display for Branch;
 | `SnmpCommunity` | `/snmp/community` | allowable | `List` | — | yes (the v3 passwords; `name` is shown) |
 | `SystemNtpKey` | `/system/ntp/key` | allowable | `List` | `key` | no (`key-val` is shown) |
 | `SystemLicense` | `/system/license` | allowable | `Single` | — | yes (`password`) |
+| `SystemPackage` | `/system/package` | allowable | `List` | — | no |
+| `SystemDeviceMode` | `/system/device-mode` | allowable | `Single` | `device-mode` | no |
+| `SystemHistory` | `/system/history` | allowable | `List` | — | yes (`action`, `undo`, `redo`) |
+| `Log` | `/log` | allowable | `List` | — | yes (`message`, free text) |
+| `InterfaceBridgeHost` | `/interface/bridge/host` | allowable | `List` | — | no |
+| `InterfaceBridgeVlan` | `/interface/bridge/vlan` | allowable | `List` | — | no |
+| `IpArp` | `/ip/arp` | allowable | `List` | — | no |
+| `IpRoute` | `/ip/route` | allowable | `List` | — | no |
+| `Ipv6Route` | `/ipv6/route` | allowable | `List` | `ipv6` | no |
+| `IpNeighbor` | `/ip/neighbor` | allowable | `List` | — | no |
+| `RoutingOspfNeighbor` | `/routing/ospf/neighbor` | allowable | `List` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
@@ -199,7 +213,10 @@ fixed list no later release adds to, so a policy built from it allows the same m
 release. A policy names it or the exact menus, never `ALL`, which holds the floor menus and grows
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
-secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them.
+secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
+so are the status and configuration menus from `SystemPackage` to `RoutingOspfNeighbor`;
+`SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
+bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
 
 **`command`** is the exact line the crate sends: the path with spaces, then
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
@@ -225,6 +242,8 @@ impl Policy {
     pub fn menus(&self) -> Vec<Menu>;            // named one by one
     pub fn branches(&self) -> Vec<Branch>;
     pub fn secrets_shown(&self) -> Vec<Menu>;    // every menu under the open policy
+    pub fn selected_fields(&self, menu: Menu) -> Option<Vec<&'static str>>; // None: every field
+    pub fn selected_records(&self, menu: Menu) -> Vec<(&'static str, Vec<&str>)>; // field, values
     pub fn allowed(&self) -> Vec<Menu>;          // named and covered by branches
     pub fn allows(&self, menu: Menu) -> bool;
     pub fn decide(&self, menu: Menu) -> Decision;
@@ -237,6 +256,8 @@ impl PolicyBuilder {
     pub fn allow(self, menu: Menu) -> Self;
     pub fn allow_branch(self, branch: Branch) -> Self;
     pub fn show_secrets(self, menu: Menu) -> Self;
+    pub fn select_fields(self, menu: Menu, fields: &[&'static str]) -> Self;
+    pub fn select_records(self, menu: Menu, field: &'static str, values: &[&str]) -> Self;
     pub fn build(self) -> Result<Policy, PolicyError>;
 }
 
@@ -247,8 +268,12 @@ pub enum Decision { Send { show_secrets: bool }, RefusedByFloor, NotAllowed }
 `build` checks, in order: the access level (anything but `ReadOnly` →
 `PolicyError::AccessNotImplemented`), every allowed menu against the floor
 (`FloorMenuNamed`), every menu secrets are shown for against the floor (`FloorMenuNamed`) and
-against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`). A policy from
-`build` or `deny_all` is a filter: every one has passed these rules. Under a filter `decide`
+against what the policy allows, named or by branch (`SecretsForMenuNotAllowed`), then every
+selection: its menu against the floor (`FloorMenuNamed`) and against what the policy allows
+(`SelectionForMenuNotAllowed`), and its field names against the catalogue — a record selection
+by a secret field is `RecordSelectionOnSecretField`, a name the catalogue does not know for the
+menu `UnknownField`. A policy from `build` or `deny_all` is a filter: every one has passed these
+rules. Under a filter `decide`
 refuses a floor menu as `RefusedByFloor`, before anything else.
 
 `all_free` is the open policy, the one way out of the filters. `all_free(Access::ReadOnly)` allows
@@ -260,15 +285,35 @@ command, and the masking of device text in errors and in the device's error stre
 every filter. `is_all_free` is `true` for it alone; it names no menu and no branch, and `allowed`
 and `secrets_shown` are every menu.
 
+**Selections** (SPEC §6.9) narrow what a read of an allowed menu returns; the crate makes them
+on the records it has parsed, and nothing of them goes on the command line. `select_fields`
+names the fields the policy reads: each is one of the menu's `ordinary_fields` or
+`secret_fields`, or `comment`, the record's comment. Every other field is removed from each
+record, not replaced by a marker; the flags are kept, and the comment only when the selection
+names `comment`. A secret field in it is redacted unless the policy shows secrets for the menu.
+`select_records` keeps the records whose `field`, one of the menu's `ordinary_fields`, equals one
+of `values`, compared with the bytes the device wrote; one value is equality, and a record
+without the field is not kept. A selection that keeps no record gives `Reply::Records` with no
+records. Called again for the same menu, `select_fields` adds to the fields, and a record is kept
+when it meets every `select_records`. The order is fixed: parse, keep the selected records,
+remove the fields outside the selection, redact — in replies and in the records an error
+carries alike. The bound on output applies to the whole output the device sends. The open
+policy and `deny_all` have no selections: `selected_fields` is `None` and `selected_records`
+empty for every menu.
+
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
 filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow — each logged as
-`request_refused` — and otherwise an `Authorized` (§5) holding the menu's command and whether its
-secrets are shown. It is the only way to obtain a command for a menu.
+`request_refused` — and otherwise an `Authorized` (§5) holding the menu's command, whether its
+secrets are shown, and what the policy selects in it. It is the only way to obtain a command for a menu.
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
 `  not covered, under the floor: /system/backup`, `shows secrets: in no menu` or
-`shows secrets: /radius`. The open policy writes `access: read-only`, `open policy: all_free`,
+`shows secrets: /radius`, then per menu its selections:
+`selects fields: /ip/address: address, interface` and
+`selects records: /ip/address: interface = "ether1"` or
+`selects records: /ip/address: interface is one of "ether1", "ether2"` — a value in quotes, its
+control characters escaped; an empty list is written `nothing`. The open policy writes `access: read-only`, `open policy: all_free`,
 `allows: every catalogued menu, the floor menus included` and `shows secrets: in every menu`.
 
 ---
@@ -442,8 +487,8 @@ impl Facts {
   5. anything else on standard error → `Protocol`;
   6. an exit status other than 0 → `Protocol`, naming the status: never records, never
      `Reply::Absent`;
-  7. the menu's form, parsed → `Reply::Records`, redacted; or `Protocol` with the records that
-     were complete before the failure.
+  7. the menu's form, parsed → `Reply::Records`, selected (§2) and redacted; or `Protocol` with
+     the records that were complete before the failure.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -737,6 +782,9 @@ pub enum PolicyError {
     AccessNotImplemented(Access),
     FloorMenuNamed(Menu),
     SecretsForMenuNotAllowed(Menu),
+    SelectionForMenuNotAllowed(Menu),
+    UnknownField(Menu, &'static str),              // the field a selection names
+    RecordSelectionOnSecretField(Menu, &'static str),
     RefusedByFloor(Menu),
     NotAllowed(Menu),
     OutputOfAnotherCommand(Menu), // a read handed the output of another command

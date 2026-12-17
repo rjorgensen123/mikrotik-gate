@@ -10,7 +10,8 @@
 //! After that, every [`Request`] goes to the policy first: [`Policy::authorize`] either
 //! refuses it, before the transport is touched, or returns an [`Authorized`] request
 //! holding the one command the crate built for the menu. What comes back is read by
-//! [`Authorized::read`] — the strict parser, then redaction under the policy — into a
+//! [`Authorized::read`] — the strict parser, the policy's selections, then redaction under
+//! the policy — into a
 //! [`Reply`], or an error that carries nothing the parser did not accept but the masked
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
@@ -20,7 +21,7 @@ use crate::error::{
     DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
 };
 use crate::parse::{self, RawRecord};
-use crate::policy::Policy;
+use crate::policy::{Policy, Selection};
 use crate::reply::{Record, Records, Reply};
 use crate::transport::{
     Command, ExtraAlgorithm, HostKey, MAX_OUTPUT_BYTES, Output, OutputEnd, Transport,
@@ -72,8 +73,9 @@ impl Facts {
     }
 }
 
-/// A read operation. There is one: list every record of the menu, with every field. The
-/// type cannot express anything else — no write, no argument:
+/// A read operation. There is one: list every record of the menu, with every field the
+/// device gives; a filter's selections then narrow what is returned. The type cannot express
+/// anything else — no write, no argument:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -81,7 +83,7 @@ impl Facts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Operation {
-    /// List every record in the menu, with every field.
+    /// List every record in the menu, with every field the device gives.
     List,
 }
 
@@ -115,8 +117,8 @@ impl Request {
     }
 }
 
-/// A request the policy has allowed: the menu, whether its secrets are shown, and the
-/// one command the crate built for it. [`Policy::authorize`] is the only way to obtain
+/// A request the policy has allowed: the menu, whether its secrets are shown, what the
+/// policy selects in it, and the one command the crate built for it. [`Policy::authorize`] is the only way to obtain
 /// one, so a command for a menu exists only once the policy has said yes; it cannot be
 /// built outside the crate:
 ///
@@ -129,15 +131,22 @@ pub struct Authorized {
     menu: Menu,
     show_secrets: bool,
     command: Command,
+    selection: Selection,
 }
 
 impl Authorized {
     /// Called by [`Policy::authorize`] once the policy has allowed `menu`.
-    pub(crate) fn new(menu: Menu, show_secrets: bool, command: Command) -> Authorized {
+    pub(crate) fn new(
+        menu: Menu,
+        show_secrets: bool,
+        command: Command,
+        selection: Selection,
+    ) -> Authorized {
         Authorized {
             menu,
             show_secrets,
             command,
+            selection,
         }
     }
 
@@ -157,7 +166,9 @@ impl Authorized {
     }
 
     /// Read what the device wrote in answer to [`command`](Self::command): through the
-    /// strict parser, redacted under the policy. In order:
+    /// strict parser, then the policy's selections — the records it keeps, then the fields
+    /// it reads — then redacted under the policy, in replies and in the records an error
+    /// carries alike. In order:
     ///
     /// 0. an output bound to another command than [`command`](Self::command) is refused,
     ///    before anything of it is read, as [`PolicyError::OutputOfAnotherCommand`] with
@@ -186,17 +197,18 @@ impl Authorized {
         if output.command != self.command {
             return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
         }
-        let reply = interpret(menu, output, self.show_secrets).inspect_err(|e| {
-            if let GateError::Protocol(p) = e {
-                tracing::debug!(
-                    event = "reply_not_understood",
-                    menu = %menu,
-                    detail = %p.detail,
-                    shape = p.shape.as_deref().unwrap_or(""),
-                    "the device's output could not be read; the shape holds no values"
-                );
-            }
-        })?;
+        let reply =
+            interpret(menu, output, self.show_secrets, &self.selection).inspect_err(|e| {
+                if let GateError::Protocol(p) = e {
+                    tracing::debug!(
+                        event = "reply_not_understood",
+                        menu = %menu,
+                        detail = %p.detail,
+                        shape = p.shape.as_deref().unwrap_or(""),
+                        "the device's output could not be read; the shape holds no values"
+                    );
+                }
+            })?;
         match &reply {
             Reply::Absent(_) => {
                 tracing::info!(event = "menu_absent", menu = %menu, "the menu is absent on the device");
@@ -335,8 +347,17 @@ fn whole(len: usize) -> Option<Dropped> {
     (len > 0).then_some(Dropped { at: 0, len })
 }
 
-fn redact_all(menu: Menu, raw: Vec<RawRecord>, show_secrets: bool) -> Vec<Record> {
-    raw.into_iter()
+/// The records `raw` gives under `selection` (SPEC §6.9), redacted for `menu`: the
+/// records it keeps, narrowed to the fields it reads, then redacted.
+fn redact_all(
+    menu: Menu,
+    raw: Vec<RawRecord>,
+    show_secrets: bool,
+    selection: &Selection,
+) -> Vec<Record> {
+    selection
+        .apply(raw)
+        .into_iter()
         .map(|r| Record::redacted(menu, r, show_secrets))
         .collect()
 }
@@ -363,12 +384,14 @@ enum Selected<'a> {
 /// The steps the version read and a request's read share, in order: how the output
 /// ended, the bound on output, standard output or standard error, the console's error
 /// lines, and an exit status other than 0. `menu` is `None` for the version read; with a menu, a timeout carries the
-/// complete records of what had arrived (list form only), redacted under `show_secrets`.
-fn select(
-    output: &Output,
+/// complete records of what had arrived (list form only), selected under `selection` and
+/// redacted under `show_secrets`.
+fn select<'a>(
+    output: &'a Output,
     menu: Option<Menu>,
     show_secrets: bool,
-) -> Result<Selected<'_>, GateError> {
+    selection: &Selection,
+) -> Result<Selected<'a>, GateError> {
     let total = output.stdout.len() + output.stderr.len();
     match output.end {
         OutputEnd::Complete => {}
@@ -376,7 +399,7 @@ fn select(
             let (records, at) = match menu {
                 Some(menu) if menu.shape() == Shape::List && output.stderr.is_empty() => {
                     let (raw, at) = parse::parse_list_prefix(&output.stdout);
-                    (redact_all(menu, raw, show_secrets), at)
+                    (redact_all(menu, raw, show_secrets, selection), at)
                 }
                 _ => (Vec::new(), 0),
             };
@@ -473,7 +496,7 @@ fn read_version(command: &Command, output: Output) -> Result<String, GateError> 
         )));
     }
     let total = output.stdout.len() + output.stderr.len();
-    let text = match select(&output, None, false)? {
+    let text = match select(&output, None, false, &Selection::default())? {
         Selected::Form(text) => text,
         Selected::Message(message) => return Err(device_error(None, message)),
     };
@@ -515,8 +538,13 @@ fn read_version(command: &Command, output: Output) -> Result<String, GateError> 
 
 /// A request's output, read through the parser and redacted: a reply, or an error that
 /// carries only what the parser accepted.
-fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, GateError> {
-    let text = match select(&output, Some(menu), show_secrets)? {
+fn interpret(
+    menu: Menu,
+    output: Output,
+    show_secrets: bool,
+    selection: &Selection,
+) -> Result<Reply, GateError> {
+    let text = match select(&output, Some(menu), show_secrets, selection)? {
         Selected::Form(text) => text,
         Selected::Message(message) => {
             let absent = message
@@ -536,7 +564,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
     match parsed {
         Ok(parsed) => Ok(Reply::Records(Records::new(
             menu,
-            redact_all(menu, parsed.records, show_secrets),
+            redact_all(menu, parsed.records, show_secrets, selection),
             parsed.legend,
         ))),
         Err(failure) => {
@@ -559,7 +587,7 @@ fn interpret(menu: Menu, output: Output, show_secrets: bool) -> Result<Reply, Ga
                 GateError::Protocol(ProtocolError {
                     menu: Some(menu),
                     detail: failure.reason.to_string(),
-                    records: redact_all(menu, failure.accepted, show_secrets),
+                    records: redact_all(menu, failure.accepted, show_secrets, selection),
                     dropped: Some(Dropped {
                         at: failure.at,
                         len: text.len() - failure.at,

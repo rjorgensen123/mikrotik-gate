@@ -181,3 +181,27 @@ fn redaction_reaches_the_records_an_error_carries() {
         other => panic!("expected a timeout, got {other:?}"),
     }
 }
+
+/// CONSTRUCTED `/log print detail without-paging`: `message` is free text, on the sensitive
+/// list, and redacted unless the policy shows secrets for `/log`.
+#[test]
+fn the_log_message_is_redacted_unless_shown() {
+    let log =
+        " 0   time=2026-12-01 10:00:00 topics=system,info message=\"user admin logged in\" \r\n";
+    let reply = read(&allowing(&[Menu::Log]), Menu::Log, out(log)).unwrap();
+    let record = &reply.rows()[0];
+    assert!(record.get("message").unwrap().is_redacted());
+    assert_eq!(record.text("topics"), Some("system,info"));
+    assert!(!format!("{reply:?}").contains("logged in"));
+
+    let shown = Policy::builder(Access::ReadOnly)
+        .allow(Menu::Log)
+        .show_secrets(Menu::Log)
+        .build()
+        .unwrap();
+    let reply = read(&shown, Menu::Log, out(log)).unwrap();
+    assert_eq!(
+        reply.rows()[0].text("message"),
+        Some("user admin logged in")
+    );
+}
