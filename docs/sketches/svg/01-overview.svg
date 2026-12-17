@@ -1,18 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="858" viewBox="0 0 1400 858">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="968" viewBox="0 0 1400 968">
 <defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
 <rect width="100%" height="100%" fill="#FFFFFF"/>
 <rect x="330.0" y="60.0" width="650.0" height="190.0" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
 <text x="344.0" y="84.0" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">mikrotik-gate</tspan></text>
-<polyline points="845.0,186.0 845.0,706.8" fill="none" stroke="#444444" stroke-width="1.8"/>
-<polyline points="350.0,706.8 227.6,706.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="845.0,706.8 770.0,706.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="350.0,618.6 227.6,618.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="845.0,618.6 770.0,618.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="350.0,530.4 227.6,530.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="845.0,530.4 770.0,530.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="350.0,442.1 227.6,442.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="845.0,442.1 770.0,442.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="350.0,332.1 227.6,332.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,186.0 845.0,816.2" fill="none" stroke="#444444" stroke-width="1.8"/>
+<polyline points="350.0,816.2 227.6,816.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,816.2 770.0,816.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="350.0,639.8 227.6,639.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,639.8 770.0,639.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="350.0,551.6 227.6,551.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,551.6 770.0,551.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="350.0,728.0 227.6,728.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,728.0 770.0,728.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="350.0,463.3 227.6,463.3" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="845.0,463.3 770.0,463.3" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="350.0,342.7 227.6,342.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="495.0,186.0 495.0,300.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="1120.0,172.0 945.0,172.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="1290.0,360.0 1290.0,186.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
@@ -20,16 +22,17 @@
 <polyline points="945.0,130.0 1120.0,130.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="640.0,130.0 745.0,130.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="227.6,130.0 350.0,130.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<rect x="22.4" y="100.0" width="205.2" height="640.0" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<rect x="22.4" y="100.0" width="205.2" height="748.3" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
 <rect x="350.0" y="100.0" width="290.0" height="86.0" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="745.0" y="100.0" width="200.0" height="86.0" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="1120.0" y="100.0" width="240.0" height="86.0" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="2.5"/>
 <rect x="1120.0" y="360.0" width="240.0" height="64.2" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="2.5"/>
-<rect x="350.0" y="300.0" width="290.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
-<rect x="350.0" y="410.0" width="420.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
-<rect x="350.0" y="498.2" width="420.0" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
-<rect x="350.0" y="586.5" width="420.0" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
-<rect x="350.0" y="674.7" width="420.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="350.0" y="300.0" width="420.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="350.0" y="431.2" width="420.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="350.0" y="519.4" width="420.0" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="350.0" y="607.7" width="420.0" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<rect x="350.0" y="695.9" width="420.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="350.0" y="784.1" width="420.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
 <text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">1. Overview</tspan></text>
 <text x="125.0" y="128.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Consumer program</tspan></text>
 <text x="125.0" y="149.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">states its policy</tspan></text>
@@ -52,27 +55,30 @@
 <text x="1032.0" y="117.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate built</tspan></text>
 <rect x="1261.9" y="260.8" width="56.2" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
 <text x="1290.0" y="279.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">output</tspan></text>
-<text x="495.0" y="328.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
-<text x="495.0" y="349.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
-<text x="560.0" y="438.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Reply</tspan></text>
-<text x="560.0" y="459.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">records</tspan></text>
-<text x="560.0" y="527.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Absent</tspan></text>
-<text x="560.0" y="548.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no such menu</tspan></text>
-<text x="560.0" y="615.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">For an action</tspan></text>
-<text x="560.0" y="636.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">what the device did</tspan></text>
-<text x="560.0" y="703.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Error</tspan></text>
-<text x="560.0" y="724.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">policy, transport, device, protocol or timeout</tspan></text>
-<text x="30.0" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
-<rect x="115.8" y="780.0" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
-<text x="147.8" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
-<rect x="279.4" y="780.0" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<text x="311.4" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
-<rect x="407.5" y="780.0" width="24" height="18" rx="4" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
-<text x="439.5" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
-<rect x="685.6" y="780.0" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
-<text x="717.6" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
-<rect x="951.6" y="780.0" width="24" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
-<text x="983.6" y="794.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">absent, unknown, or one of several outcomes</tspan></text>
-<rect x="115.8" y="810.0" width="24" height="18" rx="4" fill="#FFFFFF" stroke="#333333" stroke-width="2"/>
-<text x="147.8" y="824.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">outside the crate</tspan></text>
+<text x="560.0" y="328.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
+<text x="560.0" y="349.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">by the floor, by the policy, or for its level</tspan></text>
+<text x="560.0" y="371.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<text x="560.0" y="460.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Reply</tspan></text>
+<text x="560.0" y="481.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">records</tspan></text>
+<text x="560.0" y="548.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Absent</tspan></text>
+<text x="560.0" y="569.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no such menu</tspan></text>
+<text x="560.0" y="636.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">For an action</tspan></text>
+<text x="560.0" y="657.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">what the device did</tspan></text>
+<text x="560.0" y="724.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A stream</tspan></text>
+<text x="560.0" y="745.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">records as they come, until a bound ends it</tspan></text>
+<text x="560.0" y="812.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Error</tspan></text>
+<text x="560.0" y="834.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">policy, transport, device, protocol or timeout</tspan></text>
+<text x="30.0" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
+<rect x="115.8" y="889.4" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<text x="147.8" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
+<rect x="279.4" y="889.4" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<text x="311.4" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
+<rect x="407.5" y="889.4" width="24" height="18" rx="4" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<text x="439.5" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
+<rect x="685.6" y="889.4" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="717.6" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+<rect x="951.6" y="889.4" width="24" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="983.6" y="903.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">absent, unknown, or one of several outcomes</tspan></text>
+<rect x="115.8" y="919.4" width="24" height="18" rx="4" fill="#FFFFFF" stroke="#333333" stroke-width="2"/>
+<text x="147.8" y="933.4" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">outside the crate</tspan></text>
 </svg>

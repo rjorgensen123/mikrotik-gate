@@ -1,23 +1,79 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1319" viewBox="0 0 1400 1319">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1419" viewBox="0 0 1400 1419">
 <defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
 <rect width="100%" height="100%" fill="#FFFFFF"/>
+<polyline points="700.0,179.2 700.0,229.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="813.0,250.8 1000.0,250.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,272.4 700.0,322.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="604.2,344.0 460.0,344.0 460.0,425.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="795.8,344.0 1050.0,344.0 1050.0,425.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="351.6,447.2 130.0,447.2 130.0,598.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="460.0,468.8 460.0,598.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="568.4,447.2 770.0,447.2 770.0,598.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1050.0,468.8 1050.0,598.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="1182.0,447.2 1222.0,447.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="570.6" y="115.0" width="258.8" height="64.2" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<polygon points="587.0,250.8 605.0,229.2 795.0,229.2 813.0,250.8 795.0,272.4 605.0,272.4" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="1000.0" y="197.5" width="340.0" height="106.6" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<polygon points="604.2,344.0 622.2,322.4 777.8,322.4 795.8,344.0 777.8,365.6 622.2,365.6" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<polygon points="351.6,447.2 369.6,425.6 550.4,425.6 568.4,447.2 550.4,468.8 369.6,468.8" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<polygon points="918.0,447.2 936.0,425.6 1164.0,425.6 1182.0,447.2 1164.0,468.8 936.0,468.8" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="1222.0" y="404.5" width="160.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="22.0" y="598.7" width="216.2" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="346.0" y="598.7" width="228.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="600.0" y="598.7" width="340.0" height="85.4" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="953.0" y="598.7" width="194.0" height="85.4" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">3. Filters and the open policy</tspan></text>
+<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">What the policy decides for a request</tspan></text>
+<text x="700.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Request</tspan></text>
+<text x="700.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">catalogue entry + operation</tspan></text>
+<text x="700.0" y="258.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The write call?</tspan></text>
+<rect x="888.0" y="238.6" width="34.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="905.0" y="257.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes</tspan></text>
+<text x="1170.0" y="226.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The write call, by its level first</tspan></text>
+<text x="1170.0" y="247.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only: refused for its level;</tspan></text>
+<text x="1170.0" y="268.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level: not implemented yet;</tspan></text>
+<text x="1170.0" y="289.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent (sketch 6)</tspan></text>
+<rect x="687.0" y="285.2" width="26.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="700.0" y="303.7" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no</tspan></text>
+<text x="700.0" y="351.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Which policy?</tspan></text>
+<rect x="432.2" y="372.4" width="55.6" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="460.0" y="391.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a filter</tspan></text>
+<rect x="911.3" y="331.8" width="77.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="950.0" y="350.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">all_free</tspan></text>
+<text x="460.0" y="454.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The filter judges</tspan></text>
+<text x="1050.0" y="454.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">An action at read-only?</tspan></text>
+<rect x="1185.0" y="416.0" width="34.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1202.0" y="434.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes</tspan></text>
+<text x="1302.0" y="433.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused for</tspan></text>
+<text x="1302.0" y="454.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">its level</tspan></text>
+<text x="1302.0" y="475.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<rect x="32.4" y="513.5" width="195.3" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="130.0" y="532.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the menu or the operation</tspan></text>
+<text x="130.0" y="550.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">is under the floor</tspan></text>
+<rect x="355.0" y="504.3" width="210.0" height="61.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="460.0" y="522.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">not allowed by the filter;</tspan></text>
+<text x="460.0" y="541.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a read-only filter cannot</tspan></text>
+<text x="460.0" y="559.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">allow an action</tspan></text>
+<rect x="706.8" y="513.5" width="126.5" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="770.0" y="532.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">allowed, and not</tspan></text>
+<text x="770.0" y="550.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">under the floor</tspan></text>
+<rect x="1037.0" y="521.8" width="26.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="1050.0" y="540.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no</tspan></text>
+<text x="130.0" y="627.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused by the floor</tspan></text>
+<text x="130.0" y="648.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<text x="460.0" y="627.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused by the policy</tspan></text>
+<text x="460.0" y="648.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<text x="770.0" y="627.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Sent</tspan></text>
+<text x="770.0" y="648.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reply: selections applied, secrets</tspan></text>
+<text x="770.0" y="669.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">redacted unless shown for this menu</tspan></text>
+<text x="1050.0" y="627.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Sent</tspan></text>
+<text x="1050.0" y="648.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reply: no selections,</tspan></text>
+<text x="1050.0" y="669.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no field redacted</tspan></text>
+<g transform="translate(0,100)">
 <rect x="30.0" y="695.8" width="470.0" height="321.7" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
 <text x="44.0" y="719.8" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Lifted by </tspan><tspan font-family="DejaVu Sans Mono">all_free</tspan><tspan font-family="DejaVu Sans" font-weight="bold">: the access</tspan></text>
 <rect x="540.0" y="695.8" width="830.0" height="535.3" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
 <text x="554.0" y="719.8" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Still holds under </tspan><tspan font-family="DejaVu Sans Mono">all_free</tspan><tspan font-family="DejaVu Sans" font-weight="bold">: the form</tspan></text>
-<polyline points="648.4,353.9 920.0,353.9 920.0,505.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="540.0,375.5 540.0,505.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="431.6,353.9 190.0,353.9 190.0,505.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="795.8,250.8 1255.0,250.8 1255.0,505.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="604.2,250.8 540.0,250.8 540.0,332.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="700.0,179.2 700.0,229.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<rect x="570.6" y="115.0" width="258.8" height="64.2" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
-<polygon points="604.2,250.8 622.2,229.2 777.8,229.2 795.8,250.8 777.8,272.4 622.2,272.4" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
-<polygon points="431.6,353.9 449.6,332.4 630.4,332.4 648.4,353.9 630.4,375.5 449.6,375.5" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
-<rect x="81.9" y="505.5" width="216.2" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
-<rect x="426.4" y="505.5" width="227.2" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
-<rect x="724.2" y="505.5" width="391.6" height="85.4" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
-<rect x="1158.3" y="505.5" width="193.3" height="85.4" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
 <rect x="50.0" y="740.8" width="430.0" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="50.0" y="798.0" width="430.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="50.0" y="876.2" width="430.0" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
@@ -29,53 +85,24 @@
 <rect x="560.0" y="1053.8" width="790.0" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="560.0" y="1110.9" width="790.0" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="560.0" y="1168.0" width="790.0" height="43.1" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">3. Filters and the open policy</tspan></text>
-<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">What the policy decides for a request</tspan></text>
-<text x="700.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Request</tspan></text>
-<text x="700.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">catalogue entry + operation</tspan></text>
-<text x="700.0" y="258.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Which policy?</tspan></text>
-<text x="540.0" y="361.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The filter judges</tspan></text>
-<text x="190.0" y="534.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused by the floor</tspan></text>
-<text x="190.0" y="555.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
-<text x="540.0" y="534.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused by the policy</tspan></text>
-<text x="540.0" y="555.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
-<text x="920.0" y="534.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Sent</tspan></text>
-<text x="920.0" y="555.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reply: selections applied,</tspan></text>
-<text x="920.0" y="576.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">secrets redacted unless shown for this menu</tspan></text>
-<text x="1255.0" y="534.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Sent</tspan></text>
-<text x="1255.0" y="555.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reply: no selections,</tspan></text>
-<text x="1255.0" y="576.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no field redacted</tspan></text>
-<rect x="512.2" y="279.3" width="55.6" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
-<text x="540.0" y="297.9" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a filter</tspan></text>
-<rect x="961.3" y="238.6" width="77.4" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
-<text x="1000.0" y="257.1" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">all_free</tspan></text>
-<rect x="92.4" y="429.0" width="195.3" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
-<text x="190.0" y="447.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the menu or the operation</tspan></text>
-<text x="190.0" y="466.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">is under the floor</tspan></text>
-<rect x="494.2" y="429.0" width="91.6" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
-<text x="540.0" y="447.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">not allowed</tspan></text>
-<text x="540.0" y="466.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">by the filter</tspan></text>
-<rect x="856.8" y="429.0" width="126.5" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
-<text x="920.0" y="447.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">allowed, and not</tspan></text>
-<text x="920.0" y="466.0" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">under the floor</tspan></text>
 <text x="30.0" y="670.8" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">What </tspan><tspan font-family="DejaVu Sans Mono">all_free</tspan><tspan font-family="DejaVu Sans" font-weight="bold"> lifts, and what still holds</tspan></text>
 <text x="265.0" y="769.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">Default-deny</tspan></text>
 <text x="265.0" y="826.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The floor, for what the catalogue offers:</tspan></text>
 <text x="265.0" y="847.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">floor menus and floor operations</tspan></text>
 <text x="265.0" y="905.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">Redaction of secret fields</tspan></text>
-<text x="265.0" y="962.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">For writing: the write floor, and the</tspan></text>
-<text x="265.0" y="983.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">dead-man restore as a requirement</tspan></text>
+<text x="265.0" y="962.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">When writing is built: the write floor,</tspan></text>
+<text x="265.0" y="983.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and the dead-man restore as a requirement</tspan></text>
 <text x="955.0" y="769.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The access level: read-only runs what the catalogue offers</tspan></text>
 <text x="955.0" y="790.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">at read-only, the writing level runs everything</tspan></text>
 <text x="955.0" y="847.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The typed request: catalogue entries and operations,</tspan></text>
 <text x="955.0" y="869.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">checked values in the places the catalogue defines</tspan></text>
 <text x="955.0" y="926.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">What the catalogue does not offer stays inexpressible:</tspan></text>
 <text x="955.0" y="947.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">import, undo, show-sensitive, file arguments, file transfer</tspan></text>
-<text x="955.0" y="1004.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The strict parser and the bound on output,</tspan></text>
-<text x="955.0" y="1025.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a read takes only its own command's output</tspan></text>
+<text x="955.0" y="1004.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The strict parser, the bound on output and the</tspan></text>
+<text x="955.0" y="1025.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">bounds the crate sets; a read takes only its own output</tspan></text>
 <text x="955.0" y="1082.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The masking of device text in errors</tspan></text>
 <text x="955.0" y="1139.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">What the device account itself withholds</tspan></text>
-<text x="955.0" y="1196.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">For writing: the value form and the flow of a change</tspan></text>
+<text x="955.0" y="1196.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">When writing is built: the value form and the flow of a change</tspan></text>
 <text x="30.0" y="1285.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
 <rect x="115.8" y="1271.2" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
 <text x="147.8" y="1285.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
@@ -87,4 +114,5 @@
 <text x="575.3" y="1285.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
 <rect x="821.4" y="1271.2" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
 <text x="853.4" y="1285.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+</g>
 </svg>

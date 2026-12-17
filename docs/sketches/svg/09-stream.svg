@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1420" viewBox="0 0 1400 1420">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<polyline points="480.0,157.7 410.0,157.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,200.4 700.0,250.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="812.9,271.9 1070.0,271.9" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,293.5 700.0,353.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,417.7 700.0,467.7" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,531.9 700.0,581.9" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="809.2,603.4 1060.0,603.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,625.0 700.0,685.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,749.2 700.0,799.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="480.0,831.3 300.0,831.3 300.0,499.8 440.0,499.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,1077.1 700.0,1127.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,1191.3 700.0,1241.3" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="60.0" y="115.0" width="350.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="480.0" y="115.0" width="440.0" height="85.4" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<polygon points="587.1,271.9 605.1,250.4 794.9,250.4 812.9,271.9 794.9,293.5 605.1,293.5" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="1070.0" y="239.8" width="220.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="60.0" y="245.4" width="440.0" height="53.0" rx="4" fill="#FFFBEA" stroke="#9C8A4A" stroke-width="1.5"/>
+<rect x="460.0" y="353.5" width="480.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="970.0" y="359.1" width="400.0" height="53.0" rx="4" fill="#FFFBEA" stroke="#9C8A4A" stroke-width="1.5"/>
+<rect x="440.0" y="467.7" width="520.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polygon points="590.8,603.4 608.8,581.9 791.2,581.9 809.2,603.4 791.2,625.0 608.8,625.0" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="1060.0" y="560.7" width="310.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="480.0" y="685.0" width="440.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="480.0" y="799.2" width="440.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<rect x="390.0" y="949.4" width="620.0" height="127.7" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="520.0" y="1127.1" width="360.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="930.0" y="1132.7" width="400.0" height="53.0" rx="4" fill="#FFFBEA" stroke="#9C8A4A" stroke-width="1.5"/>
+<rect x="540.0" y="1241.3" width="320.0" height="64.2" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">9. A stream from open to end</tspan></text>
+<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Records as they come</tspan></text>
+<text x="235.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The wrong call</tspan></text>
+<text x="235.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a stream through the request call,</tspan></text>
+<text x="235.0" y="186.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">or the reverse: nothing sent</tspan></text>
+<text x="700.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Consumer: a stream</tspan></text>
+<text x="700.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">catalogue entry + its stream operation,</tspan></text>
+<text x="700.0" y="186.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">such as </tspan><tspan font-family="DejaVu Sans Mono">log print follow</tspan></text>
+<text x="700.0" y="279.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The policy judges</tspan></text>
+<rect x="896.0" y="259.7" width="68.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="930.0" y="278.2" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused</tspan></text>
+<text x="1180.0" y="268.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
+<text x="1180.0" y="289.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<text x="280.0" y="267.4" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">It reads only, at read-only; a filter allows it by name,</tspan></text>
+<text x="280.0" y="285.9" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no named filter includes it, the open policy allows it</tspan></text>
+<rect x="668.1" y="311.3" width="63.9" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="700.0" y="329.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">allowed</tspan></text>
+<text x="700.0" y="382.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The crate opens a channel of its own</tspan></text>
+<text x="700.0" y="403.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and sends the stream's command</tspan></text>
+<text x="1170.0" y="381.1" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">One stream at a time: while it is open, it holds</tspan></text>
+<text x="1170.0" y="399.6" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the session, and nothing else is sent</tspan></text>
+<text x="700.0" y="496.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A record is whole</tspan></text>
+<text x="700.0" y="517.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">when the next has begun, or the command ended</tspan></text>
+<text x="700.0" y="610.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The strict parser</tspan></text>
+<rect x="878.0" y="591.2" width="124.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="940.0" y="609.7" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">cannot read it</tspan></text>
+<text x="1215.0" y="589.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The stream ends with an error</tspan></text>
+<text x="1215.0" y="610.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and the crate closes the channel</tspan></text>
+<text x="1215.0" y="631.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">so the device stops</tspan></text>
+<rect x="667.6" y="642.8" width="64.8" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="700.0" y="661.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">reads it</tspan></text>
+<text x="700.0" y="713.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Selected and redacted</tspan></text>
+<text x="700.0" y="734.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">under the policy, as a reply's record</tspan></text>
+<text x="700.0" y="828.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Handed to the consumer</tspan></text>
+<text x="700.0" y="849.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing unparsed is ever handed over</tspan></text>
+<rect x="249.0" y="653.3" width="102.0" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="300.0" y="671.8" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the next record,</tspan></text>
+<text x="300.0" y="690.3" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">until it ends</tspan></text>
+<text x="30.0" y="924.4" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">How it ends</tspan></text>
+<text x="700.0" y="978.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">It ends at the first of</tspan></text>
+<text x="700.0" y="999.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a duration: 1 to 3600 seconds, 60 by default;</tspan></text>
+<text x="700.0" y="1020.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a number of records: 1 to 10000, 1000 by default;</tspan></text>
+<text x="700.0" y="1041.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the bound on output; the session's time limit;</tspan></text>
+<text x="700.0" y="1062.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer closing it, at any record</tspan></text>
+<text x="700.0" y="1155.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The crate closes the channel</tspan></text>
+<text x="700.0" y="1177.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">so the device stops</tspan></text>
+<text x="1130.0" y="1154.7" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">The stream's channel is closed before</tspan></text>
+<text x="1130.0" y="1173.2" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the next command's is opened</tspan></text>
+<text x="700.0" y="1270.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The end</tspan></text>
+<text x="700.0" y="1291.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">says which bound ended it</tspan></text>
+<text x="30.0" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Colours:</tspan></text>
+<rect x="115.8" y="1343.0" width="24" height="18" rx="4" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<text x="147.8" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the consumer</tspan></text>
+<rect x="279.4" y="1343.0" width="24" height="18" rx="4" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<text x="311.4" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the crate</tspan></text>
+<polygon points="407.5,1352.0 412.5,1343.0 426.5,1343.0 431.5,1352.0 426.5,1361.0 412.5,1361.0" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<text x="439.5" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a decision</tspan></text>
+<rect x="543.3" y="1343.0" width="24" height="18" rx="4" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<text x="575.3" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
+<rect x="821.4" y="1343.0" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
+<text x="853.4" y="1357.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+<rect x="115.8" y="1373.0" width="24" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="2"/>
+<text x="147.8" y="1387.0" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">absent, unknown, or one of several outcomes</tspan></text>
+</svg>

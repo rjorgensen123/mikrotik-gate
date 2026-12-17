@@ -1,6 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1849" viewBox="0 0 1400 1849">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="2109" viewBox="0 0 1400 2109">
 <defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
 <rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">6. One write from start to end</tspan></text>
+<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The write call, until the write path is built</tspan></text>
+<polyline points="340.0,147.1 480.0,147.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="760.0,147.1 1000.0,147.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="620.0,179.2 620.0,229.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="60.0" y="115.0" width="280.0" height="64.2" rx="8" fill="#EEE6F8" stroke="#6A4C9C" stroke-width="2"/>
+<polygon points="480.0,147.1 498.0,115.0 742.0,115.0 760.0,147.1 742.0,179.2 498.0,179.2" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
+<rect x="1000.0" y="104.4" width="340.0" height="85.4" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<rect x="510.0" y="229.2" width="220.0" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
+<text x="200.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The write call</tspan></text>
+<text x="200.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the menu it would change</tspan></text>
+<text x="620.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">A policy at the</tspan></text>
+<text x="620.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level?</tspan></text>
+<text x="1170.0" y="133.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Not implemented yet</tspan></text>
+<text x="1170.0" y="154.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">one plain error, nothing sent;</tspan></text>
+<text x="1170.0" y="175.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no other rule or check applied</tspan></text>
+<text x="620.0" y="258.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused for its level</tspan></text>
+<text x="620.0" y="279.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nothing sent</tspan></text>
+<rect x="815.0" y="125.6" width="130.0" height="43.0" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="880.0" y="144.2" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">yes: a filter or</tspan></text>
+<text x="880.0" y="162.6" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the open policy</tspan></text>
+<rect x="573.0" y="192.0" width="94.0" height="24.5" fill="#FFFFFF" fill-opacity="0.95"/>
+<text x="620.0" y="210.5" font-size="14" text-anchor="middle" fill="#333333" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">no: read-only</tspan></text>
+<g transform="translate(0,260)">
 <polyline points="430.0,1607.0 430.0,1697.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="130.0,1607.0 130.0,1697.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
 <polyline points="130.0,1607.0 430.0,1607.0" fill="none" stroke="#444444" stroke-width="1.8"/>
@@ -46,8 +70,7 @@
 <polygon points="94.6,1555.4 112.6,1533.8 387.4,1533.8 405.4,1555.4 387.4,1577.0 112.6,1577.0" fill="#FFF3D6" stroke="#A8741A" stroke-width="2"/>
 <rect x="63.6" y="1697.0" width="132.8" height="64.2" rx="8" fill="#FBE4E2" stroke="#B3261E" stroke-width="2"/>
 <rect x="324.0" y="1697.0" width="212.0" height="64.2" rx="8" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
-<text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">6. One write from start to end</tspan></text>
-<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The flow of one change</tspan></text>
+<text x="30.0" y="90.0" font-size="20" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">When the write path is built: the flow of one change</tspan></text>
 <text x="640.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Step 1: Compute and judge</tspan></text>
 <text x="640.0" y="164.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">the change is a typed value, the policy judges it</tspan></text>
 <text x="170.0" y="143.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Refused</tspan></text>
@@ -129,4 +152,5 @@
 <text x="575.3" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">refused, not sent, or an error</tspan></text>
 <rect x="821.4" y="1801.2" width="24" height="18" rx="4" fill="#E3F3E5" stroke="#2E7D32" stroke-width="2"/>
 <text x="853.4" y="1815.2" font-size="15" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">sent, and what comes back</tspan></text>
+</g>
 </svg>

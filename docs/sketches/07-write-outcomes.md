@@ -1,6 +1,8 @@
 # 7. The outcomes of a write
 
-A write ends in one of these outcomes, told apart without reading text (WRITE §8).
+A write, once the write path is built, ends in one of these outcomes, told apart without reading
+text (WRITE §8). Until then, the one write call answers that writing is not implemented yet
+([sketch 6](06-write.md), WRITE §0).
 
 ![The outcomes of a write](07-write-outcomes.png)
 

@@ -1,42 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1001" viewBox="0 0 1400 1001">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1044" viewBox="0 0 1400 1044">
 <defs><marker id="head" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>
 <rect width="100%" height="100%" fill="#FFFFFF"/>
-<rect x="20.0" y="244.2" width="1172.1" height="727.2" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
+<rect x="20.0" y="244.2" width="1270.0" height="769.6" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
 <text x="34.0" y="268.2" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">Filters: the floor holds, secrets redacted unless shown</tspan></text>
 <rect x="920.0" y="80.0" width="380.0" height="129.2" rx="12" fill="#F7F8FA" stroke="#8A96A3" stroke-width="1.5" stroke-dasharray="8 5"/>
 <text x="934.0" y="104.0" font-size="17" text-anchor="start" fill="#3A4652" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">The open policy</tspan></text>
 <polyline points="1000.0,289.2 1000.0,189.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="850.0,404.6 850.0,374.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="700.0,541.1 700.0,511.1" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="550.0,656.4 550.0,626.4" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="400.0,771.8 400.0,741.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<polyline points="250.0,887.2 250.0,857.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
-<rect x="40.0" y="887.2" width="340.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<rect x="190.0" y="771.8" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<rect x="340.0" y="656.4" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<rect x="490.0" y="541.1" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<rect x="640.0" y="404.6" width="490.4" height="106.5" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
-<rect x="790.0" y="289.2" width="382.1" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<polyline points="850.0,447.0 850.0,417.0" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="700.0,583.5 700.0,553.5" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="550.0,698.8 550.0,668.8" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="400.0,814.2 400.0,784.2" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<polyline points="250.0,929.6 250.0,899.6" fill="none" stroke="#444444" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="40.0" y="929.6" width="340.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="190.0" y="814.2" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="340.0" y="698.8" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="490.0" y="583.5" width="340.0" height="85.4" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="640.0" y="447.0" width="490.4" height="106.5" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="790.0" y="289.2" width="470.0" height="127.8" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
 <rect x="940.0" y="125.0" width="340.0" height="64.2" rx="8" fill="#E6EEF9" stroke="#2D5B9A" stroke-width="2"/>
+<rect x="40.0" y="300.0" width="420.0" height="53.0" rx="4" fill="#FFFBEA" stroke="#9C8A4A" stroke-width="1.5"/>
+<text x="250.0" y="322.0" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">In no named filter: rebooting, and streams;</tspan></text>
+<text x="250.0" y="340.5" font-size="14" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">a filter allows each only by naming it</tspan></text>
 <text x="30.0" y="40.0" font-size="22" text-anchor="start" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">4. The named filters</tspan></text>
-<text x="210.0" y="915.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">nothing</tspan></text>
-<text x="210.0" y="937.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">Policy::deny_all</tspan></text>
-<text x="360.0" y="800.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">configuration</tspan></text>
-<text x="360.0" y="821.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">listing every allowable menu</tspan></text>
-<text x="360.0" y="842.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
-<text x="510.0" y="685.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">status</tspan></text>
-<text x="510.0" y="706.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every status operation</tspan></text>
-<text x="510.0" y="727.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
-<text x="660.0" y="569.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">diagnostics</tspan></text>
-<text x="660.0" y="591.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every diagnostic</tspan></text>
-<text x="660.0" y="612.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
-<text x="885.2" y="433.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">operations</tspan></text>
-<text x="885.2" y="454.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every action that neither cuts the management path</tspan></text>
-<text x="885.2" y="475.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nor takes the device away</tspan></text>
-<text x="885.2" y="496.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level</tspan></text>
-<text x="981.1" y="318.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">writing</tspan></text>
-<text x="981.1" y="339.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and writing as WRITE allows it under a filter</tspan></text>
-<text x="981.1" y="360.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level</tspan></text>
+<text x="210.0" y="958.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">nothing</tspan></text>
+<text x="210.0" y="979.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">Policy::deny_all</tspan></text>
+<text x="360.0" y="843.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">configuration</tspan></text>
+<text x="360.0" y="864.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">listing every allowable menu</tspan></text>
+<text x="360.0" y="885.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
+<text x="510.0" y="727.6" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">status</tspan></text>
+<text x="510.0" y="748.7" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every status operation</tspan></text>
+<text x="510.0" y="769.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
+<text x="660.0" y="612.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">diagnostics</tspan></text>
+<text x="660.0" y="633.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every diagnostic</tspan></text>
+<text x="660.0" y="654.5" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">read-only</tspan></text>
+<text x="885.2" y="475.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">actions</tspan></text>
+<text x="885.2" y="496.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and every action that neither cuts the management path</tspan></text>
+<text x="885.2" y="518.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">nor takes the device away</tspan></text>
+<text x="885.2" y="539.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level</tspan></text>
+<text x="1025.0" y="318.0" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">writing</tspan></text>
+<text x="1025.0" y="339.1" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and the write call, which answers that writing</tspan></text>
+<text x="1025.0" y="360.2" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">is not implemented yet; once built, the menus</tspan></text>
+<text x="1025.0" y="381.3" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">and fields it writes are named one by one</tspan></text>
+<text x="1025.0" y="402.4" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans">writing level</tspan></text>
 <text x="1110.0" y="153.8" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans" font-weight="bold">everything</tspan></text>
 <text x="1110.0" y="174.9" font-size="16" text-anchor="middle" fill="#1A1A1A" font-family="DejaVu Sans"><tspan font-family="DejaVu Sans Mono">all_free</tspan><tspan font-family="DejaVu Sans"> at the writing level</tspan></text>
 </svg>
