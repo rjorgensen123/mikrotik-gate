@@ -20,7 +20,8 @@
 //!   open policy, [`Policy::all_free`], chosen by name: it reads every catalogued menu and
 //!   redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
-//!   device: a request is a [`Menu`] and an [`Operation`], and the crate builds the command.
+//!   device: a request is a [`Menu`], an [`Operation`] and, for a monitor, a checked
+//!   [`Target`], and the crate builds the command.
 //! - **Fail-closed.** Output the strict parser cannot read is an error, never a partial or
 //!   guessed reply, within the limits of the output forms ([`docs/API.md`][api], "What the
 //!   parser reads"). No error carries device text the parser did not accept; a protocol error
@@ -472,7 +473,7 @@ pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
-pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
+pub use session::{Authorized, Facts, Operation, Request, Session, Target, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,

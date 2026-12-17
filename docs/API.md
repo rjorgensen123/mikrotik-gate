@@ -53,7 +53,7 @@ pub use redact::{
     REDACTED, SECRET_HINTS, SENSITIVE_FIELDS, SensitiveField, is_sensitive, suggests_secret,
 };
 pub use reply::{Absence, Field, Flag, Record, Records, Reply, Value};
-pub use session::{Authorized, Facts, Operation, Request, Session, VERSION_COMMAND};
+pub use session::{Authorized, Facts, Operation, Request, Session, Target, VERSION_COMMAND};
 pub use transport::{
     Command, ConnectOptions, ExtraAlgorithm, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Output,
     OutputEnd, SshPolicy, TERMINAL_SUFFIX, Timeouts, Transport,
@@ -87,7 +87,8 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
   `Authorized`, which only `Policy::authorize` returns; `Session::request` asks it before it
   touches the transport. A refused request returns `GateError::Policy` and has no command to send.
 - **No free text reaches the device.** `Command` has no public constructor; `Request` holds two
-  typed values.
+  typed values and, for an operation that names a target, a `Target`, whose characters are
+  checked when it is made.
 - **The floor is absolute for every filter.** No filter — a policy built with `Policy::builder`,
   or `Policy::deny_all` — allows a floor menu; `PolicyBuilder::build` refuses one by name. The one
   way out is the open policy, `Policy::all_free`, chosen by name: it allows every catalogued menu,
@@ -98,9 +99,9 @@ of them: the catalogue, the policy, redaction, the parser (through `Authorized::
 
 **Derived and implemented traits.** `Menu`, `Branch`, `Access`, `Shape`, `MenuClass`,
 `Decision`, `Operation`, `HostKeyType`, `ExtraAlgorithm`, `DeviceErrorKind`, `NegotiationKind`,
-`Recovery`, `Dropped`, `Absence` and `Request` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
+`Recovery`, `Dropped` and `Absence` are `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` (and `Menu`,
 `Branch` also `Hash`, `PartialOrd`, `Ord`; `HostKeyType`, `ExtraAlgorithm` also `Hash`).
-`Policy`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
+`Policy`, `Request`, `Target`, `Authorized`, `Facts`, `Reply`, `Records`, `Record`, `Field`, `Value`, `Flag`,
 `HostKey`, `Command`, `OutputEnd`, `SshPolicy`, `PolicyError`, `DeviceError`, `ProtocolError`,
 `TimeoutError`, `ConfigError`, `SensitiveField`, `Timeouts` and `russh_transport::Algorithms` are
 `Debug`, `Clone`, `PartialEq`, `Eq` (`HostKey` also `Hash`; `PolicyError`, `SensitiveField` and
@@ -305,7 +306,9 @@ and `secrets_shown` are every menu. It allows every operation the catalogue give
 **Operations** are named per menu. Allowing a menu allows listing it, `Operation::List`; a
 branch allows listing its menus, nothing more. Any other operation is allowed by name with
 `allow_operation`, for one menu the policy also allows, named or by branch, and only where the
-catalogue gives the menu the operation: `Operation::Stats` on `Menu::Interface`. `operations`
+catalogue gives the menu the operation: `Operation::Stats` and `Operation::MonitorTraffic` on
+`Menu::Interface`, `Operation::Monitor` on `Menu::InterfaceEthernet`, `Operation::MonitorSlaves`
+on `Menu::InterfaceBonding`. `operations`
 reads them back for a menu, in catalogue order: listing when the policy allows the menu, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -328,9 +331,10 @@ empty for every menu.
 
 `authorize` judges one request: `Err(PolicyError::RefusedByFloor(menu))` for a floor menu under a
 filter, `Err(PolicyError::NotAllowed(menu))` for a menu the policy does not allow, or an operation
-it does not allow on the menu — each logged as `request_refused` — and otherwise an `Authorized`
-(§5) holding the command for the menu and the operation, whether its secrets are shown, and what
-the policy selects in it. It is the only public way to obtain a
+it does not allow on the menu, `Err(PolicyError::TargetMissing(menu, operation))` for an
+operation that names a target when the request holds none — each logged as `request_refused` —
+and otherwise an `Authorized` (§5) holding the command for the menu, the operation and its
+target, whether its secrets are shown, and what the policy selects in it. It is the only public way to obtain a
 command for a menu; the session asks the policy the same way, with the device's major version.
 It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
 once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
@@ -456,12 +460,20 @@ version, `major` (§1); nothing was sent.
 ```rust
 pub const VERSION_COMMAND: &str = "/system resource print";
 
-#[non_exhaustive] pub enum Operation { List, Stats }
+#[non_exhaustive] pub enum Operation { List, Stats, Monitor, MonitorTraffic, MonitorSlaves }
+
+pub struct Target { /* private; made only by Target::new */ }
+impl Target {
+    pub fn new(value: &str) -> Result<Target, ConfigError>; // A–Z a–z 0–9, space, - _ . , : / @ + =
+}
 
 pub struct Request { /* private */ }
 impl Request {
-    pub fn new(menu: Menu, operation: Operation) -> Request;
+    pub fn new(menu: Menu, operation: Operation) -> Request;      // without a target
     pub fn list(menu: Menu) -> Request;
+    pub fn monitor(menu: Menu, target: Target) -> Request;         // Operation::Monitor
+    pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
+    pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
     pub fn menu(&self) -> Menu;
     pub fn operation(&self) -> Operation;
 }
@@ -509,7 +521,8 @@ impl Facts {
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) calls
   `Policy::authorize` first: a floor menu under a filter is `Policy(RefusedByFloor)`, a menu the policy does not
-  allow `Policy(NotAllowed)`, and the transport is not touched. Then the menu's entry is the one
+  allow `Policy(NotAllowed)`, an operation that names a target without one
+  `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
   `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
   when `major()` is `None` is `Policy(MajorVersionUnknown)`; in both the transport is not touched.
@@ -529,7 +542,8 @@ impl Facts {
      `Reply::Absent`;
   7. the form of the menu and the operation, parsed → `Reply::Records`, selected (§2) and
      redacted; or `Protocol` with the records that were complete before the failure. Statistics
-     are read in the list form, whatever the menu's shape.
+     are read in the list form, whatever the menu's shape, and monitoring once in the
+     properties form.
 - **Order.** One request at a time (`&mut self`); a reply never holds another request's output.
   To share a session between tasks, hold it in a `tokio::sync::Mutex`; better, open one per task.
 - **Close** ends the connection and returns no device text; the SSH transport logs
@@ -569,6 +583,26 @@ catalogue gives it — `Menu::Interface` — with `print stats-detail without-pa
 `/interface print stats-detail without-paging`. Its output is read in the list form; another
 form is a `Protocol` error, never a reply. `Request::new(menu, operation)` names it; the policy
 must allow it (§2).
+
+**Monitoring once** names its target, a `Target`, which the crate writes in double quotes where
+the catalogue puts it: `Operation::Monitor` on `Menu::InterfaceEthernet`, an Ethernet
+interface's link state, `/interface ethernet monitor "<name>" once`; `Operation::MonitorTraffic`
+on `Menu::Interface`, an interface's traffic, `/interface monitor-traffic "<name>" once`;
+`Operation::MonitorSlaves` on `Menu::InterfaceBonding`, a bond's members,
+`/interface bonding monitor-slaves bond="<name>" once`. Its output is read in the properties
+form, one record; another form is a `Protocol` error, never a reply. `Request::monitor`,
+`Request::monitor_traffic` and `Request::monitor_slaves` make the request, each with its own
+operation, so an operation that names no target cannot be given one; a request made with
+`Request::new` for an operation that names a target holds none, and is refused as
+`Policy(TargetMissing)`, nothing sent. The policy must allow the operation (§2). The command
+holds the target, so `Authorized::read` takes only the output of the command with its own
+target.
+
+`Target::new` is the only way to make a `Target`. It takes a value of only the characters
+`A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, not empty: a name as the device writes it.
+Anything else is refused with a `ConfigError` (§7) that does not quote the value. The set leaves
+out every character RouterOS reads specially inside a quoted string — `"`, `\`, `$` — so the
+value can neither end the string nor run an expression; nothing is escaped.
 
 `Operation` cannot express anything but reading a menu:
 
@@ -836,6 +870,7 @@ pub enum PolicyError {
     OperationNotAllowed(Menu, Operation), // allowed for a menu not allowed, or one without it
     RefusedByFloor(Menu),
     NotAllowed(Menu),
+    TargetMissing(Menu, Operation), // an operation that names a target, requested without one
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
     MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
 }
@@ -1001,11 +1036,11 @@ no value is ever in it.
 `SyntaxError`, `ExpectedEnd`, `NotEnoughPermissions`; the enum is `#[non_exhaustive]`, so a
 `match` has a wildcard arm for kinds a later release adds. `ConfigError` is what parsing a
 `HostKey`, `HostKeyType`, `ExtraAlgorithm` or `SshPolicy`, `HostKey::new`,
-`HostKey::fingerprint_only`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
+`HostKey::fingerprint_only`, `Target::new`, `ConnectOptions::validate` and `Timeouts::validate` return; it implements
 `std::error::Error`, so `?` carries it into an application's error type or `Box<dyn Error>`.
 It does not convert into `GateError` — only `PolicyError` and `TransportError` do — so `?` on a
 parsed `HostKey` or `SshPolicy` does not compile in a function that returns `GateError`. Its message never
-echoes a fingerprint, a pin or a password; it may name a key type, an algorithm name or a
+echoes a fingerprint, a pin, a password or a target value; it may name a key type, an algorithm name or a
 duration that was given. `menu` is `None` for the version read at open. `detail` is the crate's own words. `message` is
 the recognised error line, printable ASCII. `records` are complete records, redacted under the
 session's policy; `dropped` is the device output not accepted, by offset and length. `HostKey`'s

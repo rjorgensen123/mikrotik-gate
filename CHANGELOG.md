@@ -60,6 +60,24 @@ Every notable change to this crate is recorded here. The format follows
   refused as `PolicyError::NotAllowed`, before anything is sent. Selections and redaction apply
   to a statistics reply as to a list. `Policy::operations` and `describe` read the operations
   back.
+- Target values, and monitoring once. `Target::new` makes a target value, the name of what an
+  operation reads as the device writes it, from only `A–Z a–z 0–9`, the space and
+  `- _ . , : / @ + =`, not empty; anything else is refused with a `ConfigError` that does not
+  quote the value, and there is no other way to make one. The crate writes it in double quotes,
+  where the catalogue puts it, and escapes nothing: the set leaves out `"`, `\` and `$`, which
+  RouterOS reads specially inside a quoted string. Monitoring once uses it:
+  `Operation::Monitor` on `/interface/ethernet` (`/interface ethernet monitor "<name>" once`),
+  `Operation::MonitorTraffic` on `/interface` (`/interface monitor-traffic "<name>" once`) and
+  `Operation::MonitorSlaves` on `/interface/bonding`
+  (`/interface bonding monitor-slaves bond="<name>" once`), each read in the properties form.
+  `Request::monitor`, `Request::monitor_traffic` and `Request::monitor_slaves` make the request
+  with its target, so an operation that names none cannot be given one; a request made with
+  `Request::new` for an operation that names a target is refused as
+  `PolicyError::TargetMissing`, before anything is sent. The policy allows them as statistics:
+  by name with `allow_operation`, for one menu the filter allows; a branch does not, and the open
+  policy does, so its `operations(Menu::Interface)` holds `Operation::MonitorTraffic` too.
+  Selections and redaction apply to the reply. A read takes only the output of the command with
+  its own target.
 
 ### Changed
 
@@ -81,6 +99,8 @@ Every notable change to this crate is recorded here. The format follows
   before, and `Absence::Version(major)` when the catalogue holds no entry for the menu on the
   device's major version and nothing was sent. A pattern `Reply::Absent(menu)` becomes
   `Reply::Absent(menu, _)`; `is_absent`, `menu`, `records` and `rows` are unchanged.
+- **Breaking:** `Request` is no longer `Copy`, as it may hold a `Target`; it is `Clone`. Code that
+  uses a request after passing it to `authorize` or `request` passes a clone.
 
 ## [0.2.0-rc4]
 

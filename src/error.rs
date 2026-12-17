@@ -77,6 +77,9 @@ pub enum PolicyError {
     /// A request for a menu the policy does not allow, or for an operation it does not allow
     /// on the menu.
     NotAllowed(Menu),
+    /// A request for an operation that names a target, made without one
+    /// ([`Request::new`](crate::Request::new)): the command cannot be built. Nothing was sent.
+    TargetMissing(Menu, Operation),
     /// The read of a menu was handed the output of another command: it reads only the
     /// output of its own command, so one menu's output is never read, nor its secrets
     /// shown, under another menu's policy. Nothing of the output was read.
@@ -162,6 +165,13 @@ impl fmt::Display for PolicyError {
                      catalogue gives the menu that operation, if the application should read it"
                 )
             }
+            PolicyError::TargetMissing(menu, operation) => write!(
+                f,
+                "the request for {} in {menu} holds no target, and the operation names one; \
+                 nothing was sent — make the request with its target: `Request::monitor`, \
+                 `monitor_traffic` or `monitor_slaves`",
+                operation.name()
+            ),
             PolicyError::OutputOfAnotherCommand(menu) => write!(
                 f,
                 "the read of {menu} was handed the output of another command, and refused \
@@ -803,9 +813,9 @@ impl fmt::Display for Recovery {
 }
 
 /// A configuration value that cannot be right: a host key, a key type or an algorithm
-/// name that does not parse, or time limits out of range. Its message never echoes a
-/// fingerprint, a pin or a password; it may name a key type, an algorithm name or a
-/// duration that was given. It implements
+/// name that does not parse, time limits out of range, or a target value outside its set.
+/// Its message never echoes a fingerprint, a pin, a password or a target value; it may name
+/// a key type, an algorithm name or a duration that was given. It implements
 /// [`std::error::Error`], so `?` carries it into an application's own error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
@@ -819,8 +829,8 @@ impl ConfigError {
         }
     }
 
-    /// What is wrong, in words. It never echoes a fingerprint, a pin or a password; it may
-    /// name a key type, an algorithm name or a duration that was given.
+    /// What is wrong, in words. It never echoes a fingerprint, a pin, a password or a target
+    /// value; it may name a key type, an algorithm name or a duration that was given.
     pub fn message(&self) -> &str {
         &self.message
     }

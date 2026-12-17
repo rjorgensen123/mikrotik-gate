@@ -16,8 +16,10 @@
 //! - whether it may be absent on some versions or platforms, and which path words the
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
-//! - which read operations it has: listing, which every menu has, and statistics for
-//!   `/interface` ([`Operation`](crate::Operation)).
+//! - which read operations it has: listing, which every menu has, statistics for
+//!   `/interface`, and monitoring once, which names its target ([`Target`](crate::Target)),
+//!   for `/interface/ethernet`, `/interface` and `/interface/bonding`
+//!   ([`Operation`](crate::Operation)).
 //!
 //! Where a menu's path or output form differs between v6 and v7, its entry holds one for
 //! each major version, and the menu is the same typed value to the consumer. A session
@@ -29,7 +31,7 @@
 
 use std::fmt;
 
-use crate::session::Operation;
+use crate::session::{Operation, Target};
 
 /// A menu in the crate's catalogue. `#[non_exhaustive]`: the catalogue grows release by
 /// release, and every new menu is classified when it is added. A menu the catalogue lacks
@@ -205,26 +207,43 @@ impl Variant {
 
     /// The command line that lists it: [`command_for`](Self::command_for) listing.
     pub(crate) fn command(&self) -> String {
-        self.command_for(Operation::List)
+        self.command_for(Operation::List, None).unwrap_or_default()
     }
 
-    /// The command line for `operation`: the path with spaces, and the fixed words of the
-    /// operation and the output form.
-    pub(crate) fn command_for(&self, operation: Operation) -> String {
+    /// The command line for `operation`: the path with spaces, the fixed words of the
+    /// operation and the output form, and, for an operation that names a target, `target`
+    /// in double quotes where the operation puts it. `None` for an operation that names a
+    /// target when `target` is `None`; an operation that names none takes no target.
+    pub(crate) fn command_for(
+        &self,
+        operation: Operation,
+        target: Option<&Target>,
+    ) -> Option<String> {
         let words = self.path.trim_start_matches('/').replace('/', " ");
-        match (operation, self.shape) {
+        let quoted = || target.map(|t| format!("\"{}\"", t.as_str()));
+        Some(match (operation, self.shape) {
             (Operation::List, Shape::List) => format!("/{words} print detail without-paging"),
             (Operation::List, Shape::Single) => format!("/{words} print"),
             (Operation::Stats, _) => format!("/{words} print stats-detail without-paging"),
-        }
+            (Operation::Monitor, _) => format!("/{words} monitor {} once", quoted()?),
+            (Operation::MonitorTraffic, _) => {
+                format!("/{words} monitor-traffic {} once", quoted()?)
+            }
+            (Operation::MonitorSlaves, _) => {
+                format!("/{words} monitor-slaves bond={} once", quoted()?)
+            }
+        })
     }
 
     /// The form the output of `operation` is read in: the shape for listing, the list form
-    /// for statistics.
+    /// for statistics, the properties form for monitoring once.
     pub(crate) fn shape_for(&self, operation: Operation) -> Shape {
         match operation {
             Operation::List => self.shape,
             Operation::Stats => Shape::List,
+            Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => {
+                Shape::Single
+            }
         }
     }
 }
@@ -919,7 +938,7 @@ const CATALOGUE: &[Entry] = &[
         ROUTERBOARD_FIELDS,
     ),
     Entry {
-        operations: &[Operation::Stats],
+        operations: &[Operation::Stats, Operation::MonitorTraffic],
         ..allowable(
             Menu::Interface,
             "/interface",
@@ -928,20 +947,26 @@ const CATALOGUE: &[Entry] = &[
             INTERFACE_FIELDS,
         )
     },
-    allowable(
-        Menu::InterfaceEthernet,
-        "/interface/ethernet",
-        Shape::List,
-        &[],
-        ETHERNET_FIELDS,
-    ),
-    allowable(
-        Menu::InterfaceBonding,
-        "/interface/bonding",
-        Shape::List,
-        &[],
-        BONDING_FIELDS,
-    ),
+    Entry {
+        operations: &[Operation::Monitor],
+        ..allowable(
+            Menu::InterfaceEthernet,
+            "/interface/ethernet",
+            Shape::List,
+            &[],
+            ETHERNET_FIELDS,
+        )
+    },
+    Entry {
+        operations: &[Operation::MonitorSlaves],
+        ..allowable(
+            Menu::InterfaceBonding,
+            "/interface/bonding",
+            Shape::List,
+            &[],
+            BONDING_FIELDS,
+        )
+    },
     allowable(
         Menu::InterfaceVlan,
         "/interface/vlan",

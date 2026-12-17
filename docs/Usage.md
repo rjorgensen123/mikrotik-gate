@@ -144,8 +144,9 @@ assert_eq!(policy.selected_records(Menu::IpRoute), [("routing-table", vec!["main
 ```
 
 Allowing a menu allows listing it. Any other read operation the catalogue gives the menu —
-statistics for `/interface`, `Operation::Stats` — is allowed by name, for one menu the filter also
-allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+statistics for `/interface`, `Operation::Stats`, or monitoring once: `Operation::Monitor` for
+`/interface/ethernet`, `Operation::MonitorTraffic` for `/interface`, `Operation::MonitorSlaves`
+for `/interface/bonding` — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; a request for an operation the policy does not allow is
 refused like a menu it does not allow. `operations(menu)` and `describe()` read them back.
@@ -280,6 +281,14 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   `session.request(Request::new(Menu::Interface, Operation::Stats))`, which the policy must allow
   (§4). The crate sends `/interface print stats-detail without-paging` and reads the output in
   the list form, with the policy's selections and redaction, as a list.
+- **Monitoring once** names its target, a `Target`, made with `Target::new("ether1")`, which
+  refuses an empty value or any character outside `A–Z a–z 0–9`, the space and
+  `- _ . , : / @ + =` with a `ConfigError` that does not quote it. The request is
+  `Request::monitor(Menu::InterfaceEthernet, target)`, `Request::monitor_traffic(Menu::Interface,
+  target)` or `Request::monitor_slaves(Menu::InterfaceBonding, target)`, which the policy must
+  allow (§4). The crate writes the target in double quotes —
+  `/interface ethernet monitor "ether1" once` — and reads the output in the properties form, one
+  record, with the policy's selections and redaction.
 
 The program, not the crate, decides what the data means. The inventory example marks Ethernet
 ports by matching `/interface` names against `/interface/ethernet`, and takes the model from

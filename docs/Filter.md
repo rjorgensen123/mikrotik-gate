@@ -77,8 +77,11 @@ let policy = Policy::builder(Access::ReadOnly)
     .unwrap();
 ```
 
-The catalogue says which read operations each menu has: listing, which every menu has, and
-statistics for `/interface` (`print stats-detail without-paging`).
+The catalogue says which read operations each menu has: listing, which every menu has,
+statistics for `/interface` (`print stats-detail without-paging`), and monitoring once, which
+names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<name>" once`),
+`Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
+`Operation::MonitorSlaves` for `/interface/bonding` (`monitor-slaves bond="<name>" once`).
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.
@@ -86,7 +89,9 @@ statistics for `/interface` (`print stats-detail without-paging`).
 - **The open policy** allows every operation the catalogue gives each menu.
 - **A request for an operation the policy does not allow** is refused like a menu it does not
   allow, `PolicyError::NotAllowed`, before anything is sent.
-- The selections and redaction apply to a statistics reply as to a list.
+- **A request for an operation that names a target, without one**, is refused,
+  `PolicyError::TargetMissing`, before anything is sent.
+- The selections and redaction apply to a statistics or monitoring reply as to a listing.
 
 ## Selecting fields and records
 

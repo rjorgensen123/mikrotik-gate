@@ -14,7 +14,7 @@ src/
   redact.rs           SENSITIVE_FIELDS, SECRET_HINTS, REDACTED: the field classification
   reply.rs            Reply, Records, Record, Field, Value, Flag: what a read returns
   parse.rs            (private) the strict parser for the console's output forms
-  session.rs          Session, Request, Operation, Authorized, Facts: open, authorize, send, read
+  session.rs          Session, Request, Operation, Target, Authorized, Facts: open, authorize, send, read
   error.rs            GateError and its five cases
   transport.rs        Transport, Command, Output, ConnectOptions, HostKey, Timeouts
   russh_transport.rs  (feature russh-transport) RusshTransport, observe_host_key
@@ -293,7 +293,7 @@ What each test file covers:
   ceiling's range among them), and the output bound.
 
 The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
-name an operation other than the read, that a menu the catalogue lacks cannot be named, that an
+name an operation the type does not have, that a menu the catalogue lacks cannot be named, that an
 `Output` cannot be read and that neither a `Command` nor an `Authorized` can be built outside the
 crate.
 

@@ -18,7 +18,8 @@
 //! - **Secrets per single menu.** [`PolicyBuilder::show_secrets`] names one menu, which
 //!   the policy must also allow; never a branch, never globally.
 //! - **Operations per menu.** Allowing a menu allows listing it. Any other operation the
-//!   catalogue gives the menu — statistics for `/interface` — is allowed by name, for one
+//!   catalogue gives the menu — statistics for `/interface`, monitoring once for
+//!   `/interface/ethernet`, `/interface` and `/interface/bonding` — is allowed by name, for one
 //!   menu the filter also allows ([`PolicyBuilder::allow_operation`]); a branch allows
 //!   listing, nothing more. The open policy allows every operation the catalogue gives.
 //! - **Selections per single allowed menu.** [`PolicyBuilder::select_fields`] names the
@@ -327,11 +328,12 @@ impl Policy {
 
     /// Judge `request`: refused — [`PolicyError::RefusedByFloor`] for a floor menu under a
     /// filter, [`PolicyError::NotAllowed`] for a menu the policy does not allow, or for an
-    /// operation it does not allow on the menu ([`operations`](Self::operations)), logged as
-    /// `request_refused` — or allowed, as an [`Authorized`] request that holds the one
-    /// command the crate builds for the menu and the operation, whether its secrets are
-    /// shown, and what the policy selects in it. This is the only way to obtain a command for
-    /// a menu: a refused request has none to send.
+    /// operation it does not allow on the menu ([`operations`](Self::operations)),
+    /// [`PolicyError::TargetMissing`] for an operation that names a target when the request
+    /// holds none, logged as `request_refused` — or allowed, as an [`Authorized`] request that
+    /// holds the one command the crate builds for the menu, the operation and its target,
+    /// whether its secrets are shown, and what the policy selects in it. This is the only way
+    /// to obtain a command for a menu: a refused request has none to send.
     ///
     /// It knows no device, so it has no major version: a menu whose entry differs by major
     /// version is refused, after the policy has allowed it, with
@@ -354,7 +356,8 @@ impl Policy {
         request: Request,
         major: Option<u32>,
     ) -> Result<Judged, PolicyError> {
-        self.judge(request, request.menu().variants(), major)
+        let variants = request.menu().variants();
+        self.judge(request, variants, major)
     }
 
     /// [`authorize_on`](Self::authorize_on), with the entry's variants given.
@@ -378,6 +381,9 @@ impl Policy {
         if !self.operations(menu).contains(&operation) {
             return Err(refused(PolicyError::NotAllowed(menu)));
         }
+        if operation.takes_target() && request.target().is_none() {
+            return Err(refused(PolicyError::TargetMissing(menu, operation)));
+        }
         let variant = match variants.on(major) {
             Ok(variant) => variant,
             Err(NoVariant::NotOnMajor(major)) => {
@@ -387,7 +393,10 @@ impl Policy {
                 return Err(refused(PolicyError::MajorVersionUnknown(menu)));
             }
         };
-        let command = Command::new(variant.command_for(operation));
+        let Some(command) = variant.command_for(operation, request.target()) else {
+            return Err(refused(PolicyError::TargetMissing(menu, operation)));
+        };
+        let command = Command::new(command);
         let selection = self.selections.get(&menu).cloned().unwrap_or_default();
         Ok(Judged::Send(Authorized::new(
             menu,
@@ -501,7 +510,9 @@ impl PolicyBuilder {
     }
 
     /// Allow `operation` on `menu`, an operation beyond listing — [`Operation::Stats`] on
-    /// [`Menu::Interface`]. `menu` must be one the policy allows, named or in a branch, and
+    /// [`Menu::Interface`], or monitoring once: [`Operation::Monitor`] on
+    /// [`Menu::InterfaceEthernet`], [`Operation::MonitorTraffic`] on [`Menu::Interface`],
+    /// [`Operation::MonitorSlaves`] on [`Menu::InterfaceBonding`]. `menu` must be one the policy allows, named or in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
     /// [`PolicyError::OperationNotAllowed`]. Allowing a menu, or a branch, allows listing,
     /// and nothing more.
@@ -676,7 +687,7 @@ mod tests {
         };
         let policy = allowing(&[Menu::RoutingBgpSession]);
         let request = Request::list(Menu::RoutingBgpSession);
-        match policy.judge(request, &ONLY_V7, Some(6)) {
+        match policy.judge(request.clone(), &ONLY_V7, Some(6)) {
             Ok(Judged::Absent(reply)) => assert_eq!(
                 reply,
                 Reply::Absent(Menu::RoutingBgpSession, Absence::Version(6))
@@ -722,11 +733,11 @@ mod tests {
         let request = Request::list(Menu::RoutingBgpSession);
         let policy = allowing(&[Menu::RoutingBgpSession]);
         assert!(matches!(
-            policy.authorize_on(request, None),
+            policy.authorize_on(request.clone(), None),
             Err(PolicyError::MajorVersionUnknown(Menu::RoutingBgpSession))
         ));
         assert_eq!(
-            policy.authorize(request),
+            policy.authorize(request.clone()),
             Err(PolicyError::MajorVersionUnknown(Menu::RoutingBgpSession))
         );
         assert_eq!(

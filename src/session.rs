@@ -18,7 +18,8 @@
 
 use crate::catalogue::{Menu, Shape, Variant};
 use crate::error::{
-    DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError, TransportError,
+    ConfigError, DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError,
+    TransportError,
 };
 use crate::parse::{self, RawRecord};
 use crate::policy::{Judged, Policy, Selection};
@@ -74,9 +75,11 @@ impl Facts {
     }
 }
 
-/// A read operation, one the catalogue gives the menu: listing, which every menu has, and
-/// statistics, for the menus the catalogue names — `/interface`. A filter's selections then
-/// narrow what is returned. The type cannot express anything else — no write, no argument:
+/// A read operation, one the catalogue gives the menu: listing, which every menu has,
+/// statistics, for the menus the catalogue names — `/interface` —, and monitoring once, which
+/// names its target ([`Target`]): `/interface/ethernet`, `/interface` and
+/// `/interface/bonding`. A filter's selections then narrow what is returned. The type cannot
+/// express anything else — no write, no argument:
 ///
 /// ```compile_fail,E0599
 /// let op = mikrotik_gate::Operation::Set;
@@ -89,6 +92,15 @@ pub enum Operation {
     /// Read the menu's statistics, with every field the device gives:
     /// `print stats-detail without-paging`, read in the list form.
     Stats,
+    /// Read an Ethernet interface's link state once: `monitor "<name>" once`, read in the
+    /// properties form. It names its target; [`Request::monitor`] makes the request.
+    Monitor,
+    /// Read an interface's traffic once: `monitor-traffic "<name>" once`, read in the
+    /// properties form. It names its target; [`Request::monitor_traffic`] makes the request.
+    MonitorTraffic,
+    /// Read a bond's members once: `monitor-slaves bond="<name>" once`, read in the
+    /// properties form. It names its target; [`Request::monitor_slaves`] makes the request.
+    MonitorSlaves,
 }
 
 impl Operation {
@@ -97,27 +109,117 @@ impl Operation {
         match self {
             Operation::List => "listing",
             Operation::Stats => "statistics",
+            Operation::Monitor => "monitor",
+            Operation::MonitorTraffic => "monitor-traffic",
+            Operation::MonitorSlaves => "monitor-slaves",
+        }
+    }
+
+    /// Whether the operation names a target.
+    pub(crate) fn takes_target(self) -> bool {
+        match self {
+            Operation::List | Operation::Stats => false,
+            Operation::Monitor | Operation::MonitorTraffic | Operation::MonitorSlaves => true,
         }
     }
 }
 
-/// A request: a menu and a read operation, both typed values from the catalogue. Nothing
-/// the consumer supplies goes into the command line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A target value: the name of what an operation that names a target reads — an interface,
+/// a bond — as the device writes it. It holds only the characters `A–Z a–z 0–9`, the space and
+/// `- _ . , : / @ + =`, and is not empty. [`Target::new`] is the only way to make one, and
+/// refuses anything else. The crate writes it in double quotes, always: the set leaves out
+/// every character RouterOS reads specially inside a quoted string — `"`, `\`, `$` — so
+/// nothing is escaped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    value: String,
+}
+
+impl Target {
+    /// A target value from `value`. An empty value, or one that holds a character outside
+    /// `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, is refused, without quoting it.
+    pub fn new(value: &str) -> Result<Target, ConfigError> {
+        if value.is_empty() {
+            return Err(ConfigError::new(
+                "the target value is empty; no target was made",
+            ));
+        }
+        if !value.bytes().all(is_target_byte) {
+            return Err(ConfigError::new(
+                "the target value holds a character outside A–Z a–z 0–9, the space and \
+                 - _ . , : / @ + =; no target was made, and nothing is escaped",
+            ));
+        }
+        Ok(Target {
+            value: value.to_string(),
+        })
+    }
+
+    /// The value, as it is written between the double quotes.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.value
+    }
+}
+
+/// Whether `byte` is in a target value's set.
+fn is_target_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b" -_.,:/@+=".contains(&byte)
+}
+
+/// A request: a menu, a read operation, both typed values from the catalogue, and, for an
+/// operation that names a target, the [`Target`]. Nothing else the consumer supplies goes into
+/// the command line. Only [`monitor`](Self::monitor), [`monitor_traffic`](Self::monitor_traffic)
+/// and [`monitor_slaves`](Self::monitor_slaves) give a request a target, each with its own
+/// operation, so an operation that names none cannot be given one. A request for an operation
+/// that names a target made with [`new`](Self::new) holds none, and the policy refuses it,
+/// [`PolicyError::TargetMissing`]: nothing is sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     menu: Menu,
     operation: Operation,
+    target: Option<Target>,
 }
 
 impl Request {
-    /// A request for `operation` on `menu`.
+    /// A request for `operation` on `menu`, without a target.
     pub fn new(menu: Menu, operation: Operation) -> Request {
-        Request { menu, operation }
+        Request {
+            menu,
+            operation,
+            target: None,
+        }
     }
 
     /// A request to list `menu`'s records.
     pub fn list(menu: Menu) -> Request {
         Request::new(menu, Operation::List)
+    }
+
+    /// A request to read the link state of the Ethernet interface `target` once,
+    /// [`Operation::Monitor`] on `menu` — [`Menu::InterfaceEthernet`].
+    pub fn monitor(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::Monitor, target)
+    }
+
+    /// A request to read the traffic of the interface `target` once,
+    /// [`Operation::MonitorTraffic`] on `menu` — [`Menu::Interface`].
+    pub fn monitor_traffic(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::MonitorTraffic, target)
+    }
+
+    /// A request to read the members of the bond `target` once,
+    /// [`Operation::MonitorSlaves`] on `menu` — [`Menu::InterfaceBonding`].
+    pub fn monitor_slaves(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::MonitorSlaves, target)
+    }
+
+    /// A request for `operation`, one that names a target, on `menu`, with `target`.
+    fn with_target(menu: Menu, operation: Operation, target: Target) -> Request {
+        Request {
+            menu,
+            operation,
+            target: Some(target),
+        }
     }
 
     /// The menu.
@@ -128,6 +230,11 @@ impl Request {
     /// The operation.
     pub fn operation(&self) -> Operation {
         self.operation
+    }
+
+    /// The target, for an operation that names one.
+    pub(crate) fn target(&self) -> Option<&Target> {
+        self.target.as_ref()
     }
 }
 
@@ -210,8 +317,8 @@ impl Authorized {
     /// 6. an exit status other than 0 is a `Protocol` error that names the status, never
     ///    records and never [`Reply::Absent`];
     /// 7. the form of the menu and the operation is parsed into [`Reply::Records`] — the
-    ///    list form for statistics —, or a `Protocol` error with the records that were
-    ///    complete before the failure.
+    ///    list form for statistics, the properties form for monitoring once —, or a
+    ///    `Protocol` error with the records that were complete before the failure.
     ///
     /// No error carries device text the parser did not accept; a `Protocol` error carries
     /// the masked shape of what it could not read ([`ProtocolError::shape`]), which holds

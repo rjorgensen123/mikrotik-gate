@@ -31,8 +31,9 @@ pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 /// gives them. The consumer's user name may not carry `+` itself.
 pub const TERMINAL_SUFFIX: &str = "ct";
 
-/// A command the crate built: one line, from the crate's own text. It cannot be made
-/// outside the crate, so a transport can only ever carry what the session built:
+/// A command the crate built: one line, from the crate's own text and, for a monitor, a
+/// checked [`Target`](crate::Target) in double quotes. It cannot be made outside the crate,
+/// so a transport can only ever carry what the session built:
 ///
 /// ```compile_fail,E0451
 /// let command = mikrotik_gate::Command { text: String::from("/user print") };
@@ -43,7 +44,8 @@ pub struct Command {
 }
 
 impl Command {
-    /// A command from the crate's own text. Never from anything the consumer supplied.
+    /// A command from the crate's own text, and at most one checked target value. Never from
+    /// any other text the consumer supplied.
     pub(crate) fn new(text: String) -> Command {
         debug_assert!(!text.contains(['\n', '\r']));
         Command { text }

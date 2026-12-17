@@ -10,7 +10,8 @@ mod common;
 use common::*;
 
 use mikrotik_gate::{
-    Access, Branch, Decision, Menu, Operation, Output, OutputEnd, Policy, PolicyError, Request,
+    Access, Branch, Decision, GateError, Menu, Operation, Output, OutputEnd, Policy, PolicyError,
+    Request, Target,
 };
 
 /// The floor menus FILTER §4.2 lists by path.
@@ -437,7 +438,7 @@ fn the_open_policy_gives_statistics() {
     let policy = Policy::all_free(Access::ReadOnly).unwrap();
     assert_eq!(
         policy.operations(Menu::Interface),
-        [Operation::List, Operation::Stats]
+        [Operation::List, Operation::Stats, Operation::MonitorTraffic]
     );
     assert!(policy.authorize(interface_stats()).is_ok());
     assert_eq!(
@@ -469,4 +470,150 @@ fn statistics_on_interface_have_their_own_command() {
             .describe()
             .contains("allows operation: /interface: statistics\n")
     );
+}
+
+/// A target value holds only `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, and is not
+/// empty; a refusal does not quote the value.
+#[test]
+fn a_target_holds_only_its_set() {
+    for value in ["ether1", "sfp-sfpplus1", "bond 1", "vlan.10_a,b:c/d@e+f=g"] {
+        assert!(Target::new(value).is_ok(), "{value:?}");
+    }
+    for value in [
+        "ether\"1",
+        "ether\\1",
+        "$ether1",
+        "ether1;quit",
+        "ether1\nquit",
+        "",
+    ] {
+        let error = Target::new(value).unwrap_err();
+        let text = format!("{error} {error:?}");
+        assert!(
+            value.is_empty() || !text.contains(value),
+            "{value:?}: {text}"
+        );
+        assert!(!text.contains("ether1") && !text.contains("quit"), "{text}");
+    }
+}
+
+/// The three monitoring operations, each with its target in double quotes where the
+/// catalogue puts it; an operation that names a target is not sent without one.
+#[test]
+fn monitoring_once_writes_the_target_in_double_quotes() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    let target = || Target::new("bond 1").unwrap();
+    for (request, command) in [
+        (
+            Request::monitor(Menu::InterfaceEthernet, target()),
+            "/interface ethernet monitor \"bond 1\" once",
+        ),
+        (
+            Request::monitor_traffic(Menu::Interface, target()),
+            "/interface monitor-traffic \"bond 1\" once",
+        ),
+        (
+            Request::monitor_slaves(Menu::InterfaceBonding, target()),
+            "/interface bonding monitor-slaves bond=\"bond 1\" once",
+        ),
+    ] {
+        assert_eq!(
+            policy.authorize(request).unwrap().command().as_str(),
+            command
+        );
+    }
+    assert_eq!(
+        policy.authorize(Request::new(Menu::InterfaceEthernet, Operation::Monitor)),
+        Err(PolicyError::TargetMissing(
+            Menu::InterfaceEthernet,
+            Operation::Monitor
+        ))
+    );
+}
+
+/// Monitoring is allowed as statistics are: by name, for one menu the filter allows and the
+/// catalogue gives it; not by allowing the menu, not by a branch; by the open policy.
+#[test]
+fn monitoring_is_allowed_by_name_as_statistics_are() {
+    let ether1 = || Request::monitor(Menu::InterfaceEthernet, Target::new("ether1").unwrap());
+    let menu_only = Policy::builder(Access::ReadOnly)
+        .allow(Menu::InterfaceEthernet)
+        .build()
+        .unwrap();
+    assert_eq!(
+        menu_only.authorize(ether1()),
+        Err(PolicyError::NotAllowed(Menu::InterfaceEthernet))
+    );
+    let branch = Policy::builder(Access::ReadOnly)
+        .allow_branch(Branch::Interface)
+        .build()
+        .unwrap();
+    assert_eq!(
+        branch.authorize(ether1()),
+        Err(PolicyError::NotAllowed(Menu::InterfaceEthernet))
+    );
+    assert_eq!(
+        Policy::builder(Access::ReadOnly)
+            .allow(Menu::InterfaceBonding)
+            .allow_operation(Menu::InterfaceBonding, Operation::Monitor)
+            .build(),
+        Err(PolicyError::OperationNotAllowed(
+            Menu::InterfaceBonding,
+            Operation::Monitor
+        ))
+    );
+    let named = Policy::builder(Access::ReadOnly)
+        .allow(Menu::InterfaceEthernet)
+        .allow_operation(Menu::InterfaceEthernet, Operation::Monitor)
+        .build()
+        .unwrap();
+    assert!(named.authorize(ether1()).is_ok());
+    assert_eq!(
+        named.operations(Menu::InterfaceEthernet),
+        [Operation::List, Operation::Monitor]
+    );
+    assert!(
+        named
+            .describe()
+            .contains("allows operation: /interface/ethernet: monitor\n")
+    );
+    assert!(
+        Policy::all_free(Access::ReadOnly)
+            .unwrap()
+            .authorize(ether1())
+            .is_ok()
+    );
+}
+
+/// A monitoring reply is read in the properties form, and only from the output of the
+/// command with its own target. The output is CONSTRUCTED.
+#[test]
+fn a_monitoring_read_takes_only_its_own_targets_output() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    let request =
+        |name: &str| Request::monitor(Menu::InterfaceEthernet, Target::new(name).unwrap());
+    let output = |authorized: &mikrotik_gate::Authorized| {
+        Output::new(
+            authorized.command(),
+            b"    name: ether1\r\n  status: link-ok\r\n    rate: 1Gbps\r\n".to_vec(),
+            Vec::new(),
+            Some(0),
+            OutputEnd::Complete,
+        )
+    };
+    let ether1 = policy.authorize(request("ether1")).unwrap();
+    let ether2 = policy.authorize(request("ether2")).unwrap();
+    let reply = ether1.read(output(&ether2));
+    assert!(matches!(
+        reply,
+        Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(
+            Menu::InterfaceEthernet
+        )))
+    ));
+    let ether1 = policy.authorize(request("ether1")).unwrap();
+    let own = output(&ether1);
+    let reply = ether1.read(own).unwrap();
+    let records = reply.records().unwrap().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].text("status"), Some("link-ok"));
 }
