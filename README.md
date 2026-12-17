@@ -76,7 +76,8 @@ It does:
   `/system/package`, `/system/device-mode`, `/system/history`, `/log`, `/interface/bridge/host`,
   `/interface/bridge/vlan`, `/ip/arp`, `/ip/route`, `/ipv6/route`, `/ip/neighbor`,
   `/routing/ospf/neighbor`, and the BGP sessions (`/routing/bgp/session` on v7,
-  `/routing/bgp/peer` on v6, chosen by the device's major version) — through a policy the
+  `/routing/bgp/peer` on v6, chosen by the device's major version), and `/system/health` (on v7
+  chosen by the device's platform: a list on hardware, one record on x86) — through a policy the
   program builds in its own source;
 - read `/interface`'s statistics, an operation the policy allows by name for that menu;
 - monitor once an Ethernet interface's link state, an interface's traffic or a bond's members,
@@ -97,8 +98,8 @@ It does:
 It does not write to the device, send any command it did not build itself, export the
 configuration, log in with SSH keys, pool or retry connections, or interpret what it reads.
 
-The one way out of the filters is the open policy, `all_free`: it reads every catalogued menu,
-the floor menus included, and redacts no field. A program has it only by naming it:
+The one way out of the filters is the open policy, `all_free`: it reads every catalogued menu that
+has a read, the floor menus included, and redacts no field. A program has it only by naming it:
 
 ```rust
 use mikrotik_gate::{Access, Policy};

@@ -17,8 +17,8 @@
 //! - **An absolute floor for every filter.** The device's accounts, files and backups,
 //!   scripts and the scheduler, the live IPsec keys and the ZeroTier identity are refused
 //!   under every filter; a filter that names one fails to build. The one way out is the
-//!   open policy, [`Policy::all_free`], chosen by name: it reads every catalogued menu and
-//!   redacts no field.
+//!   open policy, [`Policy::all_free`], chosen by name: it reads every catalogued menu that
+//!   has a read and redacts no field.
 //! - **Nothing is sent before the policy has said yes**, and no free text reaches the
 //!   device: a request is a [`Menu`], an [`Operation`] and, for a monitor, a checked
 //!   [`Target`], and the crate builds the command.

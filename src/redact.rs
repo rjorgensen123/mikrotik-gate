@@ -237,8 +237,8 @@ pub(crate) enum Class {
     UnknownPassed,
 }
 
-/// How `field` is classified in `variant`, the catalogue entry read for the device's major
-/// version.
+/// How `field` is classified in `variant`, the catalogue entry read for the device's version and
+/// platform.
 pub(crate) fn classify(variant: &Variant, field: &str) -> Class {
     if is_sensitive(variant.path(), field) {
         Class::Secret

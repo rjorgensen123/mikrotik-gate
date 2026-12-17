@@ -89,7 +89,9 @@ configuration; and the status and configuration menus `/system/package`, `/syste
 `/system/history`, `/log`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`,
 `/ip/route`, `/ipv6/route`, `/ip/neighbor`, `/routing/ospf/neighbor` and the BGP sessions
 (`Menu::RoutingBgpSession`: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, the session
-sending the one for the device's major version), of which `/system/history` (`action`, `undo`,
+sending the one for the device's major version), and `/system/health` (`Menu::SystemHealth`: on
+v7 a list of `name`, `value` and `type` on hardware and one record on x86, CHR among them, the
+session choosing by the device's `architecture-name`; one record on v6), of which `/system/history` (`action`, `undo`,
 `redo`), `/log` (`message`, free text) and `/routing/bgp/peer` (`tcp-md5-key`) hold secrets. The
 inventory example allows exactly `Menu::INVENTORY`, reads every menu of it,
 and shows no secrets: the licence's `password` comes back redacted. Spelled out, that policy is:
@@ -171,7 +173,7 @@ under it as under every filter, and `describe()` writes `open policy: all_free`:
 ```rust
 use mikrotik_gate::{Access, Menu, Policy};
 
-// The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+// The open policy reads every menu that has a read, and redacts nothing. Choose it on purpose.
 let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
 assert!(policy.is_all_free() && policy.allows(Menu::User));
 ```
@@ -211,8 +213,11 @@ async fn connect(policy: Policy, from_store: String) -> Result<(), Box<dyn std::
   would show it.
 - A key that is not the pin fails as `TransportError::HostKey`, carrying the key the device
   presented; the password was not sent.
-- At open the session reads `/system/resource` once and keeps only `version`
-  (`session.facts().version()`), channel included: `7.16.2 (stable)`.
+- At open the session reads `/system/resource` once and keeps `version`
+  (`session.facts().version()`), channel included: `7.16.2 (stable)`, and `architecture-name`
+  (`session.facts().architecture()`): `x86_64`. On v7 the architecture chooses the form of
+  `/system/health`; when the session could not read it, a request for that menu fails with
+  `PolicyError::PlatformUnknown`, and nothing is sent.
 - `Timeouts` bounds
   connecting (`connect`, 30 s), each request (`per_request`, 60 s) and the session's life (`total`,
   5 minutes). `total` may not exceed `max_total`, the ceiling: 5 minutes by default, settable

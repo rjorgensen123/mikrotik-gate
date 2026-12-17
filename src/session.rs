@@ -3,8 +3,8 @@
 //!
 //! A session is opened with a [`Policy`]; there is no way to open one without. Before
 //! anything else it reads the device's version, with one fixed command,
-//! [`VERSION_COMMAND`], and keeps only the `version` field as a fact of the session
-//! ([`Facts`]); the rest is discarded. That is the one read the crate makes that the
+//! [`VERSION_COMMAND`], and keeps the `version` field and the `architecture-name` field as
+//! facts of the session ([`Facts`]); the rest is discarded. That is the one read the crate makes that the
 //! consumer did not request. If it fails, the session does not open.
 //!
 //! After that, every [`Request`] goes to the policy first: [`Policy::authorize`] either
@@ -16,7 +16,7 @@
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
 
-use crate::catalogue::{Menu, Shape, Variant};
+use crate::catalogue::{Menu, Platform, Shape, Variant};
 use crate::error::{
     ConfigError, DeviceError, Dropped, GateError, PolicyError, ProtocolError, TimeoutError,
     TransportError,
@@ -29,13 +29,14 @@ use crate::transport::{
 };
 
 /// The command the crate sends at open to read the device's version, on v6 and v7
-/// alike. Only the `version` field of what it returns is kept.
+/// alike. Only the `version` and `architecture-name` fields of what it returns are kept.
 pub const VERSION_COMMAND: &str = "/system resource print";
 
 /// What the session knows about the device and the connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     version: String,
+    architecture: Option<String>,
     host_key: Option<HostKey>,
     extra_algorithms: Vec<ExtraAlgorithm>,
 }
@@ -60,6 +61,20 @@ impl Facts {
         digits.parse().ok()
     }
 
+    /// The device's `architecture-name`, as it wrote it in `/system/resource`: `x86_64`,
+    /// `arm64`. `None` when the read at open gave none, or one that is empty or holds
+    /// anything but printable ASCII without spaces. On v7 the session chooses by it the
+    /// catalogue entry of a menu whose entry differs by platform; for such a menu, `None`
+    /// means the request fails with [`PolicyError::PlatformUnknown`], and nothing is sent.
+    pub fn architecture(&self) -> Option<&str> {
+        self.architecture.as_deref()
+    }
+
+    /// The platform [`architecture`](Self::architecture) names; `None` when it is `None`.
+    pub(crate) fn platform(&self) -> Option<Platform> {
+        self.architecture.as_deref().map(Platform::of)
+    }
+
     /// The host key the device presented and the transport verified against the pin, with
     /// its type — also when the pin was a bare fingerprint, so an application can learn the
     /// type and store the typed form. `None` for a transport without one.
@@ -75,8 +90,8 @@ impl Facts {
     }
 }
 
-/// A read operation, one the catalogue gives the menu: listing, which every menu has,
-/// statistics, for the menus the catalogue names — `/interface` —, and monitoring once, which
+/// A read operation, one the catalogue gives the menu: listing, which every menu has but
+/// `/system/backup`, which has none, statistics, for the menus the catalogue names — `/interface` —, and monitoring once, which
 /// names its target ([`Target`]): `/interface/ethernet`, `/interface` and
 /// `/interface/bonding`. A filter's selections then narrow what is returned. The type cannot
 /// express anything else — no write, no argument:
@@ -260,7 +275,7 @@ pub struct Authorized {
 
 impl Authorized {
     /// Called by [`Policy::authorize`] once the policy has allowed `operation` on `menu`,
-    /// with `variant`, the catalogue entry for the device's major version, whose command for
+    /// with `variant`, the catalogue entry for the device's version and platform, whose command for
     /// the operation `command` is.
     pub(crate) fn new(
         menu: Menu,
@@ -388,9 +403,10 @@ impl<T: Transport> Session<T> {
             }
             other => other,
         })?;
-        let version = read_version(&command, output)?;
+        let (version, architecture) = read_version(&command, output)?;
         let facts = Facts {
             version,
+            architecture,
             host_key: transport.host_key(),
             extra_algorithms: transport.extra_algorithms(),
         };
@@ -429,14 +445,21 @@ impl<T: Transport> Session<T> {
     /// open ([`Facts::major`]): for a menu the catalogue does not hold on that version the
     /// reply is [`Reply::Absent`] with [`Absence::Version`], and nothing is sent; for a menu
     /// whose entry differs by major version, when the major version is not known, the
-    /// request fails with [`PolicyError::MajorVersionUnknown`], and nothing is sent. The
+    /// request fails with [`PolicyError::MajorVersionUnknown`], and nothing is sent. On v7,
+    /// for a menu whose entry differs by platform, the entry is the one for the platform read
+    /// at open ([`Facts::architecture`]); when the platform is not known, the request fails
+    /// with [`PolicyError::PlatformUnknown`], and nothing is sent. The
     /// transport then runs the one command the authorization holds, and
     /// [`Authorized::read`] reads what came back.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
-        let authorized = match self.policy.authorize_on(request, self.facts.major())? {
-            Judged::Send(authorized) => authorized,
-            Judged::Absent(reply) => return Ok(reply),
-        };
+        let authorized =
+            match self
+                .policy
+                .authorize_on(request, self.facts.major(), self.facts.platform())?
+            {
+                Judged::Send(authorized) => authorized,
+                Judged::Absent(reply) => return Ok(reply),
+            };
         let menu = authorized.menu();
         tracing::debug!(event = "request_sent", menu = %menu, "request sent");
         let output = self
@@ -636,10 +659,12 @@ fn device_error(menu: Option<Menu>, message: parse::DeviceMessage) -> GateError 
     })
 }
 
-/// The version from the output of [`VERSION_COMMAND`], `command`. An output bound to
-/// another command is refused, as a read refuses it, under the menu whose command
-/// [`VERSION_COMMAND`] is. Nothing else of it is kept, and no error carries any of it.
-fn read_version(command: &Command, output: Output) -> Result<String, GateError> {
+/// The version and the architecture from the output of [`VERSION_COMMAND`], `command`. An
+/// output bound to another command is refused, as a read refuses it, under the menu whose
+/// command [`VERSION_COMMAND`] is. The architecture is `None` when the output gives no
+/// `architecture-name`, or one that is empty or holds anything but printable ASCII without
+/// spaces. Nothing else of it is kept, and no error carries any of it.
+fn read_version(command: &Command, output: Output) -> Result<(String, Option<String>), GateError> {
     if output.command != *command {
         return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(
             Menu::SystemResource,
@@ -664,30 +689,40 @@ fn read_version(command: &Command, output: Output) -> Result<String, GateError> 
             &resource,
         )
     })?;
-    let version = parsed
-        .records
-        .into_iter()
-        .flat_map(|r| r.fields)
-        .find(|(name, _)| name == "version")
-        .map(|(_, value)| value)
+    let mut version = None;
+    let mut architecture = None;
+    for (name, value) in parsed.records.into_iter().flat_map(|r| r.fields) {
+        match name.as_str() {
+            "version" if version.is_none() => version = Some(value),
+            "architecture-name" if architecture.is_none() => architecture = Some(value),
+            _ => {}
+        }
+    }
+    let version = version
         .ok_or_else(|| protocol(None, "the version read gave no version field", whole(total)))?;
-    match String::from_utf8(version) {
+    let version = match String::from_utf8(version) {
         Ok(version)
             if !version.is_empty()
                 && version.bytes().all(|b| b.is_ascii_graphic() || b == b' ') =>
         {
-            Ok(version)
+            version
         }
-        _ => Err(protocol(
-            None,
-            "the version field is empty or not printable text",
-            whole(total),
-        )),
-    }
+        _ => {
+            return Err(protocol(
+                None,
+                "the version field is empty or not printable text",
+                whole(total),
+            ));
+        }
+    };
+    let architecture = architecture
+        .and_then(|value| String::from_utf8(value).ok())
+        .filter(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic()));
+    Ok((version, architecture))
 }
 
 /// A request's output for `menu`, read through the parser in the form `shape` by `variant`,
-/// the catalogue entry read for the device's major version, and redacted: a reply, or an
+/// the catalogue entry read for the device's version and platform, and redacted: a reply, or an
 /// error that carries only what the parser accepted.
 fn interpret(
     menu: Menu,
@@ -799,16 +834,29 @@ mod tests {
         )
     }
 
-    /// CONSTRUCTED `/system resource print` output: only `version` is kept, and a read
-    /// that gives none, or cannot be read, opens no session and carries nothing of it.
+    /// CONSTRUCTED `/system resource print` output: only `version` and
+    /// `architecture-name` are kept, and a read that gives no version, or cannot be read,
+    /// opens no session and carries nothing of it.
     #[test]
-    fn the_version_read_keeps_only_the_version() {
+    fn the_version_read_keeps_the_version_and_the_architecture() {
         let command = version_command();
         let resource = "  uptime: 1d\r\n  version: 6.49.7 (long-term)\r\n  board-name: CHR\r\n";
         assert_eq!(
             read_version(&command, out(resource)).unwrap(),
-            "6.49.7 (long-term)"
+            ("6.49.7 (long-term)".to_string(), None)
         );
+        let with_architecture = "  version: 7.16.2 (stable)\r\n  architecture-name: x86_64\r\n";
+        assert_eq!(
+            read_version(&command, out(with_architecture)).unwrap(),
+            ("7.16.2 (stable)".to_string(), Some("x86_64".to_string()))
+        );
+        // An architecture that is empty or not one printable word is not known.
+        for text in [
+            "  version: 7.16.2 (stable)\r\n  architecture-name: \r\n",
+            "  version: 7.16.2 (stable)\r\n  architecture-name: arm 64\r\n",
+        ] {
+            assert_eq!(read_version(&command, out(text)).unwrap().1, None);
+        }
         assert!(matches!(
             read_version(
                 &command,
@@ -861,11 +909,11 @@ mod tests {
             .allow(Menu::RoutingBgpSession)
             .build()
             .unwrap();
-        let authorized = match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(6))
-        {
-            Ok(Judged::Send(authorized)) => authorized,
-            other => panic!("expected a command, got {other:?}"),
-        };
+        let authorized =
+            match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(6), None) {
+                Ok(Judged::Send(authorized)) => authorized,
+                other => panic!("expected a command, got {other:?}"),
+            };
         let output = Output::new(
             authorized.command(),
             b" 0   name=\"peer1\" remote-address=192.0.2.1 tcp-md5-key=\"example-key\" \r\n"

@@ -127,7 +127,7 @@ pub enum Menu {
     IpAddress, Ipv6Address, Radius, SnmpCommunity, SystemNtpKey, SystemLicense,
     SystemPackage, SystemDeviceMode, SystemHistory, Log,
     InterfaceBridgeHost, InterfaceBridgeVlan, IpArp, IpRoute, Ipv6Route, IpNeighbor,
-    RoutingOspfNeighbor, RoutingBgpSession,
+    RoutingOspfNeighbor, RoutingBgpSession, SystemHealth,
     // under the floor:
     User, UserGroup, UserSshKeys, File,
     SystemBackup, SystemScript, SystemScriptEnvironment, SystemScheduler,
@@ -146,7 +146,7 @@ impl Menu {
     pub fn secret_fields(self) -> Vec<&'static str>;
     pub fn is_secret_bearing(self) -> bool;
     pub fn ordinary_fields(self) -> &'static [&'static str];
-    pub fn command(self) -> Option<String>;             // Some for every menu, floor menus included
+    pub fn command(self) -> Option<String>;             // Some for every menu but SystemBackup
 }
 impl Display for Menu; // the path
 ```
@@ -203,13 +203,14 @@ impl Display for Branch;
 | `IpNeighbor` | `/ip/neighbor` | allowable | `List` | — | no |
 | `RoutingOspfNeighbor` | `/routing/ospf/neighbor` | allowable | `List` | — | no |
 | `RoutingBgpSession` | v7 `/routing/bgp/session`; v6 `/routing/bgp/peer` | allowable | `List` | — | v7 no; v6 yes (`tcp-md5-key`) |
+| `SystemHealth` | `/system/health` | allowable | v7 hardware `List`; v7 x86 and v6 `Single` | — | no |
 | `User`, `UserGroup`, `UserSshKeys` | `/user`, `/user/group`, `/user/ssh-keys` | floor | `List` | — | `User` yes (`password`) |
 | `File` | `/file` | floor | `List` | — | no |
 | `SystemBackup` | `/system/backup` | floor | `List` | — | yes (`password`) |
 | `SystemScript`, `SystemScriptEnvironment` | `/system/script`, `/system/script/environment` | floor | `List` | — | `SystemScript` yes (`source`) |
 | `SystemScheduler` | `/system/scheduler` | floor | `List` | — | yes (`on-event`) |
 | `IpIpsecInstalledSa` | `/ip/ipsec/installed-sa` | floor | `List` | — | yes (`auth-key`, `enc-key`) |
-| `Zerotier` | `/zerotier` | floor | `List` | — | yes (`identity`) |
+| `Zerotier` | `/zerotier` | floor | `List` | `zerotier` | yes (`identity`) |
 
 **`INVENTORY`** is the twelve data menus — `SystemIdentity`, `SystemResource`,
 `SystemRouterboard`, `SystemLicense`, `Interface`, `InterfaceEthernet`, `InterfaceVlan`,
@@ -219,7 +220,7 @@ release. A policy names it or the exact menus, never `ALL`, which holds the floo
 with the catalogue. It is not free of secrets: `SystemLicense` is secret-bearing, its `password`
 redacted unless the policy shows secrets for it. `Radius` and `SnmpCommunity`, which also hold
 secrets, and `SystemNtpKey` are catalogued outside it, for an application that needs them, and
-so are the status and configuration menus from `SystemPackage` to `RoutingBgpSession`;
+so are the status and configuration menus from `SystemPackage` to `SystemHealth`;
 `SystemHistory` and `Log` among them hold secrets. `IpRoute` and `Ipv6Route` can be large: the
 bound on output applies to the whole table. `IpNeighbor`'s values come from other devices.
 
@@ -227,7 +228,9 @@ bound on output applies to the whole table. `IpNeighbor`'s values come from othe
 `print detail without-paging` for a `List` menu, `print` for a `Single` one —
 `/ip address print detail without-paging`, `/system identity print`. It is the same on v6 and v7,
 but for a menu whose entry differs by major version (below). Every menu has one, a floor menu too (`/user print detail without-paging`): under a filter a floor
-menu is refused before its command is used; the open policy reads it.
+menu is refused before its command is used; the open policy reads it. `SystemBackup` has none:
+the device cannot print `/system/backup`, so it has no read operation, under any policy, and the
+open policy's request for it is refused as `PolicyError::NotAllowed`, before anything is sent.
 
 **An entry per major version.** Where a menu's path or output form differs between v6 and v7, its
 entry holds one for each major version, each classified on its own, and the menu is the same
@@ -237,6 +240,18 @@ A session sends the command of the entry for the major version it read at open (
 `Display` describe the v7 entry. The v6 entry's secret field is on `SENSITIVE_FIELDS` under its
 own path (`/routing/bgp/peer` `tcp-md5-key`), and it lists no ordinary fields, so every other
 field there is unknown, and redacted.
+
+**An entry per platform on v7.** Where a menu's output form differs between platforms within v7,
+its entry holds one for v6, on every platform, and on v7 one for x86 and one for hardware, every
+other platform, and the menu is the same `Menu` value. `SystemHealth` is one: on v7 hardware a
+list of records with `name`, `value` and `type`, `/system health print detail without-paging`;
+on v7 x86, CHR among them, and on v6, one record, `/system health print`. The platform is the
+`architecture-name` read at open (`Facts::architecture`, §5): `x86` and `x86_64` are x86, any
+other value hardware. A session on v7 sends the command of the entry for that platform; on v6 it
+sends the v6 one, whatever the platform. `path`, `shape`, `may_be_absent`, `secret_fields`,
+`is_secret_bearing`, `ordinary_fields`, `command` and `Display` describe the v7 hardware entry.
+The v7 x86 entry's ordinary fields are those of MikroTik's manual; the v6 entry lists none, so
+every field there is unknown.
 
 ---
 
@@ -338,7 +353,8 @@ target, whether its secrets are shown, and what the policy selects in it. It is 
 command for a menu; the session asks the policy the same way, with the device's major version.
 It knows no device, so no major version: a menu whose entry differs by major version (§1) is,
 once the policy allows it, `Err(PolicyError::MajorVersionUnknown(menu))`, also logged as
-`request_refused`. A session judges such a menu by the major version it read at open.
+`request_refused`. A session judges such a menu by the major version it read at open, and on v7
+a menu whose entry differs by platform by the platform it read at open.
 
 `describe` writes one item per line: `access: read-only`, `allows: nothing`,
 `allows menu: /ip/address`, `allows branch: /system (covers: …)`,
@@ -505,13 +521,16 @@ pub struct Facts { /* private */ }
 impl Facts {
     pub fn version(&self) -> &str;            // as the device wrote it: "7.16.2 (stable)"
     pub fn major(&self) -> Option<u32>;       // chooses a menu's entry where v6 and v7 differ
+    pub fn architecture(&self) -> Option<&str>; // "x86_64": chooses a menu's entry by platform on v7
     pub fn host_key(&self) -> Option<&HostKey>;  // the key the device presented, typed
     pub fn extra_algorithms(&self) -> &[ExtraAlgorithm];
 }
 ```
 
-- **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps only the `version` field
-  and discards the rest. An output bound to another command is refused as a read refuses it,
+- **Open.** `establish` (and `connect`) runs `VERSION_COMMAND`, keeps the `version` field and
+  the `architecture-name` field, and discards the rest. `Facts::architecture` is `None` when
+  the read gave no `architecture-name`, or one that is empty or holds anything but printable
+  ASCII without spaces; the session opens either way. An output bound to another command is refused as a read refuses it,
   `Policy(OutputOfAnotherCommand)` with `Menu::SystemResource`, whose command `VERSION_COMMAND`
   is. A failure of that read — a device error, unrecognised output on standard error, an exit
   status other than 0, output the parser cannot read,
@@ -525,7 +544,9 @@ impl Facts {
   `Policy(TargetMissing)`, and the transport is not touched. Then the menu's entry is the one
   for `Facts::major` (§1): a menu the catalogue does not hold on that major version is
   `Reply::Absent(menu, Absence::Version(major))`, and a menu whose entry differs by major version
-  when `major()` is `None` is `Policy(MajorVersionUnknown)`; in both the transport is not touched.
+  when `major()` is `None` is `Policy(MajorVersionUnknown)`; on v7, a menu whose entry differs
+  by platform when `architecture()` is `None` is `Policy(PlatformUnknown)`; in each the
+  transport is not touched.
   Then the transport runs `Authorized::command`, and `Authorized::read` reads the output:
   0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`
      with the authorization's menu, before anything of it is read: one menu's output is never
@@ -578,7 +599,7 @@ the crate wipes it after the login, and `SecretString` is not `Clone`, so an app
 the password from its store for each new session.
 
 **Operations.** `Operation::List` lists every record of the menu, with every field the device
-gives; every menu has it. `Operation::Stats` reads the menu's statistics, for the menus the
+gives; every menu has it but `SystemBackup`, which has no read operation. `Operation::Stats` reads the menu's statistics, for the menus the
 catalogue gives it — `Menu::Interface` — with `print stats-detail without-paging` on the path:
 `/interface print stats-detail without-paging`. Its output is read in the list form; another
 form is a `Protocol` error, never a reply. `Request::new(menu, operation)` names it; the policy
@@ -873,6 +894,7 @@ pub enum PolicyError {
     TargetMissing(Menu, Operation), // an operation that names a target, requested without one
     OutputOfAnotherCommand(Menu), // a read handed the output of another command
     MajorVersionUnknown(Menu),    // the menu's entry differs by major version, which is not known
+    PlatformUnknown(Menu),        // on v7 the menu's entry differs by platform, which is not known
 }
 
 #[non_exhaustive]

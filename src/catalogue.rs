@@ -16,15 +16,22 @@
 //! - whether it may be absent on some versions or platforms, and which path words the
 //!   device's error names when it is ([`Menu::may_be_absent`]);
 //! - whether it holds a list of records or exactly one ([`Shape`]);
-//! - which read operations it has: listing, which every menu has, statistics for
-//!   `/interface`, and monitoring once, which names its target ([`Target`]), for
-//!   `/interface/ethernet`, `/interface` and `/interface/bonding` ([`Operation`]).
+//! - which read operations it has: listing, which every menu has but `/system/backup`, which
+//!   the device cannot print, statistics for `/interface`, and monitoring once, which names
+//!   its target ([`Target`]), for `/interface/ethernet`, `/interface` and
+//!   `/interface/bonding` ([`Operation`]).
 //!
 //! Where a menu's path or output form differs between v6 and v7, its entry holds one for
 //! each major version, and the menu is the same typed value to the consumer. A session
 //! chooses by the major version it read at open
 //! ([`Facts::major`](crate::Facts::major)); the methods of [`Menu`] describe the v7
 //! entry of such a menu. [`Menu::RoutingBgpSession`] is one.
+//!
+//! Where a menu's output form differs between platforms within v7, its entry holds one for
+//! v6, one for x86 on v7 and one for the other v7 platforms, the hardware; a session chooses
+//! on v7 by the platform the `architecture-name` it read at open names
+//! ([`Facts::architecture`](crate::Facts::architecture)), and the methods of [`Menu`]
+//! describe the v7 hardware entry. [`Menu::SystemHealth`] is one.
 //!
 //! [`Branch`] names a part of the menu tree a policy can allow as a whole.
 
@@ -112,6 +119,11 @@ pub enum Menu {
     /// major version: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6, where it is
     /// secret-bearing (`tcp-md5-key`). The methods of [`Menu`] describe the v7 entry.
     RoutingBgpSession,
+    /// `/system/health` — voltages, temperatures and fans. Its entry differs by platform on
+    /// v7: a list of records with `name`, `value` and `type` on hardware, one record on x86
+    /// (CHR among them); one record on v6, on every platform. The methods of [`Menu`]
+    /// describe the v7 hardware entry.
+    SystemHealth,
     /// `/user` — under the floor.
     User,
     /// `/user/group` — under the floor.
@@ -247,8 +259,8 @@ impl Variant {
     }
 }
 
-/// The variants of an entry: one for v6 and v7 alike, or one per major version, `None`
-/// where the menu does not exist on that version.
+/// The variants of an entry: one for v6 and v7 alike, one per major version, `None` where
+/// the menu does not exist on that version, or one for v6 and one per platform on v7.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Variants {
     /// The same on v6 and v7.
@@ -260,6 +272,37 @@ pub(crate) enum Variants {
         /// The v7 variant; `None` when the menu does not exist on v7.
         v7: Option<Variant>,
     },
+    /// One for v6, on every platform, and on v7 one for x86 and one for hardware: only v7
+    /// needs the platform.
+    PerPlatformOnV7 {
+        /// The v6 variant.
+        v6: Variant,
+        /// The v7 variant for x86, CHR among them.
+        v7_x86: Variant,
+        /// The v7 variant for every other platform.
+        v7_hardware: Variant,
+    },
+}
+
+/// The platform a device runs on, as far as the catalogue tells platforms apart: x86, CHR
+/// among them, or hardware, every other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Platform {
+    /// `architecture-name` is `x86` or `x86_64`.
+    X86,
+    /// Any other `architecture-name`.
+    Hardware,
+}
+
+impl Platform {
+    /// The platform `architecture-name` names: [`Platform::X86`] for `x86` and `x86_64`,
+    /// [`Platform::Hardware`] for any other value.
+    pub(crate) fn of(architecture: &str) -> Platform {
+        match architecture {
+            "x86" | "x86_64" => Platform::X86,
+            _ => Platform::Hardware,
+        }
+    }
 }
 
 /// Why no variant of an entry can be chosen for a device.
@@ -269,14 +312,22 @@ pub(crate) enum NoVariant {
     NotOnMajor(u32),
     /// The entry differs by major version, and the major version is not known.
     MajorUnknown,
+    /// The entry differs by platform on this major version, and the platform is not known.
+    PlatformUnknown,
 }
 
 impl Variants {
-    /// The variant for a device of major version `major` (`None` when it is not known):
-    /// the one variant of an entry that is the same on v6 and v7, whatever `major` is;
-    /// for an entry that differs by major version, the one for `major` when the entry
-    /// holds one. No other version's variant is ever chosen in its place.
-    pub(crate) fn on(&'static self, major: Option<u32>) -> Result<&'static Variant, NoVariant> {
+    /// The variant for a device of major version `major` and platform `platform` (`None`
+    /// when it is not known): the one variant of an entry that is the same on v6 and v7,
+    /// whatever `major` is; for an entry that differs by major version, the one for `major`
+    /// when the entry holds one; for an entry that differs by platform on v7, the v6 one on
+    /// v6, whatever `platform` is, and on v7 the one for `platform`. No other version's or
+    /// platform's variant is ever chosen in its place.
+    pub(crate) fn on(
+        &'static self,
+        major: Option<u32>,
+        platform: Option<Platform>,
+    ) -> Result<&'static Variant, NoVariant> {
         match self {
             Variants::Same(variant) => Ok(variant),
             Variants::PerMajor { v6, v7 } => {
@@ -288,21 +339,60 @@ impl Variants {
                 };
                 held.ok_or(NoVariant::NotOnMajor(major))
             }
+            Variants::PerPlatformOnV7 {
+                v6,
+                v7_x86,
+                v7_hardware,
+            } => match major.ok_or(NoVariant::MajorUnknown)? {
+                6 => Ok(v6),
+                7 => match platform.ok_or(NoVariant::PlatformUnknown)? {
+                    Platform::X86 => Ok(v7_x86),
+                    Platform::Hardware => Ok(v7_hardware),
+                },
+                other => Err(NoVariant::NotOnMajor(other)),
+            },
         }
     }
 
-    /// Every variant the entry holds: the one, or one for each major version the menu
-    /// exists on.
-    pub(crate) fn each(&self) -> impl Iterator<Item = &Variant> {
-        let (first, second) = match self {
-            Variants::Same(variant) => (Some(variant), None),
-            Variants::PerMajor { v6, v7 } => (v6.as_ref(), v7.as_ref()),
-        };
-        first.into_iter().chain(second)
+    /// The variants for a device of major version `major`, on every platform: those `on`
+    /// can choose for it. `major` is 6 or 7; any other gives none.
+    #[cfg(test)]
+    pub(crate) fn on_major(&self, major: u32) -> Vec<&Variant> {
+        match (self, major) {
+            (Variants::Same(variant), 6 | 7) => vec![variant],
+            (Variants::PerMajor { v6, .. }, 6) => v6.iter().collect(),
+            (Variants::PerMajor { v7, .. }, 7) => v7.iter().collect(),
+            (Variants::PerPlatformOnV7 { v6, .. }, 6) => vec![v6],
+            (
+                Variants::PerPlatformOnV7 {
+                    v7_x86,
+                    v7_hardware,
+                    ..
+                },
+                7,
+            ) => vec![v7_x86, v7_hardware],
+            _ => Vec::new(),
+        }
     }
 
-    /// The variant the methods of [`Menu`] describe: the one variant, or for an entry
-    /// that differs by major version the v7 one, and the v6 one when it has no v7.
+    /// Every variant the entry holds: the one, one for each major version the menu exists
+    /// on, or the v6 one and each v7 platform's.
+    pub(crate) fn each(&self) -> impl Iterator<Item = &Variant> {
+        let held: [Option<&Variant>; 3] = match self {
+            Variants::Same(variant) => [Some(variant), None, None],
+            Variants::PerMajor { v6, v7 } => [v6.as_ref(), v7.as_ref(), None],
+            Variants::PerPlatformOnV7 {
+                v6,
+                v7_x86,
+                v7_hardware,
+            } => [Some(v6), Some(v7_x86), Some(v7_hardware)],
+        };
+        held.into_iter().flatten()
+    }
+
+    /// The variant the methods of [`Menu`] describe: the one variant, for an entry that
+    /// differs by major version the v7 one, and the v6 one when it has no v7, and for an
+    /// entry that differs by platform on v7 the v7 hardware one.
     fn described(&self) -> &Variant {
         // Every entry holds at least one variant; the test
         // `commands_use_spaces_and_the_fixed_words` holds that, for every menu.
@@ -312,6 +402,7 @@ impl Variants {
                 .as_ref()
                 .or(v6.as_ref())
                 .expect("every catalogue entry holds a variant"),
+            Variants::PerPlatformOnV7 { v7_hardware, .. } => v7_hardware,
         }
     }
 }
@@ -321,6 +412,9 @@ struct Entry {
     menu: Menu,
     class: MenuClass,
     variants: Variants,
+    /// Whether the menu has listing: every menu but `/system/backup`, which the device
+    /// cannot print.
+    lists: bool,
     /// The read operations the menu has beyond listing.
     operations: &'static [Operation],
 }
@@ -865,6 +959,40 @@ const BGP_SESSION_FIELDS: &[&str] = &[
     "restart-timer",
 ];
 
+/// The fields of `/system/health` on v7 hardware, in MikroTik's manual: one record per
+/// sensor.
+const HEALTH_LIST_FIELDS: &[&str] = &["name", "value", "type"];
+
+/// The fields of `/system/health` on v7 x86, in MikroTik's manual: the sensors, one
+/// property each, and the monitoring state.
+const HEALTH_X86_FIELDS: &[&str] = &[
+    "core",
+    "3.3v",
+    "5v",
+    "12v",
+    "lm87-temp",
+    "cpu-temp",
+    "board-temp",
+    "voltage1",
+    "voltage2",
+    "voltage3",
+    "voltage4",
+    "voltage5",
+    "voltage6",
+    "voltage7",
+    "voltage8",
+    "voltage9",
+    "voltage10",
+    "temp1",
+    "temp2",
+    "temp3",
+    "fan1",
+    "fan2",
+    "fan3",
+    "state",
+    "state-after-reboot",
+];
+
 pub(crate) const fn variant(
     path: &'static str,
     shape: Shape,
@@ -890,6 +1018,7 @@ const fn allowable(
         menu,
         class: MenuClass::Allowable,
         variants: Variants::Same(variant(path, shape, may_be_absent, ordinary)),
+        lists: true,
         operations: &[],
     }
 }
@@ -900,6 +1029,7 @@ const fn allowable_per_major(menu: Menu, v6: Option<Variant>, v7: Option<Variant
         menu,
         class: MenuClass::Allowable,
         variants: Variants::PerMajor { v6, v7 },
+        lists: true,
         operations: &[],
     }
 }
@@ -909,6 +1039,7 @@ const fn floor(menu: Menu, path: &'static str, reason: &'static str) -> Entry {
         menu,
         class: MenuClass::Floor(reason),
         variants: Variants::Same(variant(path, Shape::List, &[], &[])),
+        lists: true,
         operations: &[],
     }
 }
@@ -1100,6 +1231,18 @@ const CATALOGUE: &[Entry] = &[
             BGP_SESSION_FIELDS,
         )),
     ),
+    // The fields of `/system/health` on v6 are not listed: every field there is unknown.
+    Entry {
+        menu: Menu::SystemHealth,
+        class: MenuClass::Allowable,
+        variants: Variants::PerPlatformOnV7 {
+            v6: variant("/system/health", Shape::Single, &[], &[]),
+            v7_x86: variant("/system/health", Shape::Single, &[], HEALTH_X86_FIELDS),
+            v7_hardware: variant("/system/health", Shape::List, &[], HEALTH_LIST_FIELDS),
+        },
+        lists: true,
+        operations: &[],
+    },
     floor(Menu::User, "/user", ACCOUNTS),
     floor(Menu::UserGroup, "/user/group", ACCOUNTS),
     floor(Menu::UserSshKeys, "/user/ssh-keys", ACCOUNTS),
@@ -1109,11 +1252,15 @@ const CATALOGUE: &[Entry] = &[
         "holds exports with secrets and backups, and a file named *.auto.rsc is executed \
          when uploaded",
     ),
-    floor(
-        Menu::SystemBackup,
-        "/system/backup",
-        "a full binary copy of the device, made to be restored, not read",
-    ),
+    // `/system/backup` has no `print`: it has no read operation, under any policy.
+    Entry {
+        lists: false,
+        ..floor(
+            Menu::SystemBackup,
+            "/system/backup",
+            "a full binary copy of the device, made to be restored, not read",
+        )
+    },
     floor(Menu::SystemScript, "/system/script", SCRIPTS),
     floor(
         Menu::SystemScriptEnvironment,
@@ -1130,11 +1277,15 @@ const CATALOGUE: &[Entry] = &[
         "/ip/ipsec/installed-sa",
         "the live security associations, with the keys that encrypt the traffic now",
     ),
-    floor(
-        Menu::Zerotier,
-        "/zerotier",
-        "the device's ZeroTier identity, whose secret half lets anyone act as the device",
-    ),
+    // `/zerotier` is a package of its own, and may be absent (path word `zerotier`).
+    Entry {
+        variants: Variants::Same(variant("/zerotier", Shape::List, &["zerotier"], &[])),
+        ..floor(
+            Menu::Zerotier,
+            "/zerotier",
+            "the device's ZeroTier identity, whose secret half lets anyone act as the device",
+        )
+    },
 ];
 
 impl Menu {
@@ -1167,6 +1318,7 @@ impl Menu {
         Menu::IpNeighbor,
         Menu::RoutingOspfNeighbor,
         Menu::RoutingBgpSession,
+        Menu::SystemHealth,
         Menu::User,
         Menu::UserGroup,
         Menu::UserSshKeys,
@@ -1227,16 +1379,26 @@ impl Menu {
         &self.entry().variants
     }
 
-    /// The read operations the menu has: listing, then those its entry gives beyond it.
+    /// The read operations the menu has: listing, where it has it, then those its entry
+    /// gives beyond it.
     pub(crate) fn operations(self) -> Vec<Operation> {
-        std::iter::once(Operation::List)
-            .chain(self.entry().operations.iter().copied())
+        let entry = self.entry();
+        entry
+            .lists
+            .then_some(Operation::List)
+            .into_iter()
+            .chain(entry.operations.iter().copied())
             .collect()
     }
 
     /// Whether the menu has `operation`.
     pub(crate) fn gives(self, operation: Operation) -> bool {
-        operation == Operation::List || self.entry().operations.contains(&operation)
+        let entry = self.entry();
+        if operation == Operation::List {
+            entry.lists
+        } else {
+            entry.operations.contains(&operation)
+        }
     }
 
     /// The variant the methods below describe.
@@ -1277,8 +1439,8 @@ impl Menu {
     /// that version or platform: `routerboard` for `/system/routerboard`; `ipv6` and
     /// `address` for `/ipv6/address` (v6 without the IPv6 package names `address`);
     /// `key` for `/system/ntp/key`; `device-mode` for `/system/device-mode`; `ipv6` for
-    /// `/ipv6/route`. Empty for every other menu: no other menu can give the absent outcome
-    /// from the device's error.
+    /// `/ipv6/route`; `zerotier` for `/zerotier`. Empty for every other menu: no other menu
+    /// can give the absent outcome from the device's error.
     pub fn may_be_absent(self) -> &'static [&'static str] {
         self.described().may_be_absent()
     }
@@ -1304,16 +1466,20 @@ impl Menu {
 
     /// The command the crate sends to list the menu, exactly as it is sent; `Some` for
     /// every menu, the floor menus included, which the open policy reads
-    /// ([`Policy::all_free`](crate::Policy::all_free)). Under a filter a floor menu is
-    /// refused before its command is used.
+    /// ([`Policy::all_free`](crate::Policy::all_free)), but `None` for `/system/backup`,
+    /// which the device cannot print, and which has no read under any policy. Under a filter
+    /// a floor menu is refused before its command is used.
     ///
     /// It is built from the crate's own text alone: the menu path as the command line
     /// writes it, with spaces, and the fixed words of the read and the output form. It is
     /// one line, and the same on v6 and v7 — but for a menu whose entry differs by major
     /// version, where it is the v7 command, and a session sends the one for the major
-    /// version it read at open.
+    /// version it read at open, and for a menu whose entry differs by platform on v7, where
+    /// it is the v7 hardware command, and a session sends the one for the major version and
+    /// the platform it read at open.
     pub fn command(self) -> Option<String> {
-        Some(self.described().command())
+        self.gives(Operation::List)
+            .then(|| self.described().command())
     }
 }
 
@@ -1402,6 +1568,13 @@ mod tests {
         }
     }
 
+    /// `/zerotier` is a package of its own: the device's `bad command name zerotier` means the
+    /// menu is absent.
+    #[test]
+    fn zerotier_may_be_absent() {
+        assert_eq!(Menu::Zerotier.may_be_absent(), ["zerotier"]);
+    }
+
     #[test]
     fn commands_use_spaces_and_the_fixed_words() {
         assert_eq!(
@@ -1417,9 +1590,299 @@ mod tests {
             Some("/user print detail without-paging")
         );
         for menu in Menu::ALL {
-            let command = menu.command().expect("every menu has a command");
-            assert!(!command.contains('\n') && !command.contains('\r'));
+            match menu.command() {
+                Some(command) => assert!(!command.contains('\n') && !command.contains('\r')),
+                None => assert_eq!(
+                    *menu,
+                    Menu::SystemBackup,
+                    "only /system/backup has no command"
+                ),
+            }
         }
         assert_eq!(Menu::SystemResource.shape(), Shape::Single);
+    }
+}
+
+/// The catalogue against the device's own command tree (SPEC §10.3): the saved
+/// `/console/inspect` trees in `tests/inspect/`, and the list of paths the tool that saves
+/// them walks. `DEVELOPMENT.md` describes the format.
+#[cfg(test)]
+mod inspect_trees {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fs;
+    use std::path::Path;
+
+    use super::{CATALOGUE, Platform, Variants};
+    use crate::session::Target;
+
+    /// The list of every catalogue path per major version, which the tool reads.
+    const PATHS_FILE: &str = "paths.txt";
+
+    fn inspect_dir() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/inspect")
+    }
+
+    /// What a saved tree holds for one path.
+    #[derive(Default)]
+    struct Node {
+        /// Each command, with the names of its arguments.
+        commands: BTreeMap<String, BTreeSet<String>>,
+        /// The names of the fields the device gives.
+        fields: BTreeSet<String>,
+    }
+
+    /// One saved tree: the version and architecture it was read from, the paths it holds,
+    /// and the paths it records as absent.
+    struct Tree {
+        version: String,
+        architecture: String,
+        paths: BTreeMap<String, Node>,
+        absent: BTreeSet<String>,
+    }
+
+    impl Tree {
+        /// The tree in `text`, the file `name`; a line that is not in the format fails with
+        /// the file, the line number and what is wrong.
+        fn parse(name: &str, text: &str) -> Tree {
+            let mut version = None;
+            let mut architecture = None;
+            let mut paths: BTreeMap<String, Node> = BTreeMap::new();
+            let mut absent = BTreeSet::new();
+            for (number, line) in text.lines().enumerate() {
+                let at = format!("{name}:{}", number + 1);
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                // The version and the architecture are the rest of their line, as the device
+                // wrote them: `version 7.16.2 (stable)`.
+                if let Some(value) = line.strip_prefix("version ") {
+                    assert!(version.is_none(), "{at}: a second `version` line");
+                    assert!(!value.is_empty(), "{at}: an empty version");
+                    version = Some(value.to_string());
+                    continue;
+                }
+                if let Some(value) = line.strip_prefix("architecture ") {
+                    assert!(architecture.is_none(), "{at}: a second `architecture` line");
+                    assert!(!value.is_empty(), "{at}: an empty architecture");
+                    architecture = Some(value.to_string());
+                    continue;
+                }
+                let words: Vec<&str> = line.split(' ').collect();
+                assert!(
+                    words.iter().all(|w| !w.is_empty()),
+                    "{at}: words are separated by exactly one space"
+                );
+                let node = |paths: &mut BTreeMap<String, Node>, path: &str| {
+                    assert!(
+                        paths.contains_key(path),
+                        "{at}: {path} has no `path` line before this one"
+                    );
+                };
+                match words.as_slice() {
+                    ["path", path] => {
+                        assert!(
+                            paths.insert((*path).to_string(), Node::default()).is_none(),
+                            "{at}: {path} appears twice"
+                        );
+                    }
+                    ["absent", path] => {
+                        assert!(
+                            absent.insert((*path).to_string()),
+                            "{at}: {path} appears twice"
+                        );
+                    }
+                    ["command", path, command, args @ ..] => {
+                        node(&mut paths, path);
+                        let entry = paths.get_mut(*path).expect("checked above");
+                        let args = args.iter().map(|a| (*a).to_string()).collect();
+                        assert!(
+                            entry
+                                .commands
+                                .insert((*command).to_string(), args)
+                                .is_none(),
+                            "{at}: the command {command} of {path} appears twice"
+                        );
+                    }
+                    ["field", path, field] => {
+                        node(&mut paths, path);
+                        let entry = paths.get_mut(*path).expect("checked above");
+                        assert!(
+                            entry.fields.insert((*field).to_string()),
+                            "{at}: the field {field} of {path} appears twice"
+                        );
+                    }
+                    _ => panic!(
+                        "{at}: not a line of the format: `version`, `architecture`, `path`, \
+                         `absent`, `command` or `field`, with its words"
+                    ),
+                }
+            }
+            for path in &absent {
+                assert!(
+                    !paths.contains_key(path),
+                    "{name}: {path} is both present and absent"
+                );
+            }
+            Tree {
+                version: version.unwrap_or_else(|| panic!("{name}: no `version` line")),
+                architecture: architecture
+                    .unwrap_or_else(|| panic!("{name}: no `architecture` line")),
+                paths,
+                absent,
+            }
+        }
+
+        /// The major version the tree's version begins with.
+        fn major(&self) -> u32 {
+            let digits: String = self
+                .version
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits
+                .parse()
+                .unwrap_or_else(|_| panic!("the version {} has no major version", self.version))
+        }
+    }
+
+    /// The command and the argument names of `line`, a command line the catalogue builds
+    /// for `path`: the word after the path's words, then each further word, the target in
+    /// quotes left out and an argument's value after `=` left off.
+    fn command_words(path: &str, line: &str) -> (String, BTreeSet<String>) {
+        let skip = path.trim_start_matches('/').split('/').count();
+        let mut words = line.trim_start_matches('/').split(' ').skip(skip);
+        let command = words.next().expect("a command word").to_string();
+        let args = words
+            .filter(|w| !w.starts_with('"'))
+            .map(|w| w.split('=').next().unwrap_or(w).to_string())
+            .collect();
+        (command, args)
+    }
+
+    /// How the catalogue entries the tree's version and platform choose differ from the tree:
+    /// first what fails the check — a path the tree lacks, or records as absent where the
+    /// entry may not be, and a command or an argument an operation uses that the tree does not
+    /// have —, then, path by path, the fields the catalogue knows that the tree does not name.
+    /// The known fields are the union over versions and platforms, so the second is listed,
+    /// not failed (SPEC §10.3).
+    fn differences(tree: &Tree) -> (Vec<String>, Vec<(&'static str, Vec<&'static str>)>) {
+        let major = tree.major();
+        let platform = Platform::of(&tree.architecture);
+        let target = Target::new("example").expect("a valid target");
+        let mut found = Vec::new();
+        let mut fields_missing = Vec::new();
+        for entry in CATALOGUE {
+            let variants: &'static Variants = &entry.variants;
+            let Ok(variant) = variants.on(Some(major), Some(platform)) else {
+                continue;
+            };
+            let path = variant.path();
+            if tree.absent.contains(path) {
+                if variant.may_be_absent().is_empty() {
+                    found.push(format!(
+                        "{path}: absent, and the catalogue does not allow it"
+                    ));
+                }
+                continue;
+            }
+            let Some(node) = tree.paths.get(path) else {
+                found.push(format!("{path}: not in the tree"));
+                continue;
+            };
+            for operation in entry.menu.operations() {
+                let line = variant
+                    .command_for(operation, Some(&target))
+                    .expect("a command with a target");
+                let (command, args) = command_words(path, &line);
+                match node.commands.get(&command) {
+                    None => found.push(format!("{path}: no command {command} ({line})")),
+                    Some(held) => {
+                        for arg in args.difference(held) {
+                            found.push(format!("{path}: {command} has no argument {arg}"));
+                        }
+                    }
+                }
+            }
+            let secret = variant.secret_fields();
+            let missing: Vec<&'static str> = variant
+                .ordinary_fields()
+                .iter()
+                .chain(&secret)
+                .copied()
+                .filter(|field| !node.fields.contains(*field))
+                .collect();
+            if !missing.is_empty() {
+                fields_missing.push((path, missing));
+            }
+        }
+        (found, fields_missing)
+    }
+
+    /// Each saved tree in `tests/inspect/` agrees with the catalogue entries for its version
+    /// and platform: the path exists, or the entry allows it to be absent, and the operations
+    /// it gives exist. The known fields the tree does not name are printed, one line per path
+    /// (`cargo test -- --nocapture` shows them).
+    #[test]
+    fn the_catalogue_agrees_with_every_saved_tree() {
+        let mut trees = 0;
+        let mut found = Vec::new();
+        let mut names: Vec<_> = fs::read_dir(inspect_dir())
+            .expect("tests/inspect/ is readable")
+            .map(|entry| entry.expect("an entry of tests/inspect/").file_name())
+            .collect();
+        names.sort();
+        for name in names {
+            let name = name.to_string_lossy().into_owned();
+            if name == PATHS_FILE {
+                continue;
+            }
+            let text = fs::read_to_string(inspect_dir().join(&name))
+                .unwrap_or_else(|e| panic!("cannot read tests/inspect/{name}: {e}"));
+            let tree = Tree::parse(&name, &text);
+            trees += 1;
+            let (failed, fields_missing) = differences(&tree);
+            found.extend(failed.into_iter().map(|d| format!("{name}: {d}")));
+            if !fields_missing.is_empty() {
+                println!("{name}: known fields the tree does not name:");
+                for (path, fields) in fields_missing {
+                    println!("  {path}: {}", fields.join(", "));
+                }
+            }
+        }
+        // Positive control: no tree would let the check pass for nothing.
+        assert!(trees > 0, "tests/inspect/ holds no saved tree");
+        assert!(
+            found.is_empty(),
+            "the catalogue and the saved trees differ:\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// `tests/inspect/paths.txt` lists every catalogue path per major version, in catalogue
+    /// order, each once: `<major> <path>`.
+    #[test]
+    fn the_paths_file_holds_every_catalogue_path() {
+        let mut expected = Vec::new();
+        for major in [6, 7] {
+            let mut seen = BTreeSet::new();
+            for entry in CATALOGUE {
+                for variant in entry.variants.on_major(major) {
+                    if seen.insert(variant.path()) {
+                        expected.push(format!("{major} {}", variant.path()));
+                    }
+                }
+            }
+        }
+        let text = fs::read_to_string(inspect_dir().join(PATHS_FILE))
+            .expect("tests/inspect/paths.txt is readable");
+        let held: Vec<String> = text
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            held, expected,
+            "tests/inspect/paths.txt differs from the catalogue"
+        );
     }
 }

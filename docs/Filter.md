@@ -56,8 +56,8 @@ receive none from a v7 device.
   version read at open.
 - **Branches skip the floor.** `Branch::System` covers `/system/identity`, `/system/resource`,
   `/system/routerboard`, `/system/ntp/key`, `/system/license`, `/system/package`,
-  `/system/device-mode` and `/system/history`, and never `/system/backup`, `/system/script` or
-  `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
+  `/system/device-mode`, `/system/history` and `/system/health`, and never `/system/backup`,
+  `/system/script` or `/system/scheduler`; `describe()` lists those as not covered. A branch also covers menus added
   to the catalogue later — the changelog lists every new entry. Name menus one by one to read
   exactly what you name.
 - **Fixed for the session.** The policy is given at open; there is no way to widen or replace it.
@@ -77,7 +77,8 @@ let policy = Policy::builder(Access::ReadOnly)
     .unwrap();
 ```
 
-The catalogue says which read operations each menu has: listing, which every menu has,
+The catalogue says which read operations each menu has: listing, which every menu has but
+`/system/backup`, which the device cannot print and which has no read under any policy,
 statistics for `/interface` (`print stats-detail without-paging`), and monitoring once, which
 names its target: `Operation::Monitor` for `/interface/ethernet` (`monitor "<name>" once`),
 `Operation::MonitorTraffic` for `/interface` (`monitor-traffic "<name>" once`) and
@@ -141,7 +142,7 @@ policy. No entry in a filter opens the floor; the one way out is the open policy
 ```rust
 use mikrotik_gate::{Access, Policy};
 
-// The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+// The open policy reads every menu that has a read, and redacts nothing. Choose it on purpose.
 let policy = Policy::all_free(Access::ReadOnly).unwrap();
 ```
 

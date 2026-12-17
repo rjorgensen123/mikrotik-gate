@@ -23,6 +23,8 @@ examples/inventory.rs the example program of the first release
 examples/embed.rs     how an application embeds the crate
 examples/password/    the password read both examples include (Unix terminals)
 tests/                integration tests; tests/common/mod.rs holds the constructed replies
+tests/inspect/        saved /console/inspect trees and the catalogue's paths (see below)
+tools/inspect/        the developer tool that saves a device's inspect tree (not packaged)
 docs/                 API.md (contract), Usage.md (guide), Filter.md (policy), Home.md, Reviews.md
 .github/, .gitea/     the CI workflows, one per segment, the same on both
 spec/                 the specification, the policy model and the surveys (not packaged)
@@ -311,6 +313,61 @@ No key file is created: the loopback server's host key is made in memory from a 
 **Needs a real device; the automated suite does not cover it:** the login and host-key check
 against RouterOS, the version read, the absent menus end to end, and the examples
 (SPEC §10.2, §11.4).
+
+## The catalogue against inspect
+
+`/console/inspect` describes RouterOS's command tree (SPEC §10.3). The catalogue is checked
+against trees saved from it, one file per RouterOS version and platform in `tests/inspect/`.
+
+**The check** is the unit test `the_catalogue_agrees_with_every_saved_tree` in
+`src/catalogue.rs`. For each tree it takes the catalogue entry of each menu for the tree's major
+version and platform, as a session would, and checks it: the path is in the tree, or the tree
+records it as absent and the entry has `may_be_absent` words; each operation the menu gives has
+its command and the argument words the crate's command line uses (`print` with `detail` and
+`without-paging` for a list, `monitor-slaves` with `bond` and `once`, …). It fails with every
+such difference it finds. The fields the catalogue knows are the union over versions and
+platforms, so a known ordinary or secret field the tree does not name is listed, not failed: the
+test prints them, one line per path (`cargo test -- --nocapture` shows them). Inspect describes;
+it never classifies: which fields are secret stays `SENSITIVE_FIELDS`.
+
+**`tests/inspect/paths.txt`** lists every catalogue path per major version, in catalogue order,
+one `<major> <path>` per line. The test `the_paths_file_holds_every_catalogue_path` holds it
+equal to the catalogue, so a menu added to the catalogue is added there too.
+
+**The format** of a tree is one item per line, its words separated by one space; a line that
+begins with `#` is a comment, and says where the tree came from:
+
+| Line | Meaning |
+|---|---|
+| `version <text>` | the version the tree was read from, the rest of the line as the device wrote it |
+| `architecture <text>` | the device's `architecture-name`, which gives the platform |
+| `path <path>` | the path is in the tree |
+| `absent <path>` | the path is not in the tree |
+| `command <path> <name> <arg> …` | a command of the path, with the names of its arguments |
+| `field <path> <name>` | a field name: a completion of `print proplist` or `get value-name` |
+
+Each file holds one `version` and one `architecture` line, and each path a `path` or an `absent`
+line, before its `command` and `field` lines. The file name is `<version>-<architecture>.txt`.
+A tree holds names only, never a value from the device.
+
+**The tool**, `tools/inspect/`, is a crate of its own, outside the crate's package and its
+workspace, that saves such a tree from a device. It has its own SSH connection and uses none of
+the crate's code, so the crate keeps no way to send free text. Run it by hand, against a device
+you choose:
+
+```sh
+cd tools/inspect
+cargo run --locked -- <host> <port> <user> SHA256:<host-key> ../../tests/inspect/paths.txt \
+    > ../../tests/inspect/<version>-<architecture>.txt
+```
+
+The password is the first line of standard input. The host key fingerprint is pinned: a device
+that presents another key, or a certificate, is refused before the login. The tool reads the
+version and the architecture with `:put`, then walks the paths `paths.txt` lists for the
+device's major version with `/console/inspect as-value`, `request=child` for the commands and
+their arguments and `request=completion` for the field names of `print proplist` and
+`get value-name`, and writes the tree to standard output only when every answer was read.
+Whether v6 has inspect in the same form is for the tool to establish.
 
 ## Gates
 

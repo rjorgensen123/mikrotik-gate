@@ -1,0 +1,19 @@
+# A developer tool of the mikrotik-gate repository: it saves a device's `/console/inspect` tree
+# for the catalogue's paths, in the form the catalogue check in `src/catalogue.rs` reads. It is
+# not part of the crate or its package (`include` in the crate's Cargo.toml leaves it out), and
+# it uses none of the crate's code.
+[package]
+name = "mikrotik-gate-inspect"
+edition = "2024"
+rust-version = "1.100.0"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Its own workspace root, so cargo never joins it to a package in a directory above.
+[workspace]
+
+[dependencies]
+# The same releases and features as the crate's own SSH transport.
+russh = { version = "0.66.1", default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "hash-sha1", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-aes-cbc", "key-ecdsa", "key-rsa"] }
+tokio = { version = "1.54.1", features = ["net", "time", "rt", "macros"] }
+zeroize = "1.9.2"

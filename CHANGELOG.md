@@ -78,6 +78,20 @@ Every notable change to this crate is recorded here. The format follows
   policy does, so its `operations(Menu::Interface)` holds `Operation::MonitorTraffic` too.
   Selections and redaction apply to the reply. A read takes only the output of the command with
   its own target.
+- The platform, and catalogue entries by platform on v7. The session keeps `architecture-name`
+  from the version read at open, next to the version, as `Facts::architecture`; it is `None`
+  when the read gave none, or one that is empty or holds anything but printable ASCII without
+  spaces, and the session opens either way. Where a menu's output form differs between
+  platforms within v7, its entry holds one for v6, on every platform, and on v7 one for x86
+  (`x86` and `x86_64`, CHR among them) and one for hardware, every other platform; the menu
+  stays one `Menu` value, and its methods describe the v7 hardware entry. On v7, when the
+  platform is not known, such a menu is not sent and the request fails with
+  `PolicyError::PlatformUnknown`; on v6 the platform is not needed.
+- `/system/health` in the catalogue, allowable and outside the inventory set:
+  `Menu::SystemHealth`, voltages, temperatures and fans. On v7 hardware it is a list of records
+  with `name`, `value` and `type`, sent as `/system health print detail without-paging`; on v7
+  x86 and on v6 it is one record, sent as `/system health print`. The v7 x86 entry knows the
+  fields of MikroTik's manual; the v6 entry lists none. It is not secret-bearing.
 
 ### Changed
 
@@ -101,6 +115,12 @@ Every notable change to this crate is recorded here. The format follows
   `Reply::Absent(menu, _)`; `is_absent`, `menu`, `records` and `rows` are unchanged.
 - **Breaking:** `Request` is no longer `Copy`, as it may hold a `Target`; it is `Clone`. Code that
   uses a request after passing it to `authorize` or `request` passes a clone.
+- `/system/backup` (`Menu::SystemBackup`) has no read operation, under any policy: the device has
+  no `print` for it. `Menu::command` is `None` for it, the open policy's `operations` holds
+  nothing for it, and its request is refused as `PolicyError::NotAllowed`, before anything is
+  sent. It stays under the floor for every filter.
+- `/zerotier` (`Menu::Zerotier`) may be absent, with the path word `zerotier`: it is a package
+  of its own, and the device's `bad command name zerotier` gives the absent outcome.
 
 ## [0.2.0-rc4]
 

@@ -1,0 +1,1245 @@
+# A /console/inspect tree of RouterOS 7.25.3, reduced to the catalogue's v7 paths (tests/inspect/paths.txt):
+# for each path its commands with their arguments, and the field names of `print proplist` and
+# `get value-name`. Nothing else of the tree is kept.
+#
+# Source: restraml (https://github.com/tikoci/restraml), docs/7.25.3/deep-inspect.json, the
+# base build: the routeros package alone, read from a CHR on x86_64. restraml is released under
+# the Unlicense, into the public domain.
+version 7.25.3
+architecture x86_64
+path /system/identity
+command /system/identity edit value-name
+command /system/identity export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/identity get as-string as-string-value value-name
+command /system/identity print as-value comments file interval oid without-paging
+command /system/identity reset name
+command /system/identity set name
+field /system/identity name
+path /system/resource
+command /system/resource export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/resource get as-string as-string-value value-name
+command /system/resource monitor append as-value do duration file freeze-frame-interval interval once proplist without-paging
+command /system/resource print as-value comments file interval oid without-paging
+field /system/resource architecture-name
+field /system/resource bad-blocks
+field /system/resource board-name
+field /system/resource build-time
+field /system/resource cpu
+field /system/resource cpu-count
+field /system/resource cpu-frequency
+field /system/resource cpu-load
+field /system/resource free-hdd-space
+field /system/resource free-memory
+field /system/resource minimum-version
+field /system/resource platform
+field /system/resource total-hdd-space
+field /system/resource total-memory
+field /system/resource uptime
+field /system/resource version
+field /system/resource write-sect-since-reboot
+field /system/resource write-sect-total
+absent /system/routerboard
+path /interface
+command /interface blink numbers
+command /interface comment comment numbers
+command /interface disable numbers
+command /interface edit number value-name
+command /interface enable numbers
+command /interface find where
+command /interface get as-string as-string-value number value-name
+command /interface monitor-traffic append as-value do duration file freeze-frame-interval interface interval once proplist without-paging
+command /interface print append as-value brief comments count-only detail file follow follow-only from group-by interval oid on-event order-by proplist show-ids stats stats-detail terse timestamp value-list where without-paging
+command /interface reset comment disabled l2mtu mtu name numbers
+command /interface reset-counters numbers
+command /interface set comment disabled l2mtu mtu name numbers
+command /interface export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface recursive-print
+field /interface about
+field /interface actual-mtu
+field /interface comment
+field /interface default-name
+field /interface disabled
+field /interface dynamic
+field /interface fp-rps-drop
+field /interface fp-rx-byte
+field /interface fp-rx-packet
+field /interface fp-tx-byte
+field /interface fp-tx-packet
+field /interface inactive
+field /interface l2mtu
+field /interface last-link-down-time
+field /interface last-link-up-time
+field /interface link-downs
+field /interface mac-address
+field /interface max-l2mtu
+field /interface mtu
+field /interface name
+field /interface passthrough
+field /interface power-limited
+field /interface running
+field /interface rx-byte
+field /interface rx-drop
+field /interface rx-error
+field /interface rx-packet
+field /interface slave
+field /interface tx-byte
+field /interface tx-drop
+field /interface tx-error
+field /interface tx-packet
+field /interface tx-queue-drop
+field /interface type
+field /interface vrf
+path /interface/ethernet
+command /interface/ethernet blink numbers
+command /interface/ethernet cable-test append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/ethernet comment comment numbers
+command /interface/ethernet disable numbers
+command /interface/ethernet edit number value-name
+command /interface/ethernet enable numbers
+command /interface/ethernet export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/ethernet find where
+command /interface/ethernet get as-string as-string-value number value-name
+command /interface/ethernet monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/ethernet print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids stats stats-detail terse timestamp value-list where without-paging
+command /interface/ethernet reset advertise arp arp-accept arp-timeout auto-negotiation cable-settings combo-mode comment disable-running-check disabled fec-mode l2mtu loop-protect loop-protect-disable-time loop-protect-send-interval mac-address mdix-enable mtu name numbers orig-mac-address rx-flow-control sfp-ignore-rx-los sfp-rate-select sfp-shutdown-temperature speed tx-flow-control
+command /interface/ethernet reset-counters numbers
+command /interface/ethernet reset-mac-address numbers
+command /interface/ethernet set advertise arp arp-accept arp-timeout auto-negotiation cable-settings combo-mode comment disable-running-check disabled fec-mode l2mtu loop-protect loop-protect-disable-time loop-protect-send-interval mac-address mdix-enable mtu name numbers orig-mac-address rx-flow-control sfp-ignore-rx-los sfp-rate-select sfp-shutdown-temperature speed tx-flow-control
+command /interface/ethernet unset numbers value-name
+field /interface/ethernet about
+field /interface/ethernet advertise
+field /interface/ethernet arp
+field /interface/ethernet arp-accept
+field /interface/ethernet arp-timeout
+field /interface/ethernet auto-negotiation
+field /interface/ethernet cable-settings
+field /interface/ethernet combo-mode
+field /interface/ethernet comment
+field /interface/ethernet current-learned
+field /interface/ethernet custom-drop-packet
+field /interface/ethernet default-name
+field /interface/ethernet disable-running-check
+field /interface/ethernet disabled
+field /interface/ethernet driver-rx-byte
+field /interface/ethernet driver-rx-packet
+field /interface/ethernet driver-tx-byte
+field /interface/ethernet driver-tx-packet
+field /interface/ethernet fc-fec-block-corrected
+field /interface/ethernet fc-fec-block-uncorrected
+field /interface/ethernet fc-fec-rx-block
+field /interface/ethernet fec-mode
+field /interface/ethernet l2mtu
+field /interface/ethernet loop-protect
+field /interface/ethernet loop-protect-disable-time
+field /interface/ethernet loop-protect-send-interval
+field /interface/ethernet loop-protect-status
+field /interface/ethernet mac-address
+field /interface/ethernet mdix-enable
+field /interface/ethernet mtu
+field /interface/ethernet name
+field /interface/ethernet not-learned
+field /interface/ethernet orig-mac-address
+field /interface/ethernet policy-drop-packet
+field /interface/ethernet rs-fec-codewords
+field /interface/ethernet rs-fec-corrected
+field /interface/ethernet rs-fec-symbol-error
+field /interface/ethernet rs-fec-uncorrected
+field /interface/ethernet running
+field /interface/ethernet rx-1024-1518
+field /interface/ethernet rx-1024-max
+field /interface/ethernet rx-128-255
+field /interface/ethernet rx-1519-max
+field /interface/ethernet rx-256-511
+field /interface/ethernet rx-512-1023
+field /interface/ethernet rx-64
+field /interface/ethernet rx-65-127
+field /interface/ethernet rx-align-error
+field /interface/ethernet rx-broadcast
+field /interface/ethernet rx-bytes
+field /interface/ethernet rx-carrier-error
+field /interface/ethernet rx-code-error
+field /interface/ethernet rx-control
+field /interface/ethernet rx-drop
+field /interface/ethernet rx-error-events
+field /interface/ethernet rx-fcs-error
+field /interface/ethernet rx-flow-control
+field /interface/ethernet rx-fragment
+field /interface/ethernet rx-ip-header-checksum-error
+field /interface/ethernet rx-jabber
+field /interface/ethernet rx-length-error
+field /interface/ethernet rx-multicast
+field /interface/ethernet rx-overflow
+field /interface/ethernet rx-packet
+field /interface/ethernet rx-pause
+field /interface/ethernet rx-tcp-checksum-error
+field /interface/ethernet rx-too-long
+field /interface/ethernet rx-too-short
+field /interface/ethernet rx-udp-checksum-error
+field /interface/ethernet rx-unicast
+field /interface/ethernet rx-unknown-op
+field /interface/ethernet sfp-ignore-rx-los
+field /interface/ethernet sfp-rate-select
+field /interface/ethernet sfp-shutdown-temperature
+field /interface/ethernet slave
+field /interface/ethernet speed
+field /interface/ethernet tx-1024-1518
+field /interface/ethernet tx-1024-max
+field /interface/ethernet tx-128-255
+field /interface/ethernet tx-1519-max
+field /interface/ethernet tx-256-511
+field /interface/ethernet tx-512-1023
+field /interface/ethernet tx-64
+field /interface/ethernet tx-65-127
+field /interface/ethernet tx-broadcast
+field /interface/ethernet tx-bytes
+field /interface/ethernet tx-carrier-sense-error
+field /interface/ethernet tx-collision
+field /interface/ethernet tx-control
+field /interface/ethernet tx-deferred
+field /interface/ethernet tx-drop
+field /interface/ethernet tx-drop-byte
+field /interface/ethernet tx-drop-packet
+field /interface/ethernet tx-drop-queue0-byte
+field /interface/ethernet tx-drop-queue0-packet
+field /interface/ethernet tx-drop-queue1-byte
+field /interface/ethernet tx-drop-queue1-packet
+field /interface/ethernet tx-drop-queue2-byte
+field /interface/ethernet tx-drop-queue2-packet
+field /interface/ethernet tx-drop-queue3-byte
+field /interface/ethernet tx-drop-queue3-packet
+field /interface/ethernet tx-drop-queue4-byte
+field /interface/ethernet tx-drop-queue4-packet
+field /interface/ethernet tx-drop-queue5-byte
+field /interface/ethernet tx-drop-queue5-packet
+field /interface/ethernet tx-drop-queue6-byte
+field /interface/ethernet tx-drop-queue6-packet
+field /interface/ethernet tx-drop-queue7-byte
+field /interface/ethernet tx-drop-queue7-packet
+field /interface/ethernet tx-excessive-collision
+field /interface/ethernet tx-excessive-deferred
+field /interface/ethernet tx-fcs-error
+field /interface/ethernet tx-flow-control
+field /interface/ethernet tx-fragment
+field /interface/ethernet tx-jabber
+field /interface/ethernet tx-late-collision
+field /interface/ethernet tx-multicast
+field /interface/ethernet tx-multiple-collision
+field /interface/ethernet tx-packet
+field /interface/ethernet tx-pause
+field /interface/ethernet tx-pause-honored
+field /interface/ethernet tx-queue-custom0-drop-byte
+field /interface/ethernet tx-queue-custom0-drop-packet
+field /interface/ethernet tx-queue-custom1-drop-byte
+field /interface/ethernet tx-queue-custom1-drop-packet
+field /interface/ethernet tx-queue0-byte
+field /interface/ethernet tx-queue0-packet
+field /interface/ethernet tx-queue1-byte
+field /interface/ethernet tx-queue1-packet
+field /interface/ethernet tx-queue2-byte
+field /interface/ethernet tx-queue2-packet
+field /interface/ethernet tx-queue3-byte
+field /interface/ethernet tx-queue3-packet
+field /interface/ethernet tx-queue4-byte
+field /interface/ethernet tx-queue4-packet
+field /interface/ethernet tx-queue5-byte
+field /interface/ethernet tx-queue5-packet
+field /interface/ethernet tx-queue6-byte
+field /interface/ethernet tx-queue6-packet
+field /interface/ethernet tx-queue7-byte
+field /interface/ethernet tx-queue7-packet
+field /interface/ethernet tx-rx-1024-1518
+field /interface/ethernet tx-rx-1024-max
+field /interface/ethernet tx-rx-128-255
+field /interface/ethernet tx-rx-1519-max
+field /interface/ethernet tx-rx-256-511
+field /interface/ethernet tx-rx-512-1023
+field /interface/ethernet tx-rx-64
+field /interface/ethernet tx-rx-65-127
+field /interface/ethernet tx-single-collision
+field /interface/ethernet tx-too-long
+field /interface/ethernet tx-too-short
+field /interface/ethernet tx-total-collision
+field /interface/ethernet tx-underrun
+field /interface/ethernet tx-unicast
+path /interface/bonding
+command /interface/bonding add arp arp-interval arp-ip-targets arp-timeout comment copy-from disabled down-delay forced-mac-address lacp-mode lacp-rate lacp-system-id lacp-system-priority lacp-user-key link-monitoring mii-interval min-links mlag-id mode mtu name primary slaves transmit-hash-policy up-delay
+command /interface/bonding comment comment numbers
+command /interface/bonding disable numbers
+command /interface/bonding edit number value-name
+command /interface/bonding enable numbers
+command /interface/bonding export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/bonding find where
+command /interface/bonding get as-string as-string-value number value-name
+command /interface/bonding monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/bonding monitor-slaves as-value bond duration freeze-frame-interval once proplist without-paging
+command /interface/bonding print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/bonding remove numbers
+command /interface/bonding reset arp arp-interval arp-ip-targets arp-timeout comment disabled down-delay forced-mac-address lacp-mode lacp-rate lacp-system-id lacp-system-priority lacp-user-key link-monitoring mii-interval min-links mlag-id mode mtu name numbers primary slaves transmit-hash-policy up-delay
+command /interface/bonding set arp arp-interval arp-ip-targets arp-timeout comment disabled down-delay forced-mac-address lacp-mode lacp-rate lacp-system-id lacp-system-priority lacp-user-key link-monitoring mii-interval min-links mlag-id mode mtu name numbers primary slaves transmit-hash-policy up-delay
+command /interface/bonding unset numbers value-name
+field /interface/bonding about
+field /interface/bonding arp
+field /interface/bonding arp-interval
+field /interface/bonding arp-ip-targets
+field /interface/bonding arp-timeout
+field /interface/bonding comment
+field /interface/bonding disabled
+field /interface/bonding down-delay
+field /interface/bonding forced-mac-address
+field /interface/bonding lacp-mode
+field /interface/bonding lacp-rate
+field /interface/bonding lacp-system-id
+field /interface/bonding lacp-system-priority
+field /interface/bonding lacp-user-key
+field /interface/bonding link-monitoring
+field /interface/bonding mac-address
+field /interface/bonding mii-interval
+field /interface/bonding min-links
+field /interface/bonding mlag-id
+field /interface/bonding mode
+field /interface/bonding mtu
+field /interface/bonding name
+field /interface/bonding primary
+field /interface/bonding running
+field /interface/bonding slaves
+field /interface/bonding transmit-hash-policy
+field /interface/bonding up-delay
+path /interface/vlan
+command /interface/vlan add arp arp-accept arp-timeout comment copy-from disabled forced-mac-address interface loop-protect loop-protect-disable-time loop-protect-send-interval mtu mvrp name use-service-tag vlan-id
+command /interface/vlan comment comment numbers
+command /interface/vlan disable numbers
+command /interface/vlan edit number value-name
+command /interface/vlan enable numbers
+command /interface/vlan export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/vlan find where
+command /interface/vlan get as-string as-string-value number value-name
+command /interface/vlan print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/vlan remove numbers
+command /interface/vlan reset arp arp-accept arp-timeout comment disabled forced-mac-address interface loop-protect loop-protect-disable-time loop-protect-send-interval mtu mvrp name numbers use-service-tag vlan-id
+command /interface/vlan set arp arp-accept arp-timeout comment disabled forced-mac-address interface loop-protect loop-protect-disable-time loop-protect-send-interval mtu mvrp name numbers use-service-tag vlan-id
+command /interface/vlan unset numbers value-name
+field /interface/vlan about
+field /interface/vlan arp
+field /interface/vlan arp-accept
+field /interface/vlan arp-timeout
+field /interface/vlan comment
+field /interface/vlan disabled
+field /interface/vlan forced-mac-address
+field /interface/vlan hw-offloaded
+field /interface/vlan interface
+field /interface/vlan l2mtu
+field /interface/vlan loop-protect
+field /interface/vlan loop-protect-disable-time
+field /interface/vlan loop-protect-send-interval
+field /interface/vlan loop-protect-status
+field /interface/vlan mac-address
+field /interface/vlan mtu
+field /interface/vlan mvrp
+field /interface/vlan name
+field /interface/vlan running
+field /interface/vlan use-service-tag
+field /interface/vlan vlan-id
+path /interface/bridge
+command /interface/bridge add admin-mac ageing-time arp arp-inspection arp-timeout auto-mac comment copy-from dhcp-agent-circuit-id dhcp-agent-remote-id dhcp-snooping dhcpv6-agent-circuit-id dhcpv6-agent-remote-id dhcpv6-snooping disabled ether-type fast-forward forward-delay forward-reserved-addresses frame-types igmp-snooping igmp-version ingress-filtering ip-source-guard last-member-interval last-member-query-count last-member-query-interval max-hops max-learned-entries max-message-age membership-interval mlag-heartbeat mlag-init-delay mlag-lacp-fallback mlag-peer-port mlag-priority mld-version mtu multicast-querier multicast-router mvrp name port-cost-mode priority protocol-mode pvid querier-interval querier-uses-bridge-address query-interval query-response-interval ra-guard region-name region-revision startup-query-count startup-query-interval transmit-hold-count vlan-filtering
+command /interface/bridge comment comment numbers
+command /interface/bridge disable numbers
+command /interface/bridge edit number value-name
+command /interface/bridge enable numbers
+command /interface/bridge export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/bridge find where
+command /interface/bridge get as-string as-string-value number value-name
+command /interface/bridge monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/bridge print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/bridge remove numbers
+command /interface/bridge reset admin-mac ageing-time arp arp-inspection arp-timeout auto-mac comment dhcp-agent-circuit-id dhcp-agent-remote-id dhcp-snooping dhcpv6-agent-circuit-id dhcpv6-agent-remote-id dhcpv6-snooping disabled ether-type fast-forward forward-delay forward-reserved-addresses frame-types igmp-snooping igmp-version ingress-filtering ip-source-guard last-member-interval last-member-query-count last-member-query-interval max-hops max-learned-entries max-message-age membership-interval mlag-heartbeat mlag-init-delay mlag-lacp-fallback mlag-peer-port mlag-priority mld-version mtu multicast-querier multicast-router mvrp name numbers port-cost-mode priority protocol-mode pvid querier-interval querier-uses-bridge-address query-interval query-response-interval ra-guard region-name region-revision startup-query-count startup-query-interval transmit-hold-count vlan-filtering
+command /interface/bridge set admin-mac ageing-time arp arp-inspection arp-timeout auto-mac comment dhcp-agent-circuit-id dhcp-agent-remote-id dhcp-snooping dhcpv6-agent-circuit-id dhcpv6-agent-remote-id dhcpv6-snooping disabled ether-type fast-forward forward-delay forward-reserved-addresses frame-types igmp-snooping igmp-version ingress-filtering ip-source-guard last-member-interval last-member-query-count last-member-query-interval max-hops max-learned-entries max-message-age membership-interval mlag-heartbeat mlag-init-delay mlag-lacp-fallback mlag-peer-port mlag-priority mld-version mtu multicast-querier multicast-router mvrp name numbers port-cost-mode priority protocol-mode pvid querier-interval querier-uses-bridge-address query-interval query-response-interval ra-guard region-name region-revision startup-query-count startup-query-interval transmit-hold-count vlan-filtering
+command /interface/bridge unset numbers value-name
+field /interface/bridge about
+field /interface/bridge actual-mtu
+field /interface/bridge admin-mac
+field /interface/bridge ageing-time
+field /interface/bridge arp
+field /interface/bridge arp-inspection
+field /interface/bridge arp-timeout
+field /interface/bridge auto-mac
+field /interface/bridge comment
+field /interface/bridge dhcp-agent-circuit-id
+field /interface/bridge dhcp-agent-remote-id
+field /interface/bridge dhcp-snooping
+field /interface/bridge dhcpv6-agent-circuit-id
+field /interface/bridge dhcpv6-agent-remote-id
+field /interface/bridge dhcpv6-snooping
+field /interface/bridge disabled
+field /interface/bridge dynamic
+field /interface/bridge ether-type
+field /interface/bridge fast-forward
+field /interface/bridge forward-delay
+field /interface/bridge forward-reserved-addresses
+field /interface/bridge frame-types
+field /interface/bridge igmp-snooping
+field /interface/bridge igmp-version
+field /interface/bridge ingress-filtering
+field /interface/bridge ip-source-guard
+field /interface/bridge l2mtu
+field /interface/bridge last-member-interval
+field /interface/bridge last-member-query-count
+field /interface/bridge last-member-query-interval
+field /interface/bridge mac-address
+field /interface/bridge managed
+field /interface/bridge max-hops
+field /interface/bridge max-learned-entries
+field /interface/bridge max-message-age
+field /interface/bridge membership-interval
+field /interface/bridge mlag-heartbeat
+field /interface/bridge mlag-init-delay
+field /interface/bridge mlag-lacp-fallback
+field /interface/bridge mlag-peer-port
+field /interface/bridge mlag-priority
+field /interface/bridge mld-version
+field /interface/bridge mtu
+field /interface/bridge multicast-querier
+field /interface/bridge multicast-router
+field /interface/bridge mvrp
+field /interface/bridge name
+field /interface/bridge port-cost-mode
+field /interface/bridge priority
+field /interface/bridge protocol-mode
+field /interface/bridge pvid
+field /interface/bridge querier-interval
+field /interface/bridge querier-uses-bridge-address
+field /interface/bridge query-interval
+field /interface/bridge query-response-interval
+field /interface/bridge ra-guard
+field /interface/bridge region-name
+field /interface/bridge region-revision
+field /interface/bridge running
+field /interface/bridge startup-query-count
+field /interface/bridge startup-query-interval
+field /interface/bridge transmit-hold-count
+field /interface/bridge vlan-filtering
+path /interface/bridge/port
+command /interface/bridge/port add auto-isolate bpdu-guard bridge broadcast-flood comment copy-from disabled edge fast-leave frame-types horizon hw ingress-filtering interface internal-path-cost learn multicast-router mvrp-applicant-state mvrp-registrar-state path-cost place-before point-to-point priority pvid restricted-role restricted-tcn tag-stacking trusted trusted-arp trusted-dhcpv6 trusted-ra unknown-multicast-flood unknown-unicast-flood
+command /interface/bridge/port comment comment numbers
+command /interface/bridge/port disable numbers
+command /interface/bridge/port edit number value-name
+command /interface/bridge/port enable numbers
+command /interface/bridge/port export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/bridge/port find where
+command /interface/bridge/port get as-string as-string-value number value-name
+command /interface/bridge/port monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /interface/bridge/port move destination numbers
+command /interface/bridge/port print append as-value brief comments count-only debug detail file follow follow-only from group-by interval on-event order-by proplist show-ids stats terse timestamp value-list where without-paging
+command /interface/bridge/port remove numbers
+command /interface/bridge/port reset auto-isolate bpdu-guard bridge broadcast-flood comment disabled edge fast-leave frame-types horizon hw ingress-filtering interface internal-path-cost learn multicast-router mvrp-applicant-state mvrp-registrar-state numbers path-cost point-to-point priority pvid restricted-role restricted-tcn tag-stacking trusted trusted-arp trusted-dhcpv6 trusted-ra unknown-multicast-flood unknown-unicast-flood
+command /interface/bridge/port set auto-isolate bpdu-guard bridge broadcast-flood comment disabled edge fast-leave frame-types horizon hw ingress-filtering interface internal-path-cost learn multicast-router mvrp-applicant-state mvrp-registrar-state numbers path-cost point-to-point priority pvid restricted-role restricted-tcn tag-stacking trusted trusted-arp trusted-dhcpv6 trusted-ra unknown-multicast-flood unknown-unicast-flood
+command /interface/bridge/port unset numbers value-name
+field /interface/bridge/port about
+field /interface/bridge/port actual-path-cost
+field /interface/bridge/port auto-isolate
+field /interface/bridge/port bpdu-guard
+field /interface/bridge/port bridge
+field /interface/bridge/port broadcast-flood
+field /interface/bridge/port comment
+field /interface/bridge/port debug-info
+field /interface/bridge/port declared-vlan-ids
+field /interface/bridge/port designated-bridge-id
+field /interface/bridge/port designated-cost
+field /interface/bridge/port designated-port-id
+field /interface/bridge/port disabled
+field /interface/bridge/port discard-transitions
+field /interface/bridge/port dynamic
+field /interface/bridge/port edge
+field /interface/bridge/port edge-port
+field /interface/bridge/port edge-port-discovery
+field /interface/bridge/port external-fdb-status
+field /interface/bridge/port fast-leave
+field /interface/bridge/port forward-transitions
+field /interface/bridge/port forwarding
+field /interface/bridge/port frame-types
+field /interface/bridge/port horizon
+field /interface/bridge/port hw
+field /interface/bridge/port hw-offload
+field /interface/bridge/port hw-offload-group
+field /interface/bridge/port inactive
+field /interface/bridge/port ingress-filtering
+field /interface/bridge/port interface
+field /interface/bridge/port internal-path-cost
+field /interface/bridge/port internal-root-path-cost
+field /interface/bridge/port last-topology-change
+field /interface/bridge/port learn
+field /interface/bridge/port learning
+field /interface/bridge/port managed
+field /interface/bridge/port multicast-router
+field /interface/bridge/port mvrp-applicant-state
+field /interface/bridge/port mvrp-registrar-state
+field /interface/bridge/port parent
+field /interface/bridge/port path-cost
+field /interface/bridge/port point-to-point
+field /interface/bridge/port point-to-point-port
+field /interface/bridge/port port-id
+field /interface/bridge/port priority
+field /interface/bridge/port pvid
+field /interface/bridge/port registered-vlan-ids
+field /interface/bridge/port restricted-role
+field /interface/bridge/port restricted-tcn
+field /interface/bridge/port role
+field /interface/bridge/port root-path-cost
+field /interface/bridge/port rx-bpdu
+field /interface/bridge/port rx-tc
+field /interface/bridge/port sending-rstp
+field /interface/bridge/port status
+field /interface/bridge/port tag-stacking
+field /interface/bridge/port topology-changes
+field /interface/bridge/port trusted
+field /interface/bridge/port trusted-arp
+field /interface/bridge/port trusted-dhcpv6
+field /interface/bridge/port trusted-ra
+field /interface/bridge/port tx-bpdu
+field /interface/bridge/port tx-tc
+field /interface/bridge/port unknown-multicast-flood
+field /interface/bridge/port unknown-unicast-flood
+path /ip/address
+command /ip/address add address broadcast comment copy-from disabled interface netmask network
+command /ip/address comment comment numbers
+command /ip/address disable numbers
+command /ip/address edit number value-name
+command /ip/address enable numbers
+command /ip/address export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/address find where
+command /ip/address get as-string as-string-value number value-name
+command /ip/address print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/address remove numbers
+command /ip/address reset address broadcast comment disabled interface netmask network numbers
+command /ip/address set address broadcast comment disabled interface netmask network numbers
+field /ip/address about
+field /ip/address actual-interface
+field /ip/address address
+field /ip/address broadcast
+field /ip/address comment
+field /ip/address disabled
+field /ip/address dynamic
+field /ip/address interface
+field /ip/address invalid
+field /ip/address netmask
+field /ip/address network
+field /ip/address slave
+field /ip/address vrf
+path /ipv6/address
+command /ipv6/address add address advertise auto-link-local comment copy-from disabled eui-64 from-pool from-pool-policy interface no-dad
+command /ipv6/address comment comment numbers
+command /ipv6/address disable numbers
+command /ipv6/address edit number value-name
+command /ipv6/address enable numbers
+command /ipv6/address export compact file hide-sensitive path show-sensitive terse verbose where
+command /ipv6/address find where
+command /ipv6/address get as-string as-string-value number value-name
+command /ipv6/address print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ipv6/address remove numbers
+command /ipv6/address reset address advertise auto-link-local comment disabled eui-64 from-pool from-pool-policy interface no-dad numbers
+command /ipv6/address set address advertise auto-link-local comment disabled eui-64 from-pool from-pool-policy interface no-dad numbers
+field /ipv6/address about
+field /ipv6/address actual-interface
+field /ipv6/address address
+field /ipv6/address advertise
+field /ipv6/address auto-link-local
+field /ipv6/address comment
+field /ipv6/address deprecated
+field /ipv6/address disabled
+field /ipv6/address dynamic
+field /ipv6/address eui-64
+field /ipv6/address from-pool
+field /ipv6/address from-pool-policy
+field /ipv6/address global
+field /ipv6/address interface
+field /ipv6/address invalid
+field /ipv6/address link-local
+field /ipv6/address no-dad
+field /ipv6/address preferred
+field /ipv6/address slave
+field /ipv6/address valid
+field /ipv6/address vrf
+path /radius
+command /radius add accounting-backup accounting-port address authentication-port called-id certificate comment copy-from disabled domain place-before protocol radsec-timeout realm require-message-auth secret service src-address timeout
+command /radius comment comment numbers
+command /radius disable numbers
+command /radius edit number value-name
+command /radius enable numbers
+command /radius export compact file hide-sensitive path show-sensitive terse verbose where
+command /radius find where
+command /radius get as-string as-string-value number value-name
+command /radius monitor append as-value do duration file freeze-frame-interval interval numbers once proplist without-paging
+command /radius move destination numbers
+command /radius print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /radius remove numbers
+command /radius reset accounting-backup accounting-port address authentication-port called-id certificate comment disabled domain numbers protocol radsec-timeout realm require-message-auth secret service src-address timeout
+command /radius reset-counters
+command /radius set accounting-backup accounting-port address authentication-port called-id certificate comment disabled domain numbers protocol radsec-timeout realm require-message-auth secret service src-address timeout
+field /radius about
+field /radius accounting-backup
+field /radius accounting-port
+field /radius address
+field /radius authentication-port
+field /radius called-id
+field /radius certificate
+field /radius comment
+field /radius disabled
+field /radius domain
+field /radius protocol
+field /radius radsec-timeout
+field /radius realm
+field /radius require-message-auth
+field /radius secret
+field /radius service
+field /radius src-address
+field /radius status
+field /radius timeout
+path /snmp/community
+command /snmp/community add addresses authentication-password authentication-protocol comment copy-from denied-oids disabled encryption-password encryption-protocol name read-access security write-access
+command /snmp/community comment comment numbers
+command /snmp/community disable numbers
+command /snmp/community edit number value-name
+command /snmp/community enable numbers
+command /snmp/community export compact file hide-sensitive path show-sensitive terse verbose where
+command /snmp/community find where
+command /snmp/community get as-string as-string-value number value-name
+command /snmp/community print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /snmp/community remove numbers
+command /snmp/community reset addresses authentication-password authentication-protocol comment denied-oids disabled encryption-password encryption-protocol name numbers read-access security write-access
+command /snmp/community set addresses authentication-password authentication-protocol comment denied-oids disabled encryption-password encryption-protocol name numbers read-access security write-access
+field /snmp/community about
+field /snmp/community addresses
+field /snmp/community authentication-password
+field /snmp/community authentication-protocol
+field /snmp/community comment
+field /snmp/community default
+field /snmp/community denied-oids
+field /snmp/community disabled
+field /snmp/community encryption-password
+field /snmp/community encryption-protocol
+field /snmp/community name
+field /snmp/community read-access
+field /snmp/community security
+field /snmp/community write-access
+path /system/ntp/key
+command /system/ntp/key add comment copy-from key-id key-val
+command /system/ntp/key comment comment numbers
+command /system/ntp/key edit number value-name
+command /system/ntp/key export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/ntp/key find where
+command /system/ntp/key get as-string as-string-value number value-name
+command /system/ntp/key print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /system/ntp/key remove numbers
+command /system/ntp/key reset comment key-id key-val numbers
+command /system/ntp/key set comment key-id key-val numbers
+field /system/ntp/key about
+field /system/ntp/key comment
+field /system/ntp/key key-id
+field /system/ntp/key key-val
+path /system/license
+command /system/license export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/license generate-new-id
+command /system/license get as-string as-string-value value-name
+command /system/license print as-value comments file interval oid without-paging
+command /system/license renew account append as-value do duration file freeze-frame-interval interval level once password without-paging
+field /system/license deadline-at
+field /system/license level
+field /system/license limited-upgrades
+field /system/license next-renewal-at
+field /system/license system-id
+path /system/package
+command /system/package apply-changes ignore-missing
+command /system/package disable numbers
+command /system/package downgrade
+command /system/package enable numbers
+command /system/package export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/package find where
+command /system/package get as-string as-string-value number value-name
+command /system/package print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /system/package uninstall numbers
+command /system/package unschedule numbers
+field /system/package about
+field /system/package available
+field /system/package build-time
+field /system/package bundle
+field /system/package disabled
+field /system/package name
+field /system/package scheduled
+field /system/package size
+field /system/package version
+path /system/device-mode
+command /system/device-mode export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/device-mode get as-string as-string-value value-name values
+command /system/device-mode print as-value comments config file interval without-paging
+command /system/device-mode update activation-timeout append as-value bandwidth-test container do duration email fetch file flagged flagging-enabled freeze-frame-interval hotspot install-any-version interval ipsec l2tp mode once partitions pptp proxy romon routerboard scheduler smb sniffer socks traffic-gen without-paging zerotier
+field /system/device-mode allowed-versions
+field /system/device-mode attempt-count
+field /system/device-mode bandwidth-test
+field /system/device-mode container
+field /system/device-mode email
+field /system/device-mode fetch
+field /system/device-mode flagged
+field /system/device-mode flagging-enabled
+field /system/device-mode hotspot
+field /system/device-mode install-any-version
+field /system/device-mode ipsec
+field /system/device-mode l2tp
+field /system/device-mode mode
+field /system/device-mode partitions
+field /system/device-mode pptp
+field /system/device-mode proxy
+field /system/device-mode romon
+field /system/device-mode routerboard
+field /system/device-mode scheduler
+field /system/device-mode smb
+field /system/device-mode sniffer
+field /system/device-mode socks
+field /system/device-mode traffic-gen
+field /system/device-mode zerotier
+path /system/history
+command /system/history find where
+command /system/history get as-string as-string-value number value-name
+command /system/history print append as-value brief comments count-only detail file follow follow-only group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+field /system/history about
+field /system/history action
+field /system/history by
+field /system/history floating-undo
+field /system/history policy
+field /system/history redo
+field /system/history redoable
+field /system/history time
+field /system/history trace
+field /system/history undo
+field /system/history undoable
+path /log
+command /log debug message
+command /log error message
+command /log find where
+command /log get as-string as-string-value number value-name
+command /log info message
+command /log print append as-value brief comments count-only detail file follow follow-only group-by interval on-event order-by proplist show-ids terse timestamp value-list where with-extra-info without-paging
+command /log warning message
+field /log about
+field /log buffer
+field /log extra-info
+field /log message
+field /log time
+field /log topics
+path /interface/bridge/host
+command /interface/bridge/host add bridge comment copy-from disabled interface mac-address vid
+command /interface/bridge/host comment comment numbers
+command /interface/bridge/host disable numbers
+command /interface/bridge/host edit number value-name
+command /interface/bridge/host enable numbers
+command /interface/bridge/host export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/bridge/host find where
+command /interface/bridge/host get as-string as-string-value number value-name
+command /interface/bridge/host print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/bridge/host remove numbers
+command /interface/bridge/host reset bridge comment disabled interface mac-address numbers vid
+command /interface/bridge/host set bridge comment disabled interface mac-address numbers vid
+command /interface/bridge/host unset numbers value-name
+field /interface/bridge/host about
+field /interface/bridge/host aged
+field /interface/bridge/host aged-peer
+field /interface/bridge/host bridge
+field /interface/bridge/host comment
+field /interface/bridge/host dhcpv4-expires-after
+field /interface/bridge/host dhcpv4-ip
+field /interface/bridge/host dhcpv4-server-id
+field /interface/bridge/host dhcpv4-status
+field /interface/bridge/host disabled
+field /interface/bridge/host dynamic
+field /interface/bridge/host external
+field /interface/bridge/host interface
+field /interface/bridge/host invalid
+field /interface/bridge/host local
+field /interface/bridge/host mac-address
+field /interface/bridge/host on-interface
+field /interface/bridge/host remote-ip
+field /interface/bridge/host vid
+path /interface/bridge/vlan
+command /interface/bridge/vlan add bridge comment copy-from disabled mvrp-forbidden tagged untagged vlan-ids
+command /interface/bridge/vlan comment comment numbers
+command /interface/bridge/vlan disable numbers
+command /interface/bridge/vlan edit number value-name
+command /interface/bridge/vlan enable numbers
+command /interface/bridge/vlan export compact file hide-sensitive path show-sensitive terse verbose where
+command /interface/bridge/vlan find where
+command /interface/bridge/vlan get as-string as-string-value number value-name
+command /interface/bridge/vlan print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /interface/bridge/vlan remove numbers
+command /interface/bridge/vlan reset bridge comment disabled mvrp-forbidden numbers tagged untagged vlan-ids
+command /interface/bridge/vlan set bridge comment disabled mvrp-forbidden numbers tagged untagged vlan-ids
+field /interface/bridge/vlan about
+field /interface/bridge/vlan bridge
+field /interface/bridge/vlan comment
+field /interface/bridge/vlan current-tagged
+field /interface/bridge/vlan current-untagged
+field /interface/bridge/vlan disabled
+field /interface/bridge/vlan dynamic
+field /interface/bridge/vlan managed
+field /interface/bridge/vlan mvrp-forbidden
+field /interface/bridge/vlan tagged
+field /interface/bridge/vlan untagged
+field /interface/bridge/vlan vlan-ids
+path /ip/arp
+command /ip/arp add address comment copy-from disabled interface mac-address published
+command /ip/arp comment comment numbers
+command /ip/arp disable numbers
+command /ip/arp edit number value-name
+command /ip/arp enable numbers
+command /ip/arp export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/arp find where
+command /ip/arp get as-string as-string-value number value-name
+command /ip/arp print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/arp remove numbers
+command /ip/arp reset address comment disabled interface mac-address numbers published
+command /ip/arp set address comment disabled interface mac-address numbers published
+field /ip/arp about
+field /ip/arp address
+field /ip/arp comment
+field /ip/arp complete
+field /ip/arp dhcp
+field /ip/arp disabled
+field /ip/arp dynamic
+field /ip/arp interface
+field /ip/arp invalid
+field /ip/arp mac-address
+field /ip/arp published
+field /ip/arp status
+field /ip/arp vrf
+path /ip/route
+command /ip/route add blackhole check-gateway comment copy-from disabled distance dst-address gateway pref-src routing-table scope target-scope vrf-interface
+command /ip/route check append as-value do dst-ip duration file freeze-frame-interval interval once proplist src-ip without-paging
+command /ip/route comment comment numbers
+command /ip/route disable numbers
+command /ip/route edit number value-name
+command /ip/route enable numbers
+command /ip/route export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/route find where
+command /ip/route get as-string as-string-value number value-name
+command /ip/route print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids stats terse timestamp value-list where without-paging
+command /ip/route remove numbers
+command /ip/route reset blackhole check-gateway comment disabled distance dst-address gateway numbers pref-src routing-table scope target-scope vrf-interface
+command /ip/route set blackhole check-gateway comment disabled distance dst-address gateway numbers pref-src routing-table scope target-scope vrf-interface
+command /ip/route unset numbers value-name
+field /ip/route about
+field /ip/route active
+field /ip/route bgp
+field /ip/route bgp-mpls-vpn
+field /ip/route blackhole
+field /ip/route check-gateway
+field /ip/route comment
+field /ip/route connect
+field /ip/route dhcp
+field /ip/route disabled
+field /ip/route distance
+field /ip/route dst-address
+field /ip/route dynamic
+field /ip/route ecmp
+field /ip/route gateway
+field /ip/route hw-offloaded
+field /ip/route immediate-gw
+field /ip/route inactive
+field /ip/route is-is
+field /ip/route local-address
+field /ip/route modem
+field /ip/route ospf
+field /ip/route pref-src
+field /ip/route rip
+field /ip/route routing-table
+field /ip/route scope
+field /ip/route static
+field /ip/route target-scope
+field /ip/route vpn
+field /ip/route vrf-interface
+path /ipv6/route
+command /ipv6/route add blackhole check-gateway comment copy-from disabled distance dst-address gateway pref-src routing-table scope target-scope vrf-interface
+command /ipv6/route comment comment numbers
+command /ipv6/route disable numbers
+command /ipv6/route edit number value-name
+command /ipv6/route enable numbers
+command /ipv6/route export compact file hide-sensitive path show-sensitive terse verbose where
+command /ipv6/route find where
+command /ipv6/route get as-string as-string-value number value-name
+command /ipv6/route print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids stats terse timestamp value-list where without-paging
+command /ipv6/route remove numbers
+command /ipv6/route reset blackhole check-gateway comment disabled distance dst-address gateway numbers pref-src routing-table scope target-scope vrf-interface
+command /ipv6/route set blackhole check-gateway comment disabled distance dst-address gateway numbers pref-src routing-table scope target-scope vrf-interface
+command /ipv6/route unset numbers value-name
+field /ipv6/route about
+field /ipv6/route active
+field /ipv6/route bgp
+field /ipv6/route bgp-mpls-vpn
+field /ipv6/route blackhole
+field /ipv6/route check-gateway
+field /ipv6/route comment
+field /ipv6/route connect
+field /ipv6/route dhcp
+field /ipv6/route disabled
+field /ipv6/route distance
+field /ipv6/route dst-address
+field /ipv6/route dynamic
+field /ipv6/route ecmp
+field /ipv6/route gateway
+field /ipv6/route hw-offloaded
+field /ipv6/route immediate-gw
+field /ipv6/route inactive
+field /ipv6/route is-is
+field /ipv6/route modem
+field /ipv6/route ospf
+field /ipv6/route pref-src
+field /ipv6/route rip
+field /ipv6/route routing-table
+field /ipv6/route scope
+field /ipv6/route slaac
+field /ipv6/route static
+field /ipv6/route target-scope
+field /ipv6/route vpn
+field /ipv6/route vrf-interface
+path /ip/neighbor
+command /ip/neighbor export compact file hide-sensitive path show-sensitive terse verbose where
+command /ip/neighbor find where
+command /ip/neighbor get as-string as-string-value number value-name
+command /ip/neighbor print append as-value brief comments count-only detail file follow follow-only from group-by interval oid on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /ip/neighbor unset numbers value-name
+field /ip/neighbor about
+field /ip/neighbor address
+field /ip/neighbor address4
+field /ip/neighbor address6
+field /ip/neighbor age
+field /ip/neighbor board
+field /ip/neighbor discovered-by
+field /ip/neighbor identity
+field /ip/neighbor interface
+field /ip/neighbor interface-name
+field /ip/neighbor ipv6
+field /ip/neighbor mac-address
+field /ip/neighbor platform
+field /ip/neighbor running
+field /ip/neighbor software-id
+field /ip/neighbor system-caps
+field /ip/neighbor system-caps-enabled
+field /ip/neighbor system-description
+field /ip/neighbor unpack
+field /ip/neighbor uptime
+field /ip/neighbor version
+path /routing/ospf/neighbor
+command /routing/ospf/neighbor comment comment numbers
+command /routing/ospf/neighbor edit number value-name
+command /routing/ospf/neighbor find where
+command /routing/ospf/neighbor get as-string as-string-value number value-name
+command /routing/ospf/neighbor print append as-value comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /routing/ospf/neighbor reset comment numbers
+command /routing/ospf/neighbor set comment numbers
+field /routing/ospf/neighbor about
+field /routing/ospf/neighbor address
+field /routing/ospf/neighbor adjacency
+field /routing/ospf/neighbor area
+field /routing/ospf/neighbor bdr
+field /routing/ospf/neighbor comment
+field /routing/ospf/neighbor db-summaries
+field /routing/ospf/neighbor dr
+field /routing/ospf/neighbor dynamic
+field /routing/ospf/neighbor instance
+field /routing/ospf/neighbor interface
+field /routing/ospf/neighbor ls-requests
+field /routing/ospf/neighbor ls-retransmits
+field /routing/ospf/neighbor priority
+field /routing/ospf/neighbor router-id
+field /routing/ospf/neighbor state
+field /routing/ospf/neighbor state-changes
+field /routing/ospf/neighbor timeout
+field /routing/ospf/neighbor virtual
+path /routing/bgp/session
+command /routing/bgp/session clear flag numbers
+command /routing/bgp/session dump-saved-advertisements numbers save-to
+command /routing/bgp/session find where
+command /routing/bgp/session get as-string as-string-value number value-name
+command /routing/bgp/session print append as-value comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /routing/bgp/session refresh afi numbers
+command /routing/bgp/session resend afi numbers
+command /routing/bgp/session stop numbers
+command /routing/bgp/session unset numbers value-name
+field /routing/bgp/session about
+field /routing/bgp/session cisco-vpls-nlri-len-fmt
+field /routing/bgp/session ebgp
+field /routing/bgp/session established
+field /routing/bgp/session hold-time
+field /routing/bgp/session ibgp
+field /routing/bgp/session input.add-path
+field /routing/bgp/session input.affinity
+field /routing/bgp/session input.allow-as
+field /routing/bgp/session input.as-override
+field /routing/bgp/session input.filter
+field /routing/bgp/session input.ignore-as-path-len
+field /routing/bgp/session input.last-notification
+field /routing/bgp/session input.limit-process-routes
+field /routing/bgp/session input.procid
+field /routing/bgp/session instance
+field /routing/bgp/session keepalive-time
+field /routing/bgp/session keepalive-timer
+field /routing/bgp/session last-started
+field /routing/bgp/session last-stopped
+field /routing/bgp/session limit-exceeded
+field /routing/bgp/session local.address
+field /routing/bgp/session local.afi
+field /routing/bgp/session local.as
+field /routing/bgp/session local.bytes
+field /routing/bgp/session local.capabilities
+field /routing/bgp/session local.cluster-id
+field /routing/bgp/session local.eor
+field /routing/bgp/session local.id
+field /routing/bgp/session local.messages
+field /routing/bgp/session local.port
+field /routing/bgp/session local.role
+field /routing/bgp/session multihop
+field /routing/bgp/session name
+field /routing/bgp/session nexthop-choice
+field /routing/bgp/session output.add-path
+field /routing/bgp/session output.affinity
+field /routing/bgp/session output.default-originate
+field /routing/bgp/session output.default-prepend
+field /routing/bgp/session output.filter-chain
+field /routing/bgp/session output.filter-select
+field /routing/bgp/session output.keep-sent-attributes
+field /routing/bgp/session output.last-notification
+field /routing/bgp/session output.network
+field /routing/bgp/session output.no-client-to-client-reflection
+field /routing/bgp/session output.no-early-cut
+field /routing/bgp/session output.procid
+field /routing/bgp/session output.remove-private-as
+field /routing/bgp/session prefix-count
+field /routing/bgp/session remote.address
+field /routing/bgp/session remote.afi
+field /routing/bgp/session remote.as
+field /routing/bgp/session remote.bytes
+field /routing/bgp/session remote.capabilities
+field /routing/bgp/session remote.eor
+field /routing/bgp/session remote.gr-afi
+field /routing/bgp/session remote.gr-afi-fwp
+field /routing/bgp/session remote.gr-restart
+field /routing/bgp/session remote.gr-time
+field /routing/bgp/session remote.hold-time
+field /routing/bgp/session remote.id
+field /routing/bgp/session remote.messages
+field /routing/bgp/session remote.port
+field /routing/bgp/session remote.refused-cap-opt
+field /routing/bgp/session remote.role
+field /routing/bgp/session restart-timer
+field /routing/bgp/session routing-table
+field /routing/bgp/session save-to
+field /routing/bgp/session stopped
+field /routing/bgp/session uptime
+field /routing/bgp/session use-bfd
+field /routing/bgp/session vrf
+path /system/health
+command /system/health edit value-name
+command /system/health export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/health get as-string as-string-value value-name
+command /system/health print as-value comments file interval oid without-paging
+command /system/health reset state-after-reboot
+command /system/health set state-after-reboot
+field /system/health 12v
+field /system/health 3.3v
+field /system/health 5v
+field /system/health board-temp
+field /system/health core
+field /system/health cpu-temp
+field /system/health fan1
+field /system/health fan2
+field /system/health fan3
+field /system/health lm87-temp
+field /system/health state
+field /system/health state-after-reboot
+field /system/health temp1
+field /system/health temp2
+field /system/health temp3
+field /system/health voltage1
+field /system/health voltage10
+field /system/health voltage2
+field /system/health voltage3
+field /system/health voltage4
+field /system/health voltage5
+field /system/health voltage6
+field /system/health voltage7
+field /system/health voltage8
+field /system/health voltage9
+path /user
+command /user add address comment copy-from disabled group inactivity-policy inactivity-timeout name password
+command /user comment comment numbers
+command /user disable numbers
+command /user edit number value-name
+command /user enable numbers
+command /user expire-password numbers
+command /user find where
+command /user get as-string as-string-value number value-name
+command /user print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /user remove numbers
+command /user reset address comment disabled group inactivity-policy inactivity-timeout name numbers password
+command /user set address comment disabled group inactivity-policy inactivity-timeout name numbers password
+command /user export compact file hide-sensitive path show-sensitive terse verbose where
+command /user recursive-print
+field /user about
+field /user address
+field /user comment
+field /user disabled
+field /user expired
+field /user group
+field /user inactivity-policy
+field /user inactivity-timeout
+field /user last-logged-in
+field /user name
+field /user password
+path /user/group
+command /user/group add comment copy-from name policy skin
+command /user/group comment comment numbers
+command /user/group edit number value-name
+command /user/group export compact file hide-sensitive path show-sensitive terse verbose where
+command /user/group find where
+command /user/group get as-string as-string-value number value-name
+command /user/group print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /user/group remove numbers
+command /user/group reset comment name numbers policy skin
+command /user/group set comment name numbers policy skin
+field /user/group about
+field /user/group comment
+field /user/group name
+field /user/group policy
+field /user/group skin
+path /user/ssh-keys
+command /user/ssh-keys add comment copy-from info key user
+command /user/ssh-keys comment comment numbers
+command /user/ssh-keys export compact file hide-sensitive path show-sensitive terse verbose where
+command /user/ssh-keys find where
+command /user/ssh-keys get as-string as-string-value number value-name
+command /user/ssh-keys import info public-key-file user
+command /user/ssh-keys print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /user/ssh-keys remove numbers
+field /user/ssh-keys about
+field /user/ssh-keys bits
+field /user/ssh-keys comment
+field /user/ssh-keys fingerprint
+field /user/ssh-keys info
+field /user/ssh-keys key
+field /user/ssh-keys key-type
+field /user/ssh-keys user
+path /file
+command /file add contents name type
+command /file copy name number
+command /file edit number value-name
+command /file find where
+command /file get as-string as-string-value number value-name
+command /file head as-value n number numbered
+command /file print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by path proplist recursive relative show-hidden show-ids terse timestamp value-list where without-paging
+command /file read as-value chunk-size file offset
+command /file remove numbers
+command /file reset contents name numbers type
+command /file set contents name numbers type
+command /file tail as-value n number numbered
+field /file about
+field /file contents
+field /file last-modified
+field /file name
+field /file package-architecture
+field /file package-build-time
+field /file package-name
+field /file package-version
+field /file shared
+field /file size
+field /file type
+path /system/backup
+command /system/backup load force-v6-to-v7-configuration-upgrade name password
+command /system/backup save dont-encrypt encryption name password
+path /system/script
+command /system/script add comment copy-from dont-require-permissions name owner policy source
+command /system/script comment comment numbers
+command /system/script edit number value-name
+command /system/script export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/script find where
+command /system/script get as-string as-string-value number value-name
+command /system/script print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /system/script remove numbers
+command /system/script reset comment dont-require-permissions name numbers owner policy source
+command /system/script run number use-script-permissions
+command /system/script set comment dont-require-permissions name numbers owner policy source
+command /system/script unset numbers value-name
+field /system/script about
+field /system/script comment
+field /system/script dont-require-permissions
+field /system/script invalid
+field /system/script last-started
+field /system/script name
+field /system/script owner
+field /system/script policy
+field /system/script run-count
+field /system/script source
+path /system/script/environment
+command /system/script/environment comment comment numbers
+command /system/script/environment edit number value-name
+command /system/script/environment find where
+command /system/script/environment get as-string as-string-value number value-name
+command /system/script/environment print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /system/script/environment remove numbers
+command /system/script/environment reset comment numbers value
+command /system/script/environment set comment numbers value
+field /system/script/environment about
+field /system/script/environment comment
+field /system/script/environment name
+field /system/script/environment value
+path /system/scheduler
+command /system/scheduler add comment copy-from days disabled interval name on-event policy start-date start-time
+command /system/scheduler comment comment numbers
+command /system/scheduler disable numbers
+command /system/scheduler edit number value-name
+command /system/scheduler enable numbers
+command /system/scheduler export compact file hide-sensitive path show-sensitive terse verbose where
+command /system/scheduler find where
+command /system/scheduler get as-string as-string-value number value-name
+command /system/scheduler print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids terse timestamp value-list where without-paging
+command /system/scheduler remove numbers
+command /system/scheduler reset comment days disabled interval name numbers on-event policy start-date start-time
+command /system/scheduler set comment days disabled interval name numbers on-event policy start-date start-time
+command /system/scheduler unset numbers value-name
+field /system/scheduler about
+field /system/scheduler comment
+field /system/scheduler days
+field /system/scheduler disabled
+field /system/scheduler interval
+field /system/scheduler name
+field /system/scheduler next-run
+field /system/scheduler on-event
+field /system/scheduler owner
+field /system/scheduler policy
+field /system/scheduler run-count
+field /system/scheduler start-date
+field /system/scheduler start-time
+path /ip/ipsec/installed-sa
+command /ip/ipsec/installed-sa edit number value-name
+command /ip/ipsec/installed-sa find where
+command /ip/ipsec/installed-sa flush
+command /ip/ipsec/installed-sa get as-string as-string-value number value-name
+command /ip/ipsec/installed-sa print append as-value brief comments count-only detail file follow follow-only from group-by interval on-event order-by proplist show-ids show-sensitive terse timestamp value-list where without-paging
+command /ip/ipsec/installed-sa reset add-lifetime addtime auth-algorithm auth-key current-bytes current-packets enc-algorithm enc-key enc-key-size expires-in invalid-packets numbers replay spi state
+field /ip/ipsec/installed-sa AH
+field /ip/ipsec/installed-sa ESP
+field /ip/ipsec/installed-sa about
+field /ip/ipsec/installed-sa add-lifetime
+field /ip/ipsec/installed-sa addtime
+field /ip/ipsec/installed-sa auth-algorithm
+field /ip/ipsec/installed-sa auth-key
+field /ip/ipsec/installed-sa current-bytes
+field /ip/ipsec/installed-sa current-packets
+field /ip/ipsec/installed-sa dst-address
+field /ip/ipsec/installed-sa enc-algorithm
+field /ip/ipsec/installed-sa enc-key
+field /ip/ipsec/installed-sa enc-key-size
+field /ip/ipsec/installed-sa expires-in
+field /ip/ipsec/installed-sa hw-aead
+field /ip/ipsec/installed-sa invalid-packets
+field /ip/ipsec/installed-sa replay
+field /ip/ipsec/installed-sa seen-traffic
+field /ip/ipsec/installed-sa spi
+field /ip/ipsec/installed-sa src-address
+field /ip/ipsec/installed-sa state
+absent /zerotier

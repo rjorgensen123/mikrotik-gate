@@ -206,7 +206,8 @@ fn a_branch_covers_its_menus_and_says_which_floor_menus_it_does_not() {
             Menu::SystemLicense,
             Menu::SystemPackage,
             Menu::SystemDeviceMode,
-            Menu::SystemHistory
+            Menu::SystemHistory,
+            Menu::SystemHealth
         ]
     );
     // A branch is a path prefix of whole words: /ip does not hold /ipv6.
@@ -430,6 +431,19 @@ fn a_branch_gives_no_statistics() {
         Err(PolicyError::NotAllowed(Menu::Interface))
     );
     assert!(policy.authorize(Request::list(Menu::Interface)).is_ok());
+}
+
+/// `/system/backup` has no read operation: the device cannot print it, so the open policy
+/// gives it none, and refuses its request before anything is sent.
+#[test]
+fn the_open_policy_has_no_read_of_the_backup_menu() {
+    let policy = Policy::all_free(Access::ReadOnly).unwrap();
+    assert!(policy.operations(Menu::SystemBackup).is_empty());
+    assert_eq!(Menu::SystemBackup.command(), None);
+    assert_eq!(
+        policy.authorize(Request::list(Menu::SystemBackup)),
+        Err(PolicyError::NotAllowed(Menu::SystemBackup))
+    );
 }
 
 /// The open policy allows every operation the catalogue gives, and no other.

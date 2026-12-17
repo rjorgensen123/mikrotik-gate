@@ -33,7 +33,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
-use crate::catalogue::{Branch, Menu, NoVariant, Variants};
+use crate::catalogue::{Branch, Menu, NoVariant, Platform, Variants};
 use crate::error::PolicyError;
 use crate::parse::RawRecord;
 use crate::reply::{Absence, Reply};
@@ -204,7 +204,7 @@ impl Policy {
     /// ```
     /// use mikrotik_gate::{Access, Menu, Policy};
     ///
-    /// // The open policy reads every catalogued menu and redacts nothing. Choose it on purpose.
+    /// // The open policy reads every menu that has a read, and redacts nothing. Choose it on purpose.
     /// let policy = Policy::all_free(Access::ReadOnly).expect("read-only");
     /// assert!(policy.is_all_free() && policy.allows(Menu::User));
     /// assert!(Policy::all_free(Access::ReadWrite).is_err());
@@ -340,7 +340,7 @@ impl Policy {
     /// [`PolicyError::MajorVersionUnknown`]. A session authorizes such a menu by the major
     /// version it read at open.
     pub fn authorize(&self, request: Request) -> Result<Authorized, PolicyError> {
-        match self.authorize_on(request, None)? {
+        match self.authorize_on(request, None, None)? {
             Judged::Send(authorized) => Ok(authorized),
             // Without a major version no menu is judged absent; were one, it is refused as
             // a menu whose version is not known.
@@ -348,16 +348,17 @@ impl Policy {
         }
     }
 
-    /// Judge `request` for a device of major version `major` (`None` when it is not known):
-    /// first the policy, as [`authorize`](Self::authorize) does, then the catalogue entry
-    /// for that version.
+    /// Judge `request` for a device of major version `major` and platform `platform`
+    /// (`None` when it is not known): first the policy, as [`authorize`](Self::authorize)
+    /// does, then the catalogue entry for that version and platform.
     pub(crate) fn authorize_on(
         &self,
         request: Request,
         major: Option<u32>,
+        platform: Option<Platform>,
     ) -> Result<Judged, PolicyError> {
         let variants = request.menu().variants();
-        self.judge(request, variants, major)
+        self.judge(request, variants, major, platform)
     }
 
     /// [`authorize_on`](Self::authorize_on), with the entry's variants given.
@@ -366,6 +367,7 @@ impl Policy {
         request: Request,
         variants: &'static Variants,
         major: Option<u32>,
+        platform: Option<Platform>,
     ) -> Result<Judged, PolicyError> {
         let menu = request.menu();
         let refused = |e: PolicyError| {
@@ -384,13 +386,16 @@ impl Policy {
         if operation.takes_target() && request.target().is_none() {
             return Err(refused(PolicyError::TargetMissing(menu, operation)));
         }
-        let variant = match variants.on(major) {
+        let variant = match variants.on(major, platform) {
             Ok(variant) => variant,
             Err(NoVariant::NotOnMajor(major)) => {
                 return Ok(Judged::Absent(Reply::Absent(menu, Absence::Version(major))));
             }
             Err(NoVariant::MajorUnknown) => {
                 return Err(refused(PolicyError::MajorVersionUnknown(menu)));
+            }
+            Err(NoVariant::PlatformUnknown) => {
+                return Err(refused(PolicyError::PlatformUnknown(menu)));
             }
         };
         let Some(command) = variant.command_for(operation, request.target()) else {
@@ -664,7 +669,7 @@ impl PolicyBuilder {
 #[cfg(test)]
 mod tests {
     use super::{Access, Judged, Policy};
-    use crate::catalogue::{Menu, Shape, Variants, variant};
+    use crate::catalogue::{Menu, Platform, Shape, Variants, variant};
     use crate::error::PolicyError;
     use crate::reply::{Absence, Reply};
     use crate::session::Request;
@@ -687,7 +692,7 @@ mod tests {
         };
         let policy = allowing(&[Menu::RoutingBgpSession]);
         let request = Request::list(Menu::RoutingBgpSession);
-        match policy.judge(request.clone(), &ONLY_V7, Some(6)) {
+        match policy.judge(request.clone(), &ONLY_V7, Some(6), None) {
             Ok(Judged::Absent(reply)) => assert_eq!(
                 reply,
                 Reply::Absent(Menu::RoutingBgpSession, Absence::Version(6))
@@ -695,7 +700,7 @@ mod tests {
             other => panic!("expected the absent outcome, got {other:?}"),
         }
         assert!(matches!(
-            policy.judge(request, &ONLY_V7, Some(7)),
+            policy.judge(request, &ONLY_V7, Some(7), None),
             Ok(Judged::Send(_))
         ));
     }
@@ -709,7 +714,7 @@ mod tests {
             (6, "/routing bgp peer print detail without-paging"),
             (7, "/routing bgp session print detail without-paging"),
         ] {
-            match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(major)) {
+            match policy.authorize_on(Request::list(Menu::RoutingBgpSession), Some(major), None) {
                 Ok(Judged::Send(authorized)) => {
                     assert_eq!(authorized.command().as_str(), command);
                 }
@@ -717,7 +722,7 @@ mod tests {
             }
         }
         for major in [Some(6), Some(7), None] {
-            match policy.authorize_on(Request::list(Menu::SystemIdentity), major) {
+            match policy.authorize_on(Request::list(Menu::SystemIdentity), major, None) {
                 Ok(Judged::Send(authorized)) => {
                     assert_eq!(authorized.command().as_str(), "/system identity print");
                 }
@@ -733,7 +738,7 @@ mod tests {
         let request = Request::list(Menu::RoutingBgpSession);
         let policy = allowing(&[Menu::RoutingBgpSession]);
         assert!(matches!(
-            policy.authorize_on(request.clone(), None),
+            policy.authorize_on(request.clone(), None, None),
             Err(PolicyError::MajorVersionUnknown(Menu::RoutingBgpSession))
         ));
         assert_eq!(
@@ -744,5 +749,44 @@ mod tests {
             Policy::deny_all().authorize(request),
             Err(PolicyError::NotAllowed(Menu::RoutingBgpSession))
         );
+    }
+
+    /// `/system/health` is chosen by the platform on v7 — the list form on hardware, one
+    /// record on x86 — and on v6 it is one record whatever the platform, known or not.
+    #[test]
+    fn the_health_form_is_chosen_by_the_platform_on_v7_and_not_on_v6() {
+        let policy = allowing(&[Menu::SystemHealth]);
+        for (major, platform, command) in [
+            (
+                7,
+                Some(Platform::Hardware),
+                "/system health print detail without-paging",
+            ),
+            (7, Some(Platform::X86), "/system health print"),
+            (6, None, "/system health print"),
+            (6, Some(Platform::Hardware), "/system health print"),
+            (6, Some(Platform::X86), "/system health print"),
+        ] {
+            match policy.authorize_on(Request::list(Menu::SystemHealth), Some(major), platform) {
+                Ok(Judged::Send(authorized)) => {
+                    assert_eq!(authorized.command().as_str(), command);
+                }
+                other => panic!("v{major} {platform:?}: expected a command, got {other:?}"),
+            }
+        }
+        assert_eq!(Platform::of("x86_64"), Platform::X86);
+        assert_eq!(Platform::of("x86"), Platform::X86);
+        assert_eq!(Platform::of("arm64"), Platform::Hardware);
+    }
+
+    /// On v7, when the platform is not known, `/system/health` is not sent: the request
+    /// fails, after the policy has allowed it, and no command is made.
+    #[test]
+    fn an_unknown_platform_on_v7_sends_no_health() {
+        let policy = allowing(&[Menu::SystemHealth]);
+        assert!(matches!(
+            policy.authorize_on(Request::list(Menu::SystemHealth), Some(7), None),
+            Err(PolicyError::PlatformUnknown(Menu::SystemHealth))
+        ));
     }
 }

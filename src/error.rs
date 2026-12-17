@@ -90,6 +90,11 @@ pub enum PolicyError {
     /// outside a session, by [`Policy::authorize`](crate::Policy::authorize). Nothing was
     /// sent: one version's command is never sent to a device of the other.
     MajorVersionUnknown(Menu),
+    /// A request on a v7 device for a menu whose entry differs by platform on v7, when the
+    /// platform is not known: the read at open gave no `architecture-name` the crate could
+    /// read ([`Facts::architecture`](crate::Facts::architecture) is `None`). Nothing was
+    /// sent: one platform's command is never sent to a device of another.
+    PlatformUnknown(Menu),
 }
 
 impl fmt::Display for PolicyError {
@@ -184,6 +189,13 @@ impl fmt::Display for PolicyError {
                  is not known: the version the session read at open does not begin with it, or \
                  the request was authorized outside a session; nothing was sent — read the menu \
                  through a session, and report the device's version if the session gave this"
+            ),
+            PolicyError::PlatformUnknown(menu) => write!(
+                f,
+                "the v7 entry of {menu} differs between x86 and other platforms, and the \
+                 device's platform is not known: the read at open gave no architecture-name the \
+                 crate could read; nothing was sent — report the device's version and \
+                 architecture-name"
             ),
         }
     }
