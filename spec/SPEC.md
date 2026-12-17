@@ -341,8 +341,9 @@ blocked [MI §5]. Key exchange and MACs are not in the manual; third-party sourc
 - **The version is read at open.** After the host key is verified and the login succeeds, and
   before any request, the crate reads `/system/resource` [DP §2, MI §14] with one fixed command
   that must work identically on v6 and v7; the implementation must establish which. Of that read,
-  only the `version` field is kept, as a fact of the session, as the device wrote it, channel
-  included [DP §2]. The rest is discarded: none of its values is returned or logged; a failed
+  the `version` field is kept, as a fact of the session, as the device wrote it, channel
+  included [DP §2], and `architecture-name`, which tells a platform whose output differs (section
+  6.2). The rest is discarded: none of its values is returned or logged; a failed
   version read carries only the masked shape of the output, or the console's recognised error
   line (section 9.2). This is the one read the crate makes that the consumer did not request. It
   is needed because the commands the crate builds may differ between versions (sections 6.2,
@@ -429,7 +430,11 @@ by guessing. Each path is classified on its own (FILTER §5), since the fields d
   outcome (section 6.6), which says that the version is why and names it.
 - **When the session cannot tell the major version**, a menu whose entry differs by version is not
   sent: the request fails, rather than send one version's command to a device of the other.
-- Finer distinctions, by minor version or by platform, are added when a menu needs them.
+- **By platform where the form differs.** A menu whose form differs between platforms rather
+  than versions has an entry for each, chosen by the `architecture-name` read at open:
+  `/system/health` is a list of named values on v7 hardware, and one record on x86 (CHR among
+  them) and on v6. When the session cannot tell the platform, such a menu is not sent.
+- Finer distinctions, by minor version, are added when a menu needs them.
 - A menu's public description — its path, shape and fields — gives its v7 entry; the secret
   fields of every path, the v6 ones included, are on the public sensitive-field list (FILTER §5).
 
@@ -763,6 +768,24 @@ devices, outside the automated suite. The acceptance criteria in section 11.4 ar
 must show. The SSH transport's negotiation, host-key handling, the output form and every "must
 establish" in this document are established on real devices, not assumed.
 
+### 10.3 The catalogue against the device's own command tree
+
+`/console/inspect` describes RouterOS's command tree [MI §7]. The catalogue is checked against it,
+so a path, an operation or a field the catalogue claims for a version is one the device has:
+
+- **Saved trees, checked by a test.** A tree saved for a RouterOS version is kept in the
+  repository, reduced to the paths the catalogue holds. A test checks each catalogue entry for
+  that version against it: the path exists, the operations it gives exist, and each field the
+  catalogue knows is one the device names. A tree may come from the project that publishes
+  inspect output per v7 version (its licence allows it) or from a device.
+- **A tool for a device.** A developer tool, run by hand against a device the developer chooses,
+  walks `/console/inspect` for the catalogue's paths and saves the tree in the same form. It has
+  its own SSH connection, is not part of the crate or its package, and never runs in a session:
+  the crate itself keeps no way to send free text. Whether v6 has inspect in the same form is for
+  the tool to establish.
+- Inspect describes; it never classifies. Which fields are secret stays the crate's own list
+  (FILTER §5).
+
 DEVELOPMENT.md, section "Assumptions about device behaviour", lists each assumption the
 implementation makes about the device, where the code depends on it, and what an application
 sees if it is wrong.
@@ -830,9 +853,8 @@ classified in FILTER §5. These are allowable, outside the inventory set:
 | `/routing/ospf/neighbor` | OSPF neighbours | May be absent where routing is not installed; the word must be established |
 | BGP sessions | The BGP peers and the state of each session | One entry per major version: `/routing/bgp/session` on v7, `/routing/bgp/peer` on v6 (section 6.2) |
 
-Menus whose form differs between platforms rather than versions, `/system/health` among them (a
-list of named values on v7 hardware, one record on v6 and x86), wait until the catalogue can
-tell platforms apart (section 6.2).
+`/system/health` (voltages, temperatures, fans) has an entry by platform (section 6.2); it is
+not secret-bearing.
 
 ### 11.3 The example program
 

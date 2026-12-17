@@ -226,6 +226,7 @@ in (section 13):
 | `/snmp/community` | yes: the SNMP v3 passwords | no | `name` is shown (above) |
 | `/system/package`, `/interface/bridge/host`, `/interface/bridge/vlan`, `/ip/arp`, `/ip/neighbor` | no | no | |
 | `/system/device-mode` | no | `device-mode` | |
+| `/system/health` | no | to be established | One entry per platform (SPEC §6.2) |
 | `/system/history` | yes: `action`, `undo`, `redo` | no | |
 | `/log` | yes: `message` | no | `message` is free text, and treated as secret |
 | `/ip/route`, `/ipv6/route` | no | `/ipv6/route` (`ipv6`) | |
