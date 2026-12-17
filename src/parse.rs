@@ -31,7 +31,8 @@
 //!   per line, the value to the end of the line, trailing spaces removed. A `;;;` line
 //!   before the first property is the record's comment.
 //!   Read as frames ([`parse_frames`]), for an operation that redraws its output, a field name
-//!   the frame already holds begins a new frame, and the reply is the last frame. The fetched
+//!   the frame already holds begins a new frame, and the reply is the last frame; a stream
+//!   ([`FrameStream`]) hands out each frame as one record once it is whole. The fetched
 //!   form ([`parse_fetched`]) is that, whose last frame holds `status`, `downloaded` and
 //!   `data`.
 //! - **The count form**, `print count-only`: exactly one line holding a non-negative whole
@@ -1101,126 +1102,304 @@ pub(crate) fn parse_fetched(out: &[u8]) -> Result<Parsed, Failure> {
 
 /// Read the properties form, one record, or, with `frames`, the last of its frames.
 fn parse_properties(out: &[u8], frames: bool) -> Result<Parsed, Failure> {
-    // The last two lines accepted, with what was read on them, for the shape.
-    let mut lines: VecDeque<Accepted> = VecDeque::new();
-    let keep = |lines: &mut VecDeque<Accepted>, line: Accepted| {
-        if lines.len() == 2 {
-            lines.pop_front();
-        }
-        lines.push_back(line);
-    };
-    let mut record = RawRecord::default();
-    let mut names = HashSet::new();
+    let mut properties = Properties::new(frames);
     for line in Lines::new(out) {
-        // The one record is accepted only once the output has ended: on a failure nothing
-        // is accepted, and what is dropped begins at the output's start.
-        let fail = |reason, line, stop, lines: &VecDeque<Accepted>| Failure {
+        match line {
+            // A frame the next one ended is not the reply: only the last is.
+            Ok((at, text)) => drop(properties.line(at, text)?),
+            Err((reason, line, stop)) => return Err(properties.fail(reason, line, stop)),
+        }
+    }
+    if properties.record.fields.is_empty() {
+        return Err(Failure {
+            reason: "no properties in the output",
+            accepted: Vec::new(),
+            at: 0,
+            line: 0,
+            starts: properties.lines.into(),
+            stop: 0,
+        });
+    }
+    Ok(Parsed {
+        legend: Vec::new(),
+        records: vec![properties.record],
+        summary: None,
+    })
+}
+
+/// The properties form read a line at a time: one record, or, with `frames`, a sequence of
+/// frames, where a field name the frame already holds begins the next.
+struct Properties {
+    frames: bool,
+    /// The record, or the frame, being read.
+    record: RawRecord,
+    /// Its field names, for the duplicate check and the start of the next frame.
+    names: HashSet<String>,
+    /// The offset of its first line.
+    start: usize,
+    /// The last two lines accepted, with what was read on them, for the shape.
+    lines: VecDeque<Accepted>,
+}
+
+impl Properties {
+    fn new(frames: bool) -> Properties {
+        Properties {
+            frames,
+            record: RawRecord::default(),
+            names: HashSet::new(),
+            start: 0,
+            lines: VecDeque::new(),
+        }
+    }
+
+    /// A failure on the line at `line`, at the byte at `stop`. A reply's one record is
+    /// accepted only once the output has ended: nothing is accepted, and what is dropped
+    /// begins at the output's start.
+    fn fail(&self, reason: &'static str, line: usize, stop: usize) -> Failure {
+        Failure {
             reason,
             accepted: Vec::new(),
             at: 0,
             line,
-            starts: lines.iter().cloned().collect(),
+            starts: self.lines.iter().cloned().collect(),
             stop,
-        };
-        let (at, text) = match line {
-            Ok(line) => line,
-            Err((reason, line, stop)) => return Err(fail(reason, line, stop, &lines)),
-        };
+        }
+    }
+
+    /// Keep `line` among the last two lines accepted.
+    fn keep(&mut self, line: Accepted) {
+        if self.lines.len() == 2 {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    /// Whether the record, or the frame, being read has begun: a property or a comment.
+    fn begun(&self) -> bool {
+        !self.record.fields.is_empty() || self.record.comment.is_some()
+    }
+
+    /// Read `text`, the line at `at` without its line end. The frame it ended, when its
+    /// field name begins the next one.
+    fn line(&mut self, at: usize, text: &[u8]) -> Result<Option<RawRecord>, Failure> {
         if is_blank(text) {
-            continue;
+            return Ok(None);
         }
         let trimmed = trim_start(text);
         let indent = at + text.len() - trimmed.len();
         // A `;;;` line before the first property is the record's comment, as in the list
         // form: `/system routerboard print` begins with one after a firmware upgrade.
         if let Some(comment) = trimmed.strip_prefix(b";;;")
-            && record.fields.is_empty()
-            && record.comment.is_none()
+            && self.record.fields.is_empty()
+            && self.record.comment.is_none()
         {
             let comment = trim_end(comment);
-            record.comment = Some(comment.strip_prefix(b" ").unwrap_or(comment).to_vec());
-            keep(
-                &mut lines,
-                Accepted {
-                    at,
-                    start: false,
-                    spans: vec![Span {
-                        part: Part::Comment,
-                        start: indent,
-                        end: at + text.len(),
-                    }],
-                },
-            );
-            continue;
+            self.record.comment = Some(comment.strip_prefix(b" ").unwrap_or(comment).to_vec());
+            self.start = at;
+            self.keep(Accepted {
+                at,
+                start: false,
+                spans: vec![Span {
+                    part: Part::Comment,
+                    start: indent,
+                    end: at + text.len(),
+                }],
+            });
+            return Ok(None);
         }
         let Some(name_len) = field_name(trimmed, b':') else {
-            return Err(fail(
-                "a line that is not a name: value property",
-                at,
-                at,
-                &lines,
-            ));
+            return Err(self.fail("a line that is not a name: value property", at, at));
         };
         let rest = &trimmed[name_len + 1..];
         let value = match rest.first() {
             None => &[][..],
             Some(b' ') => trim_end(&rest[1..]),
             Some(_) => {
-                return Err(fail(
-                    "a property whose name is not followed by ': '",
-                    at,
-                    at,
-                    &lines,
-                ));
+                return Err(self.fail("a property whose name is not followed by ': '", at, at));
             }
         };
         let name = String::from_utf8_lossy(&trimmed[..name_len]).into_owned();
-        if frames && names.contains(&name) {
+        let mut ended = None;
+        if self.frames && self.names.contains(&name) {
             // A name the frame already holds begins the next frame.
-            record = RawRecord::default();
-            names.clear();
+            ended = Some(std::mem::take(&mut self.record));
+            self.names.clear();
         }
-        if !names.insert(name.clone()) {
-            return Err(fail("a property that appears twice", at, at, &lines));
+        if !self.begun() {
+            self.start = at;
         }
-        record.fields.push((name, value.to_vec()));
+        if !self.names.insert(name.clone()) {
+            return Err(self.fail("a property that appears twice", at, at));
+        }
+        self.record.fields.push((name, value.to_vec()));
         let name = (indent, indent + name_len);
         let value_start = name.1 + 1 + usize::from(!value.is_empty());
-        keep(
-            &mut lines,
-            Accepted {
-                at,
-                start: true,
-                spans: vec![
-                    Span {
-                        part: Part::Name,
-                        start: name.0,
-                        end: name.1,
-                    },
-                    Span {
-                        part: Part::Value { name },
-                        start: value_start,
-                        end: value_start + value.len(),
-                    },
-                ],
-            },
-        );
-    }
-    if record.fields.is_empty() {
-        return Err(Failure {
-            reason: "no properties in the output",
-            accepted: Vec::new(),
-            at: 0,
-            line: 0,
-            starts: lines.into(),
-            stop: 0,
+        self.keep(Accepted {
+            at,
+            start: true,
+            spans: vec![
+                Span {
+                    part: Part::Name,
+                    start: name.0,
+                    end: name.1,
+                },
+                Span {
+                    part: Part::Value { name },
+                    start: value_start,
+                    end: value_start + value.len(),
+                },
+            ],
         });
+        Ok(ended)
     }
-    Ok(Parsed {
-        legend: Vec::new(),
-        records: vec![record],
-        summary: None,
-    })
+}
+
+/// The properties form as frames, read as it comes, for a stream (a monitor without
+/// `once`): the lines that have ended are read as [`parse_frames`] reads them, and each frame
+/// is handed out once it is whole — the next frame has begun, or the device ended the
+/// command. Offsets count from the stream's first byte.
+pub(crate) struct FrameStream {
+    properties: Properties,
+    /// How many whole frames have been handed out.
+    taken: usize,
+    /// What has arrived of a line that has not ended.
+    partial: Vec<u8>,
+    /// The offset of `partial`'s first byte.
+    offset: usize,
+}
+
+impl Default for FrameStream {
+    fn default() -> FrameStream {
+        FrameStream {
+            properties: Properties::new(true),
+            taken: 0,
+            partial: Vec::new(),
+            offset: 0,
+        }
+    }
+}
+
+impl FrameStream {
+    /// Read `data`, the next of the stream's output: the frames that are whole once the
+    /// lines that ended are read, in order. A failure carries the whole frames read before
+    /// it in this call. Only `data` is searched for a line end: `partial` holds none, so each
+    /// byte is looked at a bounded number of times however the output is cut into pieces.
+    pub(crate) fn push(&mut self, data: &[u8]) -> Result<Vec<RawRecord>, Failure> {
+        let before = self.partial.len();
+        self.partial.extend_from_slice(data);
+        let Some(last) = data.iter().rposition(|b| *b == b'\n').map(|at| before + at) else {
+            return Ok(Vec::new());
+        };
+        let ended: Vec<u8> = self.partial.drain(..=last).collect();
+        let base = self.offset;
+        self.offset += ended.len();
+        let mut whole = Vec::new();
+        for line in Lines::new(&ended) {
+            let read = match line {
+                Ok((at, text)) => self.properties.line(base + at, text),
+                Err((reason, at, stop)) => {
+                    Err(self.properties.fail(reason, base + at, base + stop))
+                }
+            };
+            match read {
+                Ok(Some(frame)) => whole.push(frame),
+                Ok(None) => {}
+                Err(failure) => return Err(self.failed(failure, whole)),
+            }
+        }
+        self.taken += whole.len();
+        Ok(whole)
+    }
+
+    /// The end of the stream's output, when the device ended the command: the frame being
+    /// read is whole. A line that did not end, or a frame of only a comment, fails.
+    pub(crate) fn finish(&mut self) -> Result<Vec<RawRecord>, Failure> {
+        if !self.partial.is_empty() {
+            let at = self.offset;
+            let failure = self.properties.fail(
+                "the output does not end with a line end: it is cut off",
+                at,
+                at,
+            );
+            return Err(self.failed(failure, Vec::new()));
+        }
+        if !self.properties.begun() {
+            return Ok(Vec::new());
+        }
+        if self.properties.record.fields.is_empty() {
+            let at = self.properties.start;
+            let failure = self.properties.fail("no properties in the output", at, at);
+            return Err(self.failed(failure, Vec::new()));
+        }
+        self.properties.names.clear();
+        self.taken += 1;
+        Ok(vec![std::mem::take(&mut self.properties.record)])
+    }
+
+    /// Whether a frame has begun: before it, the output may be one of the console's error
+    /// lines.
+    pub(crate) fn begun(&self) -> bool {
+        self.taken > 0 || self.properties.begun()
+    }
+
+    /// `failure` as the stream's: it carries `whole`, the frames read before it in this
+    /// call, and what is dropped begins at the frame being read, or at the failing line
+    /// when none has begun.
+    fn failed(&self, failure: Failure, whole: Vec<RawRecord>) -> Failure {
+        let at = if self.properties.begun() {
+            self.properties.start
+        } else {
+            failure.line
+        };
+        Failure {
+            accepted: whole,
+            at,
+            ..failure
+        }
+    }
+}
+
+/// The reader of a stream's output, by the form its operation prints: the list form
+/// ([`ListStream`]), or the properties form as frames ([`FrameStream`]).
+pub(crate) enum StreamReader {
+    List(Box<ListStream>),
+    Frames(FrameStream),
+}
+
+impl StreamReader {
+    /// The reader of the properties form as frames when `frames` holds, of the list form
+    /// otherwise.
+    pub(crate) fn new(frames: bool) -> StreamReader {
+        if frames {
+            StreamReader::Frames(FrameStream::default())
+        } else {
+            StreamReader::List(Box::default())
+        }
+    }
+
+    /// [`ListStream::push`] or [`FrameStream::push`].
+    pub(crate) fn push(&mut self, data: &[u8]) -> Result<Vec<RawRecord>, Failure> {
+        match self {
+            StreamReader::List(list) => list.push(data),
+            StreamReader::Frames(frames) => frames.push(data),
+        }
+    }
+
+    /// [`ListStream::finish`] or [`FrameStream::finish`].
+    pub(crate) fn finish(&mut self) -> Result<Vec<RawRecord>, Failure> {
+        match self {
+            StreamReader::List(list) => list.finish(),
+            StreamReader::Frames(frames) => frames.finish(),
+        }
+    }
+
+    /// [`ListStream::begun`] or [`FrameStream::begun`].
+    pub(crate) fn begun(&self) -> bool {
+        match self {
+            StreamReader::List(list) => list.begun(),
+            StreamReader::Frames(frames) => frames.begun(),
+        }
+    }
 }
 
 /// Read the count form: `print count-only`. The output is exactly one line holding a

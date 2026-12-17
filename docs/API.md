@@ -456,8 +456,9 @@ menu that is not under the floor: `Operation::ResetCounters` on `Menu::Interface
 `Menu::IpDhcpClient`; never an operation of `Class::TakesDeviceAway` — not `Operation::Reboot`,
 which a filter allows only by naming it, and no operation under the floor. `Named::Writing`
 allows what `Named::Actions` allows, at the writing level, which leads to the write call,
-`Session::write` (§5). No named filter allows a stream, `Operation::Follow`
-(COMMANDS §6): a filter allows it by naming it, and the open policy allows it. The consumer narrows or extends it
+`Session::write` (§5). No named filter allows a stream — `Operation::Follow`,
+`Operation::MonitorFollow`, `Operation::MonitorTrafficFollow` (COMMANDS §6): a filter allows it by
+naming it, and the open policy allows it. The consumer narrows or extends it
 with the builder's methods, and `build` checks it as any filter: the floor, redaction and every
 rule above hold under it. `named_filter` reads back the named filter a policy was started from;
 it is `None` for a policy from `builder`, `deny_all` or `all_free`.
@@ -482,7 +483,9 @@ and `Operation::Wol` on `Menu::ToolWol`, each allowed the same way, the actions
 on `Menu::SystemPackageUpdate`, `Operation::Renew` on `Menu::IpDhcpClient` and
 `Operation::Reboot` on `Menu::SystemReboot`, which has no listing, each only in a filter at
 `Access::ReadWrite`, and the
-stream `Operation::Follow` on `Menu::Log`, read with `Session::stream` (§5). `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
+streams, read with `Session::stream` (§5): `Operation::Follow` on `Menu::Log`,
+`Operation::MonitorFollow` on each menu that has `Operation::Monitor`, and
+`Operation::MonitorTrafficFollow` on `Menu::Interface`. `operations` reads them back for a menu, in catalogue order: listing when the policy allows the
 menu and the menu has listing, then
 the operations it names there; under the open policy, every operation the catalogue gives the
 menu; empty for a menu the policy does not allow.
@@ -643,10 +646,11 @@ version, `major` (§1); nothing was sent.
 
 `Disconnected(menu)` is the outcome of an action that takes the device away
 (`Class::TakesDeviceAway`, §5) — rebooting, and the operations under the floor — whose connection
-ended after the command was sent and before an answer: `Session::request` gives it for
+ended after the device accepted the command and before an answer: `Session::request` gives it for
 `Transport(Closed)` with `session_ended`, or `Transport(Io)` without `connecting`, in answer to
-such an action, when the transport says it sent the command (`Transport::command_sent`, §6); a
-failure before that — while the channel opens — stays the error. It says that the command was sent and the connection ended, and never that the
+such an action, when the transport says the device accepted the command
+(`Transport::command_sent`, §6); a failure before that — while the channel opens, or before the
+device's acceptance arrives — stays the error. It says that the device accepted the command and the connection ended, and never that the
 device rebooted: the crate cannot tell it from a connection that broke for another reason at the
 same moment. The consumer confirms it on a new session. It has no records.
 
@@ -679,7 +683,7 @@ pub enum Operation {
     Traceroute, Torch, IpScan, MacScan, BandwidthTest, Fetch, Wol, ResetCounters,
     CableTest, Disconnect, CheckForUpdates, Renew, Reboot,
     Shutdown, ResetConfiguration, Release, Install, Upgrade, // under the floor
-    Follow,
+    Follow, MonitorFollow, MonitorTrafficFollow,              // streams
 }
 impl Operation {
     pub fn class(self) -> Class;
@@ -757,7 +761,7 @@ pub struct StreamLimits {
 }
 
 #[non_exhaustive]
-pub enum StreamEnd { Duration, Records, Output, SessionLifetime, DeviceEnded }
+pub enum StreamEnd { Duration, Records, Output, SessionLifetime, DeviceEnded, Absent(Absence) }
 
 pub struct Request { /* private */ }
 impl Request {
@@ -766,6 +770,8 @@ impl Request {
     pub fn monitor(menu: Menu, target: Target) -> Request;         // Operation::Monitor
     pub fn monitor_traffic(menu: Menu, target: Target) -> Request; // Operation::MonitorTraffic
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request;  // Operation::MonitorSlaves
+    pub fn monitor_follow(menu: Menu, target: Target) -> Request;  // Operation::MonitorFollow
+    pub fn monitor_traffic_follow(menu: Menu, target: Target) -> Request; // Operation::MonitorTrafficFollow
     pub fn ping(address: Address, count: Count) -> Request;        // Operation::Ping on Menu::Ping
     pub fn traceroute(address: Address, count: Count) -> Request;  // Operation::Traceroute
     pub fn torch(interface: Target, duration: DiagnosticDuration) -> Request; // Operation::Torch
@@ -847,7 +853,8 @@ impl Facts {
 - **`Facts::host_key`** is the key the device presented, with its type — also when the pin was
   a bare fingerprint — so an application can learn the type and store the typed form.
 - **A request.** `request` (and `read`, which is `request(Request::list(menu))`) refuses a
-  stream, `Operation::Follow`, as `Policy(WrongCall)`, before the policy is asked; then it calls
+  stream — `Operation::Follow`, `Operation::MonitorFollow`, `Operation::MonitorTrafficFollow` —
+  as `Policy(WrongCall)`, before the policy is asked; then it calls
   `Policy::authorize`: a floor menu under a filter is `Policy(RefusedByFloor)`, an operation under
   the floor under a filter `Policy(OperationRefusedByFloor)`, a menu the policy does not
   allow `Policy(NotAllowed)`, an action under a read-only policy `Policy(RefusedForLevel)` with the
@@ -859,10 +866,10 @@ impl Facts {
   by platform when `architecture()` is `None` is `Policy(PlatformUnknown)`; in each the
   transport is not touched.
   Then the transport runs `Authorized::command`. For an action that takes the device away
-  (`Class::TakesDeviceAway`), a connection that ends after the transport sent the command
+  (`Class::TakesDeviceAway`), a connection that ends after the device accepted the command
   (`Transport::command_sent`) and before an answer — `Transport(Closed)` with `session_ended`, or
   `Transport(Io)` without `connecting` — is `Reply::Disconnected(menu)` (§4); a failure before
-  the command was sent, and every other action and operation, keep the error. `Authorized::read` reads the output:
+  the device accepted the command, and every other action and operation, keep the error. `Authorized::read` reads the output:
   0. an output bound to another command than `Authorized::command` → `Policy(OutputOfAnotherCommand)`
      with the authorization's menu, before anything of it is read: one menu's output is never
      read, nor its secrets shown, under another menu's policy;
@@ -887,21 +894,27 @@ impl Facts {
      frames, the last frame the one record, and `wol` and the other actions in the empty form: no
      output at all is `Reply::Records` with no records, and any output is `Protocol`.
 - **A stream.** `stream(request, limits)` reads an operation that does not end on its own
-  (COMMANDS §6), `Operation::Follow` on `Menu::Log`. An operation that is not a stream is
+  (COMMANDS §6): `Operation::Follow` on `Menu::Log`, `Operation::MonitorFollow` on a menu that
+  has `Operation::Monitor`, `Operation::MonitorTrafficFollow` on `Menu::Interface`. An operation that is not a stream is
   `Policy(WrongCall)`, before the policy is asked, and nothing is sent. Then the policy and the
   catalogue judge it exactly as for `request`, each refusal before the transport is touched;
   then `Transport::open_stream` starts the command (§6) and `stream` returns a `Stream`, which
   borrows the session mutably, so no other request can be made while it is open. Its duration
   is counted from the call. `Stream::next` hands over each record once it is whole — the next
   record has begun, or the device ended the command, so the newest record of a quiet log waits
-  for the next one —, read by the strict parser in the list form,
+  for the next one —, read by the strict parser in the list form, or, for a monitor, in the
+  properties form as frames, each frame one record, whole once a field name the frame already
+  holds begins the next or the device ended the command,
   selected (§2) and redacted as a reply's records are; nothing unparsed is handed over. In
   order, for each output the transport reads: an output bound to another command than the
   stream's → `Policy(OutputOfAnotherCommand)`; output past `MAX_OUTPUT_BYTES` over the whole
   stream ends it as `StreamEnd::Output`, that output dropped, not read; output on both
   standard output and standard error → `Protocol`; one of the console's error lines (§6, "What
   the parser reads"), as the whole output before a record has begun, or on standard error, →
-  `Device` with the line, anything else on standard error → `Protocol`; an exit status other
+  the end `StreamEnd::Absent(Absence::Device)`, the channel closed, when it is
+  `bad command name <word>` and `<word>` is exactly one of the menu's `may_be_absent` words, as
+  a read gives `Reply::Absent`, and `Device` with the line otherwise, anything else on standard
+  error → `Protocol`; an exit status other
   than 0 → `Protocol`, naming the status; a record the parser cannot read → `Protocol` with the
   whole records read before it in the same output, selected and redacted, and no shape. Each
   error ends the stream and closes its channel; `end()` stays `None`, and `next` then gives
@@ -910,7 +923,9 @@ impl Facts {
   `StreamLimits::records` records — the bound counts the records handed over, after the
   selection, and it ends at the last one; `Output`; `SessionLifetime`, `Timeouts::total`
   passed; `DeviceEnded`, the device ended the command, after which the last record is handed
-  over. The consumer ends it at any record with `Stream::close`, which takes the stream. At each the crate closes the stream's channel
+  over; `Absent`, the menu is absent — `Absence::Device` as above, or `Absence::Version(major)`
+  when the catalogue holds no entry for the menu on the device's major version, in which case
+  nothing is sent and the stream `stream` returns has already ended. The consumer ends it at any record with `Stream::close`, which takes the stream. At each the crate closes the stream's channel
   (`Transport::close_stream`), so the device stops. `close` closes it at any record and returns
   no device text. A stream dropped open leaves its channel to the transport, which closes it
   before the next command's channel is opened, or at the session's `close`.
@@ -1149,8 +1164,20 @@ list form, each record as it comes, with `Session::stream`; `Session::request` r
 only, at read-only; the policy must allow it by name (§2), and no named filter holds it. `message`
 is a secret field of `/log`, redacted unless the policy shows the menu's secrets.
 
+**Monitoring as a stream**, `Operation::MonitorFollow` on each menu that has
+`Operation::Monitor` and `Operation::MonitorTrafficFollow` on `Menu::Interface`, is the
+monitor without `once` (COMMANDS §6): `/interface lte monitor "<name>"`,
+`/interface monitor-traffic "<name>"`, the target a `Target` in double quotes as for monitoring
+once. The device redraws its output while it runs; it is read in the properties form as frames
+(COMMANDS §2a), with `Session::stream`: a field name the frame already holds begins the next
+frame, and each whole frame is one record, selected and redacted as the record of a reply of
+monitoring once is, handed over when the next frame has begun or the device ended the command.
+`Session::request` refuses it as `Policy(WrongCall)`. `Request::monitor_follow` and
+`Request::monitor_traffic_follow` make the request. It reads only, at read-only; the policy must
+allow it by name (§2), and no named filter holds it.
+
 **`class`** says what an operation does to the device (COMMANDS §2): `Class::Reads` for
-listing, statistics, monitoring once, counting and following the log; `Class::SendsTraffic`, which
+listing, statistics, monitoring, once or as a stream, counting and following the log; `Class::SendsTraffic`, which
 makes the device send or receive traffic, for the diagnostics — `ping`, `traceroute`, `torch`,
 `ip-scan`, `mac-scan`, `bandwidth-test`, `fetch` and `wol`;
 `Class::ChangesState` for `reset-counters`, `cable-test`, `disconnect`, `check-for-updates` and
@@ -1186,7 +1213,7 @@ pub trait Transport: Send + Sized {
     fn host_key(&self) -> Option<HostKey> { None }
     fn extra_algorithms(&self) -> Vec<ExtraAlgorithm> { Vec::new() }
     fn is_closed(&self) -> bool { false }
-    fn command_sent(&self) -> bool { false } // whether the last run sent its command
+    fn command_sent(&self) -> bool { false } // whether the device accepted the last run's command
 }
 
 pub struct Command { /* private; built only by the crate */ }
@@ -1773,8 +1800,9 @@ pub fn algorithms(key_type: Option<HostKeyType>, ssh_policy: &SshPolicy) -> Algo
   `Report` otherwise); TCP or handshake
   failures are `Io` with `connecting: true`.
 - **`is_closed`** is `true` once the connection has ended or `Timeouts::total` has passed.
-- **`command_sent`** is `true` once the last `run` has sent its command's exec request, and
-  `false` when it ended before that, while the channel was opened.
+- **`command_sent`** is `true` once the device has accepted the last `run`'s exec request — its
+  success reply has arrived —, and `false` when the run ended before that: while the channel was
+  opened, or before the reply.
 - **A connection that ends** under an established session — while a command runs, or when a
   channel cannot be opened on it — is `TransportError::Closed` with `session_ended: true`, logged
   as `ssh_session_failed`. A channel the device closes with neither end-of-file nor an exit

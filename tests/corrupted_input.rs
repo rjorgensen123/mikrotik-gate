@@ -12,8 +12,8 @@
 //! text holds none of the sample's own words. Then one long output of a pathological shape
 //! per form is read within a generous time. The corruptions come from a generator with a
 //! fixed seed, so every run reads the same outputs. The table form with a fixed header
-//! (`ping`) and the stream reader are reached only inside the crate; their part is in the unit
-//! tests of `src/session.rs`.
+//! (`ping`) and the stream readers, of the list form and of the properties form as frames, are
+//! reached only inside the crate; their part is in the unit tests of `src/session.rs`.
 
 mod common;
 

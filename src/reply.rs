@@ -326,7 +326,7 @@ pub enum Absence {
 
 /// The outcome of a read that succeeded: the menu's records, or the fact that the menu
 /// does not exist on this device, or, for an action that takes the device away, that the
-/// command was sent and the connection ended. None can be mistaken for another: an empty
+/// device accepted the command and the connection ended. None can be mistaken for another: an empty
 /// menu is `Records` with no records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -338,7 +338,7 @@ pub enum Reply {
     Absent(Menu, Absence),
     /// An action that takes the device away
     /// ([`Class::TakesDeviceAway`](crate::Class::TakesDeviceAway)), rebooting among them, was
-    /// sent on the menu, and the connection ended before an answer. It says only that: the
+    /// accepted by the device on the menu, and the connection ended before an answer. It says only that: the
     /// crate cannot tell it from a connection that broke for another reason at the same
     /// moment, so it never says that the device rebooted. A new session confirms it.
     Disconnected(Menu),

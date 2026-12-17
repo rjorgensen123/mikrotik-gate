@@ -174,7 +174,9 @@ for `/interface/bonding`, counting, `Operation::Count`, for `/ip/route`, `/ipv6/
 `Operation::ResetCounters` for `/interface`, `Operation::CableTest` for `/interface/ethernet`,
 `Operation::Disconnect` for `/ppp/active`, `Operation::CheckForUpdates` for
 `/system/package/update`, `Operation::Renew` for `/ip/dhcp-client` and `Operation::Reboot` for
-`Menu::SystemReboot`, or the stream `Operation::Follow` for `/log` (§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
+`Menu::SystemReboot`, or the streams `Operation::Follow` for `/log`, `Operation::MonitorFollow`
+for each menu that has `Operation::Monitor` and `Operation::MonitorTrafficFollow` for `/interface`
+(§6) — is allowed by name, for one menu the filter also allows; a branch allows listing, nothing more. An operation on a menu the filter does not allow,
 or one the catalogue does not give the menu, fails at `build` with
 `PolicyError::OperationNotAllowed`; an action in a filter at `Access::ReadOnly` fails with
 `PolicyError::NeedsWritingLevel`, as an action needs the writing level; a filter that selects records in a menu and allows counting
@@ -415,8 +417,8 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
   it: `allow(Menu::SystemReboot)` and `allow_operation(Menu::SystemReboot, Operation::Reboot)`.
 - **The crate answers no prompt.** A device that asks to confirm an action — a last line that
   ends with `[y/N]:` — gives a `Device` error of kind `Prompted`: nothing was done.
-- **A reboot whose connection ends** after it was sent and before an answer is
-  `Reply::Disconnected(menu)`: the command was sent and the connection ended. It never says
+- **A reboot whose connection ends** after the device accepted it and before an answer is
+  `Reply::Disconnected(menu)`: the device accepted the command and the connection ended. It never says
   that the device rebooted; confirm it on a new session.
 - **Under the floor**: shutting down (`Request::shutdown()`), resetting the configuration
   (`Request::reset_configuration()`), releasing a lease (`Request::release`), installing updates
@@ -428,11 +430,16 @@ async fn read<T: Transport>(session: &mut Session<T>) -> Result<(), GateError> {
 
 A stream is an operation that does not end on its own; the first is following the log,
 `Operation::Follow` on `Menu::Log`, which the crate sends as
-`/log print detail follow without-paging`. It is read with `session.stream(request, limits)`,
-not `request`: each call refuses the other's operations with `PolicyError::WrongCall`, before
-anything is sent. The policy must allow it by name — `allow(Menu::Log)` and
-`allow_operation(Menu::Log, Operation::Follow)` — or be the open policy; no named filter holds
-it.
+`/log print detail follow without-paging`. A monitor without `once` is a stream too:
+`Operation::MonitorFollow` on each menu that has `Operation::Monitor`, sent as
+`monitor "<name>"`, and `Operation::MonitorTrafficFollow` on `Menu::Interface`, sent as
+`monitor-traffic "<name>"`; `Request::monitor_follow(menu, target)` and
+`Request::monitor_traffic_follow(menu, target)` make the request. A stream is read with
+`session.stream(request, limits)`, not `request`: each call refuses the other's operations with
+`PolicyError::WrongCall`, before anything is sent. The policy must allow it by name —
+`allow(Menu::Log)` and `allow_operation(Menu::Log, Operation::Follow)`, or
+`allow(Menu::InterfaceLte)` and `allow_operation(Menu::InterfaceLte, Operation::MonitorFollow)` —
+or be the open policy; no named filter holds it.
 
 ```rust,no_run
 use mikrotik_gate::{
@@ -459,8 +466,11 @@ async fn follow<T: Transport>(session: &mut Session<T>) -> Result<(), GateError>
   has begun, or the device ended the command, so the newest record of a quiet log waits for the
   next one —, read in the list form, with the policy's
   selections and redaction: `message` is a secret of `/log`, redacted unless the policy shows the
-  menu's secrets. A record the parser cannot read, or a console
-  error, ends the stream with that error.
+  menu's secrets. A monitor's output is read in the properties form as frames: the device
+  redraws it, a field name the frame already holds begins the next frame, and each whole frame
+  is one record, handed over when the next frame has begun or the device ended the command,
+  selected and redacted as the record of a reply of monitoring once is. A record the parser
+  cannot read, or a console error, ends the stream with that error.
 - **Every stream is bounded.** It ends at the first of its duration (`StreamDuration`, 1 to 3600
   seconds, 60 by default), its number of records (`StreamRecords`, 1 to 10000, 1000 by default),
   the bound on output over the whole stream, and the session's lifetime — or when the device ends

@@ -292,6 +292,7 @@ as a stable machine format, and `:serialize` exists only from 7.13. The crate re
 | `install` | `/system package update install` | the empty form |
 | `upgrade` | `/system routerboard upgrade` | the empty form |
 | `follow` | `/log print detail follow without-paging` | the list form, record by record |
+| monitor without `once` | `/<path with spaces> monitor "<name>"`; `/interface monitor-traffic "<name>"` | the properties form as frames, frame by frame |
 
 Why these:
 
@@ -426,6 +427,13 @@ command —, exactly when `parse::parse_list` holds it complete. When the device
 the record being read is whole; a line that did not end, or a quoted value that did not close,
 fails.
 Before a record has begun the output may be a console error line, read as for a reply.
+
+How a stream reads the properties form as frames (`parse::FrameStream`), for a monitor without
+`once`: the lines that have ended are read as by `parse::parse_frames`, and each frame is handed
+out as one record once it is whole — a field name the frame already holds has begun the next, or
+the device ended the command. When the device ends the command, the frame being read is whole;
+a line that did not end, or a frame of only a `;;;` line, fails. Before a frame has begun the
+output may be a console error line, read as for a reply.
 
 Reading any form takes time in proportion to the output: each byte is looked at a bounded
 number of times — the legend holds at most 64 entries, a quoted value cut over lines is scanned
@@ -771,6 +779,7 @@ forms is the parser's side of the same assumptions.
 | 38 | `disconnect` on `/ppp/active`, `renew` on `/ip/dhcp-client` and `reboot` print nothing when they succeed | `Variant::form_for`: the empty form | any output is `Protocol`: `Report`, and the action may have been done |
 | 39 | The documentation does not say what `shutdown`, `reset-configuration`, `release`, `install` and `upgrade` print; the crate reads each in the empty form, the strictest, so only no output at all is a reply. `install` without `once` may redraw its status until the device goes away | `Variant::form_for`: the empty form | any output is `Protocol`: `Report`, and the action may have been done; a connection that ends first is `Reply::Disconnected` |
 | 40 | The target in quotes of `disconnect` (`/ppp active remove`) names the active session by its `name`, the user name, and that of `renew` and `release` names the DHCP client by its interface; the 7.25.3 tree names the argument `numbers`, and also gives a DHCP client a `name` of its own | `Variant::command_for` | a target the device does not match is an error line the crate does not recognise: `Protocol`: `Report`; one that matches more than one record acts on what the device chooses |
+| 41 | Over an exec channel a monitor without `once` prints each refresh as a whole block of `name: value` lines, each block beginning with the same field, with no cursor control between them | `parse::FrameStream`, `Variant::form_for` | a cursor movement or a cleared line is a control sequence: `Protocol`, which ends the stream: `Report`; a refresh that begins with a field the frame before lacks is joined to that frame up to its first repeated field: a record that holds fields of two refreshes, no error |
 
 ### Build forms
 

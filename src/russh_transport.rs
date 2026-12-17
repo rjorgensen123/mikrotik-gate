@@ -524,7 +524,7 @@ pub struct RusshTransport {
     extra: Vec<ExtraAlgorithm>,
     timeouts: Timeouts,
     deadline: Instant,
-    /// Whether the last `run` sent its command's exec request, for
+    /// Whether the device accepted the last `run`'s exec request, for
     /// [`Transport::command_sent`].
     sent: bool,
 }
@@ -741,7 +741,8 @@ struct Streaming {
 /// is kept when it came, and is `None` otherwise: the transport does not depend on the
 /// device sending one. A channel the device closes with neither end-of-file nor an exit
 /// status before it, an exit signal, and a connection that ends are `TransportError::Closed`,
-/// never a complete output. `sent` is set once the exec request has gone out.
+/// never a complete output. `sent` is set once the device has accepted the exec request: its
+/// success reply has arrived.
 async fn exchange(
     handle: &russh::client::Handle<ClientHandler>,
     command: &Command,
@@ -750,7 +751,6 @@ async fn exchange(
     sent: &mut bool,
 ) -> Result<(), GateError> {
     let channel = start(handle, command, slot).await?;
-    *sent = true;
     let mut eof = false;
     loop {
         let Some(message) = channel.wait().await else {
@@ -764,6 +764,8 @@ async fn exchange(
             russh::ChannelMsg::ExtendedData { data, .. } => out.take(&data, true),
             russh::ChannelMsg::ExitStatus { exit_status } => out.exit_status = Some(exit_status),
             russh::ChannelMsg::Eof => eof = true,
+            // The device's reply to the exec request: it accepted the command.
+            russh::ChannelMsg::Success => *sent = true,
             russh::ChannelMsg::Failure => {
                 return Err(GateError::Transport(TransportError::Refused {
                     detail: "the device refused to run a command over SSH".to_string(),

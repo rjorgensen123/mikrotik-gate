@@ -17,9 +17,10 @@
 //! shape of what it could not read, which holds no values. Requests are answered in
 //! order, one at a time.
 //!
-//! A stream — an operation that does not end on its own, `follow` on `/log` — is read with
-//! [`Session::stream`] instead: the policy is asked as for a request, and the [`Stream`] it
-//! returns hands over each record once it is whole, read by the strict parser, selected and
+//! A stream — an operation that does not end on its own, `follow` on `/log`, a monitor
+//! without `once` — is read with [`Session::stream`] instead: the policy is asked as for a
+//! request, and the [`Stream`] it returns hands over each record — for a monitor, each
+//! frame — once it is whole, read by the strict parser, selected and
 //! redacted as a reply's records are, until one of its bounds ends it ([`StreamEnd`]). The
 //! stream borrows the session, so nothing else is sent while it is open.
 
@@ -120,8 +121,9 @@ impl Facts {
 /// `renew` and `release`, for `/ip/dhcp-client`, each of which names its target,
 /// `check-for-updates` and `install`, for `/system/package/update`, `upgrade`, for
 /// `/system/routerboard`, and `reboot`, `shutdown` and `reset-configuration`, each the one
-/// operation of a command without a menu of its own —, and the stream `follow`, for `/log`,
-/// read with [`Session::stream`]. Each has a [`Class`] ([`Operation::class`]), and some are
+/// operation of a command without a menu of its own —, and the streams, read with
+/// [`Session::stream`]: `follow`, for `/log`, and monitoring without `once`, for every menu
+/// that is monitored once but `/interface/bonding`, each naming its target. Each has a [`Class`] ([`Operation::class`]), and some are
 /// under the floor ([`Operation::is_floor`]). A filter's selections
 /// then narrow what is returned, but for a count, which they never narrow. These are the
 /// operations it holds today; none takes an argument but the checked values its request
@@ -234,8 +236,8 @@ pub enum Operation {
     /// needs the writing level.
     Renew,
     /// Reboot the device, an action that takes it away for a while: `/system reboot`, read
-    /// in the empty form. A connection that ends after it was sent and before an answer is
-    /// [`Reply::Disconnected`]. [`Request::reboot`] makes the request. It needs the writing
+    /// in the empty form. A connection that ends after the device accepted it and before an
+    /// answer is [`Reply::Disconnected`]. [`Request::reboot`] makes the request. It needs the writing
     /// level, and a filter allows it only by naming it.
     Reboot,
     /// Shut the device down, an action under the floor: `/system shutdown`, read in the empty
@@ -263,6 +265,17 @@ pub enum Operation {
     /// read with [`Session::stream`], within the bounds of [`StreamLimits`], and
     /// [`Session::request`] refuses it ([`PolicyError::WrongCall`]).
     Follow,
+    /// Monitor one of the menu's interfaces as its state changes, a stream: `monitor "<name>"`
+    /// without `once`, on every menu that has [`Operation::Monitor`], read in the properties
+    /// form as frames, each frame one record as it comes. It does not end on its own; it is
+    /// read with [`Session::stream`], within the bounds of [`StreamLimits`], and
+    /// [`Session::request`] refuses it ([`PolicyError::WrongCall`]). It names its target;
+    /// [`Request::monitor_follow`] makes the request.
+    MonitorFollow,
+    /// Monitor an interface's traffic as it changes, a stream: `monitor-traffic "<name>"`
+    /// without `once`, on [`Menu::Interface`], read as [`Operation::MonitorFollow`] is. It
+    /// names its target; [`Request::monitor_traffic_follow`] makes the request.
+    MonitorTrafficFollow,
 }
 
 /// What an operation does to the device (COMMANDS §2), which the policy judges.
@@ -272,7 +285,7 @@ pub enum Operation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Class {
-    /// It reads only: listing, statistics, monitoring once, counting, following the log.
+    /// It reads only: listing, statistics, monitoring, counting, following the log.
     Reads,
     /// It makes the device send or receive traffic: `ping`, `traceroute`, `torch`, `ip-scan`,
     /// `mac-scan`, `bandwidth-test`, `fetch`, `wol`.
@@ -326,11 +339,13 @@ impl Operation {
             Operation::Install => "install",
             Operation::Upgrade => "upgrade",
             Operation::Follow => "follow",
+            Operation::MonitorFollow => "monitor-follow",
+            Operation::MonitorTrafficFollow => "monitor-traffic-follow",
         }
     }
 
     /// What the operation does to the device: [`Class::Reads`] for listing, statistics,
-    /// monitoring once, counting and following the log, [`Class::SendsTraffic`] for the
+    /// monitoring, once or as a stream, counting and following the log, [`Class::SendsTraffic`] for the
     /// diagnostics — `ping`, `traceroute`, `torch`, `ip-scan`, `mac-scan`, `bandwidth-test`,
     /// `fetch` and `wol` —, [`Class::ChangesState`] for `reset-counters`, `cable-test`,
     /// `disconnect`, `check-for-updates` and `renew`, [`Class::TakesDeviceAway`] for `reboot`,
@@ -343,7 +358,9 @@ impl Operation {
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
             | Operation::Count
-            | Operation::Follow => Class::Reads,
+            | Operation::Follow
+            | Operation::MonitorFollow
+            | Operation::MonitorTrafficFollow => Class::Reads,
             Operation::Ping
             | Operation::Traceroute
             | Operation::Torch
@@ -410,6 +427,8 @@ impl Operation {
             Operation::Monitor
             | Operation::MonitorTraffic
             | Operation::MonitorSlaves
+            | Operation::MonitorFollow
+            | Operation::MonitorTrafficFollow
             | Operation::Ping
             | Operation::Traceroute
             | Operation::Torch
@@ -427,9 +446,12 @@ impl Operation {
     }
 
     /// Whether the operation is a stream: it does not end on its own, and is read with
-    /// [`Session::stream`] — `follow` on `/log`.
+    /// [`Session::stream`] — `follow` on `/log`, and monitoring without `once`.
     pub(crate) fn is_stream(self) -> bool {
-        matches!(self, Operation::Follow)
+        matches!(
+            self,
+            Operation::Follow | Operation::MonitorFollow | Operation::MonitorTrafficFollow
+        )
     }
 }
 
@@ -1040,7 +1062,8 @@ pub(crate) enum Argument {
 /// certificate check of `fetch`, the [`MacAddress`] and the interface, a [`Target`], of `wol`.
 /// Nothing else the consumer supplies goes into the command line. Only
 /// [`monitor`](Self::monitor), [`monitor_traffic`](Self::monitor_traffic),
-/// [`monitor_slaves`](Self::monitor_slaves), [`ping`](Self::ping),
+/// [`monitor_slaves`](Self::monitor_slaves), [`monitor_follow`](Self::monitor_follow),
+/// [`monitor_traffic_follow`](Self::monitor_traffic_follow), [`ping`](Self::ping),
 /// [`traceroute`](Self::traceroute), [`torch`](Self::torch), [`ip_scan`](Self::ip_scan),
 /// [`mac_scan`](Self::mac_scan), [`bandwidth_test`](Self::bandwidth_test),
 /// [`fetch`](Self::fetch), [`wol`](Self::wol), [`reset_counters`](Self::reset_counters),
@@ -1090,6 +1113,18 @@ impl Request {
     /// [`Operation::MonitorSlaves`] on `menu` — [`Menu::InterfaceBonding`].
     pub fn monitor_slaves(menu: Menu, target: Target) -> Request {
         Request::with_target(menu, Operation::MonitorSlaves, target)
+    }
+
+    /// A request to monitor the interface `target` as its state changes, a stream,
+    /// [`Operation::MonitorFollow`] on `menu` — a menu [`monitor`](Self::monitor) takes.
+    pub fn monitor_follow(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::MonitorFollow, target)
+    }
+
+    /// A request to monitor the traffic of the interface `target` as it changes, a stream,
+    /// [`Operation::MonitorTrafficFollow`] on `menu` — [`Menu::Interface`].
+    pub fn monitor_traffic_follow(menu: Menu, target: Target) -> Request {
+        Request::with_target(menu, Operation::MonitorTrafficFollow, target)
     }
 
     /// A request to ping `address` `count` times, [`Operation::Ping`] on [`Menu::Ping`].
@@ -1498,16 +1533,17 @@ impl<T: Transport> Session<T> {
     /// [`Authorized::read`] reads what came back.
     ///
     /// For an action that takes the device away ([`Class::TakesDeviceAway`]: rebooting and
-    /// the operations under the floor), a connection that ends after the command was sent
-    /// ([`Transport::command_sent`]) and before an answer — [`TransportError::Closed`] with
-    /// `session_ended`, or [`TransportError::Io`] without `connecting` — is
-    /// [`Reply::Disconnected`]: the command
-    /// was sent and the connection ended, which does not say that the device rebooted. Every
-    /// other action and operation keeps the error.
+    /// the operations under the floor), a connection that ends after the device accepted the
+    /// command ([`Transport::command_sent`]) and before an answer — [`TransportError::Closed`]
+    /// with `session_ended`, or [`TransportError::Io`] without `connecting` — is
+    /// [`Reply::Disconnected`]: the device accepted the command and the connection ended,
+    /// which does not say that the device rebooted. Every other action and operation, and a
+    /// connection that ends before the device accepted the command, keep the error.
     ///
-    /// A stream, [`Operation::Follow`], is read with [`stream`](Self::stream): a request for
-    /// one fails with [`PolicyError::WrongCall`] before the policy is asked, and nothing is
-    /// sent.
+    /// A stream — [`Operation::Follow`], [`Operation::MonitorFollow`],
+    /// [`Operation::MonitorTrafficFollow`] — is read with [`stream`](Self::stream): a request
+    /// for one fails with [`PolicyError::WrongCall`] before the policy is asked, and nothing
+    /// is sent.
     pub async fn request(&mut self, request: Request) -> Result<Reply, GateError> {
         if request.operation().is_stream() {
             return Err(wrong_call(&request));
@@ -1518,7 +1554,7 @@ impl<T: Transport> Session<T> {
                 .authorize_on(request, self.facts.major(), self.facts.platform())?
             {
                 Judged::Send(authorized) => authorized,
-                Judged::Absent(reply) => return Ok(reply),
+                Judged::Absent(menu, absence) => return Ok(Reply::Absent(menu, absence)),
             };
         let menu = authorized.menu();
         let operation = authorized.operation;
@@ -1549,11 +1585,15 @@ impl<T: Transport> Session<T> {
     }
 
     /// Open a stream, `request` for an operation that does not end on its own —
-    /// [`Operation::Follow`] on [`Menu::Log`] —, if the policy allows it, bounded by
+    /// [`Operation::Follow`] on [`Menu::Log`], [`Operation::MonitorFollow`] on a menu that is
+    /// monitored once, [`Operation::MonitorTrafficFollow`] on [`Menu::Interface`] —, if the
+    /// policy allows it, bounded by
     /// `limits`. An operation that is not a stream fails with [`PolicyError::WrongCall`]
     /// before the policy is asked. Then the policy and the catalogue judge it exactly as
     /// [`request`](Self::request) does, and a refusal returns before the transport is
-    /// touched, so nothing is sent. The transport then starts the one command the
+    /// touched, so nothing is sent. For a menu the catalogue does not hold on the device's
+    /// major version, nothing is sent either, and the stream returned has already ended, as
+    /// [`StreamEnd::Absent`] with [`Absence::Version`]. The transport then starts the one command the
     /// authorization holds ([`Transport::open_stream`]), and the [`Stream`] reads it.
     ///
     /// The stream borrows the session mutably: no other request can be made while it is
@@ -1572,10 +1612,12 @@ impl<T: Transport> Session<T> {
                 .authorize_on(request, self.facts.major(), self.facts.platform())?;
         let authorized = match judged {
             Judged::Send(authorized) => authorized,
-            // No catalogued stream is on a menu the catalogue lacks on some major version:
-            // were one, nothing is sent and the stream has ended at once.
-            Judged::Absent(_) => {
-                return Ok(Stream::new(self, None, limits, deadline));
+            // The catalogue holds no entry for the menu on the device's major version: nothing
+            // is sent, and the stream has ended at once, absent.
+            Judged::Absent(_, absence) => {
+                let mut stream = Stream::new(self, None, limits, deadline);
+                stream.end = Some(StreamEnd::Absent(absence));
+                return Ok(stream);
             }
         };
         let menu = authorized.menu();
@@ -1682,12 +1724,18 @@ pub enum StreamEnd {
     SessionLifetime,
     /// The device ended the command.
     DeviceEnded,
+    /// The menu is absent, and why: the catalogue holds no entry for it on the device's major
+    /// version, and nothing was sent; or the device answered, before any record, with
+    /// `bad command name <word>` and `<word>` one of the menu's
+    /// [`may_be_absent`](Menu::may_be_absent) words, as a read gives [`Reply::Absent`].
+    Absent(Absence),
 }
 
 /// A stream the policy allowed, open on the session it borrows: [`next`](Self::next) hands
 /// over each record once it is whole — the next record has begun, or the device ended the
 /// command —, read by the strict parser, selected and redacted under the policy as a reply's records
-/// are; nothing unparsed is handed over. It ends at the first of its bounds
+/// are; nothing unparsed is handed over. A monitor's record is one frame of the properties
+/// form: a field name the frame already holds begins the next. It ends at the first of its bounds
 /// ([`StreamEnd`]), and then the crate closes its channel, so the device stops; a record the
 /// parser cannot read, or one of the console's error lines, ends it with that error.
 ///
@@ -1701,7 +1749,8 @@ pub struct Stream<'s, T: Transport> {
     limits: StreamLimits,
     /// When the stream's duration passes.
     deadline: Instant,
-    parser: parse::ListStream,
+    /// The reader of the stream's form: the list form, or the properties form as frames.
+    parser: parse::StreamReader,
     /// Records read, selected and redacted, not yet handed over.
     ready: VecDeque<Record>,
     /// How many records were handed over.
@@ -1729,12 +1778,15 @@ impl<'s, T: Transport> Stream<'s, T> {
         deadline: Instant,
     ) -> Stream<'s, T> {
         let done = authorized.is_none();
+        let frames = authorized
+            .as_ref()
+            .is_some_and(|a| a.variant.form_for(a.operation) == Form::Frames);
         Stream {
             session,
             authorized,
             limits,
             deadline,
-            parser: parse::ListStream::default(),
+            parser: parse::StreamReader::new(frames),
             ready: VecDeque::new(),
             handed: 0,
             received: 0,
@@ -1746,15 +1798,19 @@ impl<'s, T: Transport> Stream<'s, T> {
         }
     }
 
-    /// The next record, once it is whole — the next record has begun, or the command has
-    /// ended, so the newest record of a quiet log waits for the next one; `Ok(None)` when
+    /// The next record, once it is whole — the next record, or a monitor's next frame, has
+    /// begun, or the command has ended, so the newest record of a quiet log waits for the
+    /// next one; `Ok(None)` when
     /// the stream has ended, and [`end`](Self::end) says which bound ended it. In order: the
     /// output of another command than the stream's is refused, as
     /// [`PolicyError::OutputOfAnotherCommand`]; output past [`MAX_OUTPUT_BYTES`] over the
     /// whole stream ends it ([`StreamEnd::Output`]), dropped;
     /// output on both standard output and standard error is a [`GateError::Protocol`]; one
     /// of the console's error lines, as the whole output before a record has begun, or on
-    /// standard error, is a [`GateError::Device`], anything else on standard error a
+    /// standard error, ends it as [`StreamEnd::Absent`] with [`Absence::Device`] when it is
+    /// `bad command name <word>` with one of the menu's
+    /// [`may_be_absent`](Menu::may_be_absent) words, and is a [`GateError::Device`]
+    /// otherwise, anything else on standard error a
     /// `Protocol` error; an exit status other than 0 is a `Protocol` error that names it;
     /// a record the parser cannot read is a `Protocol` error with the whole records read
     /// before it in the same output, selected and redacted, and no shape. An error, or an
@@ -1821,7 +1877,7 @@ impl<'s, T: Transport> Stream<'s, T> {
         let Some(authorized) = self.authorized.as_ref() else {
             return Ok(Some(StreamEnd::DeviceEnded));
         };
-        let menu = authorized.menu;
+        let (menu, variant) = (authorized.menu, authorized.variant);
         if output.command != authorized.command {
             return Err(GateError::Policy(PolicyError::OutputOfAnotherCommand(menu)));
         }
@@ -1848,7 +1904,9 @@ impl<'s, T: Transport> Stream<'s, T> {
         }
         if !output.stdout.is_empty() {
             let pushed = self.parser.push(&output.stdout);
-            self.hand(pushed)?;
+            if let Some(end) = self.hand(pushed)? {
+                return Ok(Some(end));
+            }
             if self.parser.begun() {
                 self.head = Vec::new();
             }
@@ -1860,7 +1918,7 @@ impl<'s, T: Transport> Stream<'s, T> {
             StreamOutputEnd::DeviceEnded { exit_status } => {
                 if !self.stderr.is_empty() {
                     if let Some(message) = parse::device_message(&self.stderr) {
-                        return Err(device_error(Some(menu), message));
+                        return absent_or_error(variant, menu, message).map(Some);
                     }
                     return Err(protocol(
                         Some(menu),
@@ -1880,21 +1938,24 @@ impl<'s, T: Transport> Stream<'s, T> {
                     ));
                 }
                 let finished = self.parser.finish();
-                self.hand(finished)?;
+                if let Some(end) = self.hand(finished)? {
+                    return Ok(Some(end));
+                }
                 Ok(Some(StreamEnd::DeviceEnded))
             }
         }
     }
 
-    /// Select and redact `parsed`, the whole records the parser read, into `ready`; or the
-    /// error its failure is: one of the console's error lines, as the whole output before a
-    /// record has begun, is a device error, anything else a protocol error.
+    /// Select and redact `parsed`, the whole records the parser read, into `ready`; or what
+    /// its failure is: one of the console's error lines, as the whole output before a record
+    /// has begun, is the end [`StreamEnd::Absent`] when it says the menu is absent
+    /// ([`absent_or_error`]) and a device error otherwise; anything else is a protocol error.
     fn hand(
         &mut self,
         parsed: Result<Vec<parse::RawRecord>, parse::Failure>,
-    ) -> Result<(), GateError> {
+    ) -> Result<Option<StreamEnd>, GateError> {
         let Some(authorized) = self.authorized.as_ref() else {
-            return Ok(());
+            return Ok(None);
         };
         let menu = authorized.menu;
         let (variant, show_secrets, selection) = (
@@ -1906,14 +1967,14 @@ impl<'s, T: Transport> Stream<'s, T> {
             Ok(raw) => {
                 self.ready
                     .extend(redact_all(variant, raw, show_secrets, selection));
-                Ok(())
+                Ok(None)
             }
             Err(failure) => {
                 if !self.parser.begun()
                     && failure.accepted.is_empty()
                     && let Some(message) = parse::device_message(&self.head)
                 {
-                    return Err(device_error(Some(menu), message));
+                    return absent_or_error(variant, menu, message).map(Some);
                 }
                 Err(GateError::Protocol(ProtocolError {
                     menu: Some(menu),
@@ -1928,6 +1989,25 @@ impl<'s, T: Transport> Stream<'s, T> {
             }
         }
     }
+}
+
+/// One of the console's error lines, as a stream's whole output before any record: the end
+/// [`StreamEnd::Absent`] with [`Absence::Device`] when it is `bad command name <word>` and
+/// `<word>` is exactly one of `variant`'s may-be-absent words, as a read gives
+/// [`Reply::Absent`]; a device error for `menu` otherwise.
+fn absent_or_error(
+    variant: &Variant,
+    menu: Menu,
+    message: parse::DeviceMessage,
+) -> Result<StreamEnd, GateError> {
+    let absent = message
+        .bad_command
+        .as_deref()
+        .is_some_and(|word| variant.may_be_absent().contains(&word));
+    if absent {
+        return Ok(StreamEnd::Absent(Absence::Device));
+    }
+    Err(device_error(Some(menu), message))
 }
 
 fn whole(len: usize) -> Option<Dropped> {
@@ -2677,14 +2757,38 @@ mod tests {
                        1 time=10:00:01 topics=system,info message=\"user Kestrel logged out\"\r\n\r\n \
                        2 time=10:00:02 topics=system,info message=\"user Kestrel logged in\"\r\n\r\n";
 
+    /// CONSTRUCTED: three frames of `/interface lte monitor "lte1"`, in the properties form,
+    /// each beginning with `status`; `Kestrel` is the device's own word.
+    const MONITOR: &str = "    status: connected\r\n  operator: Kestrel\r\n      rssi: -70dBm\r\n    \
+                           status: connected\r\n  operator: Kestrel\r\n      rssi: -71dBm\r\n    \
+                           status: connected\r\n  operator: Kestrel\r\n      rssi: -72dBm\r\n";
+
     /// What the stream reader hands over: every record, those a failure carries included, and
     /// the failure's reason and offset, if it failed.
     type Streamed = (Vec<crate::parse::RawRecord>, Option<(&'static str, usize)>);
 
-    /// `output` read by the stream reader, in pieces of `piece(rng)` bytes, then ended as the
-    /// device ends the command.
+    /// `output` read by the stream reader of the list form, in pieces of `piece(rng)` bytes,
+    /// then ended as the device ends the command.
     fn stream_read(output: &[u8], rng: &mut Rng, piece: fn(&mut Rng) -> usize) -> Streamed {
-        let mut stream = crate::parse::ListStream::default();
+        reader_read(false, output, rng, piece)
+    }
+
+    /// `output` read by the stream reader of the properties form as frames, as
+    /// [`stream_read`] reads the list form.
+    fn frames_read(output: &[u8], rng: &mut Rng, piece: fn(&mut Rng) -> usize) -> Streamed {
+        reader_read(true, output, rng, piece)
+    }
+
+    /// `output` read by the stream reader of the properties form as frames when `frames`
+    /// holds, of the list form otherwise, in pieces of `piece(rng)` bytes, then ended as the
+    /// device ends the command.
+    fn reader_read(
+        frames: bool,
+        output: &[u8],
+        rng: &mut Rng,
+        piece: fn(&mut Rng) -> usize,
+    ) -> Streamed {
+        let mut stream = crate::parse::StreamReader::new(frames);
         let mut records = Vec::new();
         let mut rest = output;
         while !rest.is_empty() {
@@ -2727,15 +2831,38 @@ mod tests {
                 }
             }
         }
-        let mut rng = Rng(SEED);
-        assert_eq!(stream_read(LOG.as_bytes(), &mut rng, |_| 16).1, None);
-        for n in 0..ITERATIONS {
-            let output = rng.corrupt(LOG.as_bytes(), n);
-            if let (_, Some((reason, _))) = stream_read(&output, &mut rng, |rng| 1 + rng.below(64))
-            {
-                assert!(!reason.contains("Kestrel"), "corruption {n}: {reason}");
+        for (sample, frames) in [(LOG, false), (MONITOR, true)] {
+            let mut rng = Rng(SEED);
+            assert_eq!(
+                reader_read(frames, sample.as_bytes(), &mut rng, |_| 16).1,
+                None
+            );
+            for n in 0..ITERATIONS {
+                let output = rng.corrupt(sample.as_bytes(), n);
+                let read = reader_read(frames, &output, &mut rng, |rng| 1 + rng.below(64));
+                if let (_, Some((reason, _))) = read {
+                    assert!(!reason.contains("Kestrel"), "corruption {n}: {reason}");
+                }
             }
         }
+    }
+
+    /// The stream reader of the properties form as frames hands over each frame as one
+    /// record: three frames of a monitor, in pieces of 1 to 8 bytes, are three records, the
+    /// last handed over when the device ends the command.
+    #[test]
+    fn three_frames_in_small_pieces_are_three_records() {
+        let (records, failed) =
+            frames_read(MONITOR.as_bytes(), &mut Rng(SEED), |rng| 1 + rng.below(8));
+        assert_eq!(failed, None);
+        let rssi: Vec<&[u8]> = records
+            .iter()
+            .map(|record| {
+                assert_eq!(record.fields.len(), 3, "{record:?}");
+                record.fields[2].1.as_slice()
+            })
+            .collect();
+        assert_eq!(rssi, [&b"-70dBm"[..], b"-71dBm", b"-72dBm"]);
     }
 
     /// One long output of a pathological shape, about 1 MiB, reads within a generous time:
@@ -2843,5 +2970,38 @@ mod tests {
             small < whole * 5,
             "{small:?} against {whole:?} in one piece"
         );
+    }
+
+    /// The same for the stream reader of the properties form as frames: a value of 1 MiB,
+    /// then about 1 MiB of short frames, each in pieces of 64 bytes, read within five times
+    /// what each takes in one piece. The best of three runs of each is compared.
+    #[test]
+    fn a_frame_stream_in_small_pieces_reads_about_as_fast_as_in_one() {
+        let mut value = b"status: ".to_vec();
+        value.extend(std::iter::repeat_n(b'x', LONG));
+        value.extend_from_slice(b"\r\n");
+        let frame: &[u8] = b"status: connected\r\nrssi: -70dBm\r\n";
+        let frames = frame.repeat(LONG.div_ceil(frame.len()));
+        let short = frames.len() / frame.len();
+        for (name, output, count) in [("1 MiB value", value, 1), ("short frames", frames, short)] {
+            let best = |piece: fn(&mut Rng) -> usize| {
+                (0..3)
+                    .map(|_| {
+                        let start = std::time::Instant::now();
+                        let (records, failed) = frames_read(&output, &mut Rng(SEED), piece);
+                        assert!(records.len() == count && failed.is_none(), "{name}");
+                        start.elapsed()
+                    })
+                    .min()
+                    .unwrap()
+            };
+            let whole = best(|_| usize::MAX);
+            let small = best(|_| 64);
+            eprintln!("frames, {name}: in one piece {whole:?}, in 64-byte pieces {small:?}");
+            assert!(
+                small < whole * 5,
+                "{name}: {small:?} against {whole:?} in one piece"
+            );
+        }
     }
 }

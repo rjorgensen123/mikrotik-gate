@@ -31,7 +31,8 @@
 //!   [`Menu::ToolWol`] —, the actions — `reset-counters` for `/interface`, `cable-test` for
 //!   `/interface/ethernet`, `disconnect` for `/ppp/active`, `check-for-updates` for
 //!   `/system/package/update`, `renew` for `/ip/dhcp-client`, `reboot` for
-//!   [`Menu::SystemReboot`] —, the stream `follow` for `/log` — is allowed by name,
+//!   [`Menu::SystemReboot`] —, the streams — `follow` for `/log`, monitoring without `once`
+//!   for the menus monitored once but `/interface/bonding` — is allowed by name,
 //!   for one menu the filter also allows ([`PolicyBuilder::allow_operation`]), and an action
 //!   only at the writing level; a branch allows listing, nothing more. The open policy allows
 //!   every operation the catalogue gives; at read-only it refuses an action for its level.
@@ -61,7 +62,7 @@ use std::fmt::{self, Write as _};
 use crate::catalogue::{Branch, Menu, NoVariant, Platform, Variants};
 use crate::error::PolicyError;
 use crate::parse::RawRecord;
-use crate::reply::{Absence, Reply};
+use crate::reply::Absence;
 use crate::session::{Authorized, Class, Operation, Request};
 use crate::transport::Command;
 use crate::wire::printable;
@@ -125,8 +126,8 @@ pub(crate) enum Judged {
     /// Send the authorized command.
     Send(Authorized),
     /// Send nothing: the catalogue holds no entry for the menu on the device's major
-    /// version, and this is the reply.
-    Absent(Reply),
+    /// version, and this is why the menu is absent.
+    Absent(Menu, Absence),
 }
 
 /// The access level a policy carries. `#[non_exhaustive]`: levels can arrive.
@@ -159,7 +160,8 @@ pub enum Named {
     Configuration,
     /// Configuration, and every status operation the catalogue gives a menu that is not
     /// under the floor, a menu without listing included. Never a stream
-    /// ([`Operation::Follow`]).
+    /// ([`Operation::Follow`], [`Operation::MonitorFollow`],
+    /// [`Operation::MonitorTrafficFollow`]).
     Status,
     /// Status, and every diagnostic operation the catalogue gives a menu that is not under
     /// the floor: `ping` on [`Menu::Ping`], `traceroute` on [`Menu::ToolTraceroute`], `torch`
@@ -286,8 +288,9 @@ impl Policy {
     /// - [`Named::Writing`] allows what [`Named::Actions`] allows, at the writing level, which
     ///   leads to the write call, [`Session::write`](crate::Session::write).
     ///
-    /// No named filter allows a stream, [`Operation::Follow`]: a filter allows it by naming
-    /// it, and the open policy allows it.
+    /// No named filter allows a stream — [`Operation::Follow`], [`Operation::MonitorFollow`],
+    /// [`Operation::MonitorTrafficFollow`]: a filter allows it by naming it, and the open
+    /// policy allows it.
     ///
     /// The consumer narrows what it returns with selections
     /// ([`select_fields`](PolicyBuilder::select_fields),
@@ -524,7 +527,7 @@ impl Policy {
             Judged::Send(authorized) => Ok(authorized),
             // Without a major version no menu is judged absent; were one, it is refused as
             // a menu whose version is not known.
-            Judged::Absent(reply) => Err(PolicyError::MajorVersionUnknown(reply.menu())),
+            Judged::Absent(menu, _) => Err(PolicyError::MajorVersionUnknown(menu)),
         }
     }
 
@@ -583,7 +586,7 @@ impl Policy {
         let variant = match variants.on(major, platform) {
             Ok(variant) => variant,
             Err(NoVariant::NotOnMajor(major)) => {
-                return Ok(Judged::Absent(Reply::Absent(menu, Absence::Version(major))));
+                return Ok(Judged::Absent(menu, Absence::Version(major)));
             }
             Err(NoVariant::MajorUnknown) => {
                 return Err(refused(PolicyError::MajorVersionUnknown(menu)));
@@ -734,8 +737,10 @@ impl PolicyBuilder {
     /// [`Operation::ResetCounters`] on [`Menu::Interface`], [`Operation::CableTest`] on
     /// [`Menu::InterfaceEthernet`], [`Operation::Disconnect`] on [`Menu::PppActive`],
     /// [`Operation::CheckForUpdates`] on [`Menu::SystemPackageUpdate`], [`Operation::Renew`]
-    /// on [`Menu::IpDhcpClient`] and [`Operation::Reboot`] on [`Menu::SystemReboot`], or the stream
-    /// [`Operation::Follow`] on [`Menu::Log`]. `menu` must be one the policy allows, named or
+    /// on [`Menu::IpDhcpClient`] and [`Operation::Reboot`] on [`Menu::SystemReboot`], or the
+    /// streams [`Operation::Follow`] on [`Menu::Log`], [`Operation::MonitorFollow`] on each
+    /// menu that has [`Operation::Monitor`] and [`Operation::MonitorTrafficFollow`] on
+    /// [`Menu::Interface`]. `menu` must be one the policy allows, named or
     /// in a branch, and
     /// one the catalogue gives the operation; otherwise [`build`](Self::build) fails with
     /// [`PolicyError::OperationNotAllowed`]. An operation under the floor
@@ -927,7 +932,7 @@ mod tests {
     use super::{Access, Judged, Policy};
     use crate::catalogue::{Menu, Platform};
     use crate::error::PolicyError;
-    use crate::reply::{Absence, Reply};
+    use crate::reply::Absence;
     use crate::session::{Address, Count, Operation, Request, Target};
 
     fn allowing(menus: &[Menu]) -> Policy {
@@ -945,8 +950,8 @@ mod tests {
         let menu = Menu::InterfaceWifiRegistrationTable;
         let policy = allowing(&[menu]);
         match policy.authorize_on(Request::list(menu), Some(6), None) {
-            Ok(Judged::Absent(reply)) => {
-                assert_eq!(reply, Reply::Absent(menu, Absence::Version(6)));
+            Ok(Judged::Absent(absent, absence)) => {
+                assert_eq!((absent, absence), (menu, Absence::Version(6)));
             }
             other => panic!("expected the absent outcome, got {other:?}"),
         }
@@ -964,8 +969,8 @@ mod tests {
         let policy = Policy::all_free(Access::ReadOnly).unwrap();
         let request = Request::monitor(menu, Target::new("wifi1").unwrap());
         match policy.authorize_on(request, Some(6), None) {
-            Ok(Judged::Absent(reply)) => {
-                assert_eq!(reply, Reply::Absent(menu, Absence::Version(6)));
+            Ok(Judged::Absent(absent, absence)) => {
+                assert_eq!((absent, absence), (menu, Absence::Version(6)));
             }
             other => panic!("expected the absent outcome, got {other:?}"),
         }

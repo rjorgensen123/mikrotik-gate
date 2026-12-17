@@ -104,8 +104,9 @@ state the catalogue gives — `Operation::ResetCounters` on `/interface`, `Opera
 never allows an action that takes the device away: not rebooting, which a filter allows only by
 naming it, and no operation under the floor. `Named::Writing` allows what `Named::Actions`
 allows, at the writing level, which leads to the write call, `Session::write`. None of the five
-allows a stream, `Operation::Follow` on `/log`: a filter allows it by naming it, and the open
-policy allows it. All five are filled from the catalogue when
+allows a stream, `Operation::Follow` on `/log` or a monitor without `once`,
+`Operation::MonitorFollow` and `Operation::MonitorTrafficFollow`: a filter allows it by naming
+it, and the open policy allows it. All five are filled from the catalogue when
 `Policy::named` is called: they grow with it, and the changelog lists new entries. The consumer
 narrows what a named filter returns with selections (`select_fields`, `select_records`) or extends
 it with entries (`allow`, `allow_operation`, …); a consumer that wants fewer menus or operations
@@ -167,7 +168,11 @@ URL). The action
 `allow_operation(Menu::SystemReboot, Operation::Reboot)`. Rebooting is in no named filter. The stream `Operation::Follow` for `/log`
 (`print detail follow without-paging`) reads only; a filter allows it by name,
 `allow(Menu::Log)` and `allow_operation(Menu::Log, Operation::Follow)`, and no named filter holds
-it. It is read with `Session::stream`, not `Session::request`.
+it. It is read with `Session::stream`, not `Session::request`. The streams of a monitor without
+`once` are allowed the same way, and read the same: `Operation::MonitorFollow` for each menu that
+has `Operation::Monitor` (`monitor "<name>"`), and `Operation::MonitorTrafficFollow` for
+`/interface` (`monitor-traffic "<name>"`), each with `allow` of the menu and `allow_operation`;
+their frames are redacted as a reply of monitoring once is.
 
 - **Allowing a menu allows listing it.** Any other operation is allowed by name, for one menu the
   filter also allows, and only where the catalogue gives the menu that operation.

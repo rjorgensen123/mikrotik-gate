@@ -224,6 +224,15 @@ Every notable change to this crate is recorded here. The format follows
 - `Reply::Disconnected(menu)`: an action that takes the device away whose connection ended after
   the command was sent, as the transport confirms with `Transport::command_sent`; it says the
   command was sent and the connection ended, never that the device rebooted.
+- A monitor without `once` as a stream: `Operation::MonitorFollow` on every menu that is
+  monitored once, and `Operation::MonitorTrafficFollow` on `/interface`, made with
+  `Request::monitor_follow` and `Request::monitor_traffic_follow`, read with `Session::stream`;
+  each refresh, a frame of the properties form, is one record, selected and redacted as a
+  monitor's reply is. In no named filter; the open policy allows them.
+- `StreamEnd::Absent`: a stream on a menu the device does not have, by the catalogue for its
+  major version or by the device's own answer, ends with the reason, as a read's
+  `Reply::Absent`. A command counts as sent, for `Transport::command_sent` and
+  `Reply::Disconnected`, only once the device has accepted the exec request.
 
 ### Changed
 

@@ -35,8 +35,9 @@
 //!   `check-for-updates` and, under the floor, `install` for `/system/package/update`,
 //!   `upgrade`, under the floor, for `/system/routerboard`, and `reboot`, `shutdown` and
 //!   `reset-configuration`, the one operation of [`Menu::SystemReboot`],
-//!   [`Menu::SystemShutdown`] and [`Menu::SystemResetConfiguration`] —, and the stream
-//!   `follow` for `/log` ([`Operation`]);
+//!   [`Menu::SystemShutdown`] and [`Menu::SystemResetConfiguration`] —, and the streams:
+//!   `follow` for `/log`, and monitoring without `once` for every menu monitored once but
+//!   `/interface/bonding` ([`Operation`]);
 //! - which of its fields hold a comma-separated list, which a record selection compares item
 //!   by item: `topics` of `/log`.
 //!
@@ -163,44 +164,45 @@ pub enum Menu {
     /// [`Operation::Ping`], and it has no listing. Its entry differs by major version:
     /// `/tool/ping` on v7, `/ping` on v6. The methods of [`Menu`] describe the v7 entry.
     Ping,
-    /// `/interface/wifi` — the Wi-Fi interfaces, monitored once ([`Operation::Monitor`]). v7
-    /// only: on v6 it gives the absent outcome without asking the device. May be absent on v7
-    /// (path word `wifi`). Secret-bearing: `passphrase` and `eap-password`; its printed fields
-    /// are dotted (`security.passphrase`), and every field the catalogue does not know is
-    /// redacted.
+    /// `/interface/wifi` — the Wi-Fi interfaces, monitored once ([`Operation::Monitor`]) and as a
+    /// stream ([`Operation::MonitorFollow`]). v7 only: on v6 it gives the absent outcome without
+    /// asking the device. May be absent on v7 (path word `wifi`). Secret-bearing: `passphrase` and
+    /// `eap-password`; its printed fields are dotted (`security.passphrase`), and every field the
+    /// catalogue does not know is redacted.
     InterfaceWifi,
-    /// `/interface/wireless` — the wireless interfaces of the wireless package, monitored once.
-    /// May be absent (path word `wireless`). Secret-bearing: `nv2-preshared-key`. It lists no
-    /// ordinary fields: the saved 7.25.3 tree, of the base build, does not hold the menu, so
-    /// every field is unknown, and redacted.
+    /// `/interface/wireless` — the wireless interfaces of the wireless package, monitored once and
+    /// as a stream. May be absent (path word `wireless`). Secret-bearing: `nv2-preshared-key`. It
+    /// lists no ordinary fields: the saved 7.25.3 tree, of the base build, does not hold the menu,
+    /// so every field is unknown, and redacted.
     InterfaceWireless,
-    /// `/interface/lte` — the LTE interfaces, monitored once: the monitor is the LTE
-    /// information — operator, cell, signal, `imei`, `imsi`, `iccid` —, which with
-    /// `pin-status` is ordinary. May be absent (path word `lte`). Secret-bearing: `pin`.
+    /// `/interface/lte` — the LTE interfaces, monitored once and as a stream: the monitor is the
+    /// LTE information — operator, cell, signal, `imei`, `imsi`, `iccid` —, which with `pin-status`
+    /// is ordinary. May be absent (path word `lte`). Secret-bearing: `pin`.
     InterfaceLte,
-    /// `/interface/pppoe-client` — the PPPoE clients, monitored once. Secret-bearing:
-    /// `password`.
+    /// `/interface/pppoe-client` — the PPPoE clients, monitored once and as a stream.
+    /// Secret-bearing: `password`.
     InterfacePppoeClient,
-    /// `/interface/l2tp-client` — the L2TP clients, monitored once. Secret-bearing:
+    /// `/interface/l2tp-client` — the L2TP clients, monitored once and as a stream. Secret-bearing:
     /// `password` and `ipsec-secret`.
     InterfaceL2tpClient,
-    /// `/interface/sstp-client` — the SSTP clients, monitored once. Secret-bearing:
+    /// `/interface/sstp-client` — the SSTP clients, monitored once and as a stream. Secret-bearing:
     /// `password`.
     InterfaceSstpClient,
-    /// `/interface/ovpn-client` — the OpenVPN clients, monitored once. Secret-bearing:
-    /// `password`.
+    /// `/interface/ovpn-client` — the OpenVPN clients, monitored once and as a stream.
+    /// Secret-bearing: `password`.
     InterfaceOvpnClient,
-    /// `/interface/pptp-client` — the PPTP clients, monitored once. Secret-bearing:
+    /// `/interface/pptp-client` — the PPTP clients, monitored once and as a stream. Secret-bearing:
     /// `password`.
     InterfacePptpClient,
-    /// `/interface/l2tp-ether` — the L2TP Ethernet tunnels, monitored once. v7 only: on v6
-    /// it gives the absent outcome without asking the device. Secret-bearing: `ipsec-secret`.
+    /// `/interface/l2tp-ether` — the L2TP Ethernet tunnels, monitored once and as a stream. v7
+    /// only: on v6 it gives the absent outcome without asking the device. Secret-bearing:
+    /// `ipsec-secret`.
     InterfaceL2tpEther,
-    /// `/interface/vpls` — the VPLS tunnels, monitored once.
+    /// `/interface/vpls` — the VPLS tunnels, monitored once and as a stream.
     InterfaceVpls,
-    /// `/interface/macsec` — the MACsec interfaces, monitored once. v7 only: on v6 it gives
-    /// the absent outcome without asking the device. Secret-bearing: `cak`; `key-server` is
-    /// ordinary.
+    /// `/interface/macsec` — the MACsec interfaces, monitored once and as a stream. v7 only: on v6
+    /// it gives the absent outcome without asking the device. Secret-bearing: `cak`; `key-server`
+    /// is ordinary.
     InterfaceMacsec,
     /// `/system/resource/irq` — the interrupts, and the CPU each is handled on.
     SystemResourceIrq,
@@ -355,7 +357,8 @@ impl Variant {
     /// count of `ping` and `traceroute`, a duration as `<n>s`, `ip-scan`'s address range,
     /// `bandwidth-test`'s address, protocol and direction, `fetch`'s `output=user` and, for an
     /// `https` URL, its certificate check, and `wol`'s MAC address, each without quotes;
-    /// `follow` adds `follow` to the list form's words; `cable-test` and `check-for-updates`
+    /// `follow` adds `follow` to the list form's words; a monitor without `once` is the
+    /// monitor's words and its target alone; `cable-test` and `check-for-updates`
     /// add `once`; `reboot`, `shutdown` and `reset-configuration` are the path alone. `None` for an
     /// operation that names a target when `argument` does not hold the values it takes; an
     /// operation that names none takes no argument.
@@ -450,6 +453,10 @@ impl Variant {
                 format!("/{words}")
             }
             (Operation::Follow, _) => format!("/{words} print detail follow without-paging"),
+            (Operation::MonitorFollow, _) => format!("/{words} monitor {}", quoted()?),
+            (Operation::MonitorTrafficFollow, _) => {
+                format!("/{words} monitor-traffic {}", quoted()?)
+            }
         })
     }
 
@@ -459,7 +466,8 @@ impl Variant {
     /// operation's columns, for `traceroute`, `torch`, `ip-scan` and `mac-scan`, the properties
     /// form as frames for `bandwidth-test`, `cable-test` and `check-for-updates`, the fetched
     /// form for `fetch`, the empty form for `wol` and the other actions, the list form for
-    /// `follow`, each record as it comes.
+    /// `follow`, each record as it comes, and the properties form as frames for a monitor
+    /// without `once`, each frame as it comes.
     pub(crate) fn form_for(&self, operation: Operation) -> Form {
         match operation {
             Operation::List => Form::Records(self.shape),
@@ -488,9 +496,11 @@ impl Variant {
                 columns: MAC_SCAN_COLUMNS,
                 refreshes: true,
             }),
-            Operation::BandwidthTest | Operation::CableTest | Operation::CheckForUpdates => {
-                Form::Frames
-            }
+            Operation::BandwidthTest
+            | Operation::CableTest
+            | Operation::CheckForUpdates
+            | Operation::MonitorFollow
+            | Operation::MonitorTrafficFollow => Form::Frames,
             Operation::Fetch => Form::Fetched,
             Operation::Wol
             | Operation::ResetCounters
@@ -513,7 +523,8 @@ pub(crate) enum Form {
     /// [`Shape::Single`].
     Records(Shape),
     /// The properties form, as frames: a field name the frame already holds begins a new
-    /// frame, and the reply is one record, the last frame.
+    /// frame, and the reply is one record, the last frame; a stream hands over each frame
+    /// as one record.
     Frames,
     /// The count form: one line holding a non-negative whole number.
     Count,
@@ -2087,6 +2098,7 @@ const CATALOGUE: &[Entry] = &[
         operations: &[
             Operation::Stats,
             Operation::MonitorTraffic,
+            Operation::MonitorTrafficFollow,
             Operation::ResetCounters,
         ],
         ..allowable(
@@ -2098,7 +2110,12 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Stats, Operation::Monitor, Operation::CableTest],
+        operations: &[
+            Operation::Stats,
+            Operation::Monitor,
+            Operation::MonitorFollow,
+            Operation::CableTest,
+        ],
         ..allowable(
             Menu::InterfaceEthernet,
             "/interface/ethernet",
@@ -2329,9 +2346,9 @@ const CATALOGUE: &[Entry] = &[
             Some(variant("/tool/ping", Shape::List, &[], PING_FIELDS)),
         )
     },
-    // `/interface/wifi` is v7 only; it is monitored once.
+    // `/interface/wifi` is v7 only; it is monitored once and as a stream.
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable_per_major(
             Menu::InterfaceWifi,
             None,
@@ -2346,7 +2363,7 @@ const CATALOGUE: &[Entry] = &[
     // `/interface/wireless` comes with the wireless package; the saved tree, of the base build,
     // does not hold it, so it lists no ordinary fields.
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceWireless,
             "/interface/wireless",
@@ -2356,7 +2373,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceLte,
             "/interface/lte",
@@ -2366,7 +2383,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfacePppoeClient,
             "/interface/pppoe-client",
@@ -2376,7 +2393,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceL2tpClient,
             "/interface/l2tp-client",
@@ -2386,7 +2403,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceSstpClient,
             "/interface/sstp-client",
@@ -2396,7 +2413,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceOvpnClient,
             "/interface/ovpn-client",
@@ -2406,7 +2423,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfacePptpClient,
             "/interface/pptp-client",
@@ -2415,9 +2432,9 @@ const CATALOGUE: &[Entry] = &[
             PPTP_CLIENT_FIELDS,
         )
     },
-    // `/interface/l2tp-ether` is v7 only; it is monitored once.
+    // `/interface/l2tp-ether` is v7 only; it is monitored once and as a stream.
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable_per_major(
             Menu::InterfaceL2tpEther,
             None,
@@ -2430,7 +2447,7 @@ const CATALOGUE: &[Entry] = &[
         )
     },
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable(
             Menu::InterfaceVpls,
             "/interface/vpls",
@@ -2439,9 +2456,9 @@ const CATALOGUE: &[Entry] = &[
             VPLS_FIELDS,
         )
     },
-    // `/interface/macsec` is v7 only; it is monitored once.
+    // `/interface/macsec` is v7 only; it is monitored once and as a stream.
     Entry {
-        operations: &[Operation::Monitor],
+        operations: &[Operation::Monitor, Operation::MonitorFollow],
         ..allowable_per_major(
             Menu::InterfaceMacsec,
             None,
@@ -3186,12 +3203,14 @@ mod inspect_trees {
     }
 
     /// The name the tree gives the target in quotes of `operation`, an operation of a menu,
-    /// where the check holds it to that argument: `numbers` for `monitor` and for the actions
-    /// that name a target, `reset-counters`, `cable-test`, `disconnect`, `renew` and `release`.
-    /// `None` for an operation whose target in quotes is left out.
+    /// where the check holds it to that argument: `numbers` for `monitor`, with `once` and
+    /// without, and for the actions that name a target, `reset-counters`, `cable-test`,
+    /// `disconnect`, `renew` and `release`. `None` for an operation whose target in quotes is
+    /// left out.
     fn target_argument(operation: Operation) -> Option<&'static str> {
         match operation {
             Operation::Monitor
+            | Operation::MonitorFollow
             | Operation::ResetCounters
             | Operation::CableTest
             | Operation::Disconnect
@@ -3466,8 +3485,9 @@ mod inspect_trees {
         );
     }
 
-    /// `monitor` is checked with `numbers`, the argument its target in quotes is, and `once`:
-    /// a saved tree whose `/interface/lte` `monitor` lacks either fails the check.
+    /// `monitor` is checked with `numbers`, the argument its target in quotes is, with `once`
+    /// and without: a saved tree whose `/interface/lte` `monitor` lacks `numbers` fails the
+    /// check for both, and one that lacks `once` fails it for monitoring once only.
     #[test]
     fn the_check_holds_monitor_to_its_numbers_and_once() {
         let name = "7.25.3-x86_64.txt";
@@ -3487,7 +3507,10 @@ mod inspect_trees {
                 .join("\n")
         };
         let (found, _) = differences(&Tree::parse(name, &without(" numbers")));
-        assert_eq!(found, ["/interface/lte: monitor has no argument numbers"]);
+        assert_eq!(
+            found,
+            ["/interface/lte: monitor has no argument numbers"; 2]
+        );
         let (found, _) = differences(&Tree::parse(name, &without(" once")));
         assert_eq!(found, ["/interface/lte: monitor has no argument once"]);
     }

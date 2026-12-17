@@ -118,7 +118,8 @@ pub enum PolicyError {
     /// sent: one platform's command is never sent to a device of another.
     PlatformUnknown(Menu),
     /// A request made through the call that does not read its operation: a stream
-    /// ([`Operation::Follow`]) through [`Session::request`](crate::Session::request), or an
+    /// ([`Operation::Follow`], [`Operation::MonitorFollow`],
+    /// [`Operation::MonitorTrafficFollow`]) through [`Session::request`](crate::Session::request), or an
     /// operation that is not a stream through [`Session::stream`](crate::Session::stream).
     /// Nothing was sent.
     WrongCall(Menu, Operation),

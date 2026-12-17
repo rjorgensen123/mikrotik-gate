@@ -121,13 +121,15 @@ It does:
 - run the other actions the same way, each allowed by name at the writing level: test an
   Ethernet port's cable (`cable-test`), disconnect a PPP session (`disconnect` on `/ppp/active`),
   check for updates (`check-for-updates`), renew a DHCP client's lease (`renew`), and reboot
-  (`/system reboot`), which no named filter holds; a connection that ends after a reboot was
-  sent is a reply that says only that, never that the device rebooted. The crate answers no
+  (`/system reboot`), which no named filter holds; a connection that ends after the device
+  accepted a reboot is a reply that says only that, never that the device rebooted. The crate answers no
   prompt: a device that asks to confirm an action is a device error, and nothing was done;
-- follow the log as it is written, the stream `follow` on `/log`, which the policy allows by
-  name and no named filter holds: each record is handed over once it is whole, selected and
-  redacted, until the stream's duration, its number of records, the bound on output or the
-  session's lifetime ends it, or the program closes it;
+- follow the log as it is written, the stream `follow` on `/log`, and an interface's state or
+  traffic as it changes, a monitor without `once`, whose redrawn output is read frame by frame;
+  the policy allows each stream by name and no named filter holds one: each record — for a
+  monitor, each frame — is handed over once it is whole, selected and redacted, until the
+  stream's duration, its number of records, the bound on output or the session's lifetime ends
+  it, or the program closes it;
 - select, per allowed menu, the fields it reads and the records it keeps, by an ordinary field,
   on the records it has parsed: nothing of the selection goes on the command line;
 - start a policy from a named filter, `configuration`, `status` or `diagnostics`, read-only, or

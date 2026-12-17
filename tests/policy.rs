@@ -540,7 +540,12 @@ fn the_open_policy_gives_statistics() {
     let policy = Policy::all_free(Access::ReadOnly).unwrap();
     assert_eq!(
         policy.operations(Menu::Interface),
-        [Operation::List, Operation::Stats, Operation::MonitorTraffic]
+        [
+            Operation::List,
+            Operation::Stats,
+            Operation::MonitorTraffic,
+            Operation::MonitorTrafficFollow
+        ]
     );
     assert!(
         Policy::all_free(Access::ReadWrite)
@@ -1157,6 +1162,36 @@ fn follow_on_log_is_sent_with_its_own_command() {
     );
 }
 
+/// A monitor without `once` is allowed by name and sent as the monitor's words and its target
+/// alone: `monitor` on `/interface/lte`, `monitor-traffic` on `/interface`.
+#[test]
+fn a_monitor_stream_is_sent_without_once() {
+    let policy = Policy::builder(Access::ReadOnly)
+        .allow(Menu::InterfaceLte)
+        .allow_operation(Menu::InterfaceLte, Operation::MonitorFollow)
+        .allow(Menu::Interface)
+        .allow_operation(Menu::Interface, Operation::MonitorTrafficFollow)
+        .build()
+        .unwrap();
+    let lte = policy
+        .authorize(Request::monitor_follow(
+            Menu::InterfaceLte,
+            Target::new("lte1").unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(lte.command().as_str(), "/interface lte monitor \"lte1\"");
+    let traffic = policy
+        .authorize(Request::monitor_traffic_follow(
+            Menu::Interface,
+            Target::new("ether1").unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(
+        traffic.command().as_str(),
+        "/interface monitor-traffic \"ether1\""
+    );
+}
+
 /// A stream's duration is 1 to 3600 seconds and its number of records 1 to 10000, each
 /// refused outside, never clamped; the defaults are 60 seconds and 1000 records.
 #[test]
@@ -1180,13 +1215,24 @@ fn a_streams_limits_are_refused_outside_their_ranges() {
     assert_eq!(limits.records.get(), 1000);
 }
 
-/// No named filter holds a stream: the status filter does not allow `follow` on `/log`; the
-/// open policy does.
+/// No named filter holds a stream: the status filter does not allow `follow` on `/log`, nor
+/// a monitor without `once` on `/interface/lte` or `/interface`; the open policy does.
 #[test]
 fn the_status_filter_holds_no_stream_and_the_open_policy_does() {
     let status = Policy::named(Named::Status).build().unwrap();
-    assert!(status.allows(Menu::Log));
-    assert!(!status.operations(Menu::Log).contains(&Operation::Follow));
     let open = Policy::all_free(Access::ReadOnly).unwrap();
-    assert!(open.operations(Menu::Log).contains(&Operation::Follow));
+    for (menu, stream) in [
+        (Menu::Log, Operation::Follow),
+        (Menu::InterfaceLte, Operation::MonitorFollow),
+        (Menu::Interface, Operation::MonitorTrafficFollow),
+    ] {
+        assert!(status.allows(menu));
+        assert!(!status.operations(menu).contains(&stream), "{menu}");
+        assert!(open.operations(menu).contains(&stream), "{menu}");
+    }
+    assert!(
+        status
+            .operations(Menu::InterfaceLte)
+            .contains(&Operation::Monitor)
+    );
 }

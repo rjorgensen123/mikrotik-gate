@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Menu,
+    Absence, Access, ConnectOptions, GateError, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Menu,
     NegotiationKind, Operation, Policy, PolicyError, Recovery, Reply, Request, Session, SshPolicy,
     StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, TimeoutError, Timeouts,
     Transport, TransportError,
@@ -79,7 +79,7 @@ const ENDS_WITHOUT_EOF: &str = "ends-without-eof";
 const NEVER_ANSWERS: &str = "never-answers";
 
 /// The user for whom the server answers the first exec — the version read at open — with
-/// `VERSION`, and ends the connection at every later exec.
+/// `VERSION`, and ends the connection at every later exec, after accepting it.
 const ENDS_AFTER_THE_VERSION: &str = "ends-after-the-version";
 
 /// The user for whom the server answers the first exec — the version read at open — with
@@ -87,10 +87,22 @@ const ENDS_AFTER_THE_VERSION: &str = "ends-after-the-version";
 const ENDS_AT_THE_NEXT_CHANNEL: &str = "ends-at-the-next-channel";
 
 /// The user for whom the server answers the first exec — the version read at open — with
-/// `VERSION`, an exec of `follow` with a `/log` record every 50 ms that never ends, and every
-/// other exec with `ANSWER` and the exit status 0. It records `stream closed` when the client
-/// closes the stream's channel.
+/// `VERSION`, an exec of `follow` with a `/log` record every 50 ms that never ends, an exec of
+/// `/interface/lte`'s `monitor` without `once` with a frame every 50 ms that never ends, and
+/// every other exec with `ANSWER` and the exit status 0. An exec of the same monitor on `lte2`
+/// is answered with `ABSENT_LTE` alone, and the channel left open. It records `stream closed`
+/// when the client closes the stream's channel.
 const WRITES_THE_LOG: &str = "writes-the-log";
+
+/// The user for whom the server answers as for `WRITES_THE_LOG`, but reads the version as
+/// `VERSION_6`.
+const WRITES_THE_LOG_ON_V6: &str = "writes-the-log-on-v6";
+
+/// CONSTRUCTED: the console's answer on a device without the LTE package.
+const ABSENT_LTE: &str = "bad command name lte (line 1 column 12)\r\n";
+
+/// CONSTRUCTED: `/system resource print` of a v6 device, the version line alone.
+const VERSION_6: &str = "  version: 6.49.10 (long-term)\r\n";
 
 /// The user for whom the server answers as for `WRITES_THE_LOG`, but writes the `/log`
 /// records of `long_log_record` with no pause, until the client closes the stream's
@@ -114,6 +126,15 @@ fn long_log_record(n: u32) -> String {
     format!(
         "{n:>5} time=10:00:00 topics=system,info message=\"{}\"\r\n\r\n",
         "x".repeat(1000)
+    )
+}
+
+/// CONSTRUCTED: frame `n` of `/interface lte monitor "lte1"`, in the properties form; each
+/// frame begins with `status`.
+fn monitor_frame(n: u32) -> String {
+    format!(
+        "    status: connected\r\npin-status: ok\r\n      rssi: -{}dBm\r\n",
+        70 + n % 20
     )
 }
 
@@ -186,11 +207,21 @@ impl russh::server::Handler for Server {
         let past_the_bound = self.user.starts_with(WRITES_PAST_THE_BOUND);
         if self.user.starts_with(WRITES_THE_LOG) || past_the_bound {
             if first {
-                session.data(channel, VERSION.as_bytes().to_vec())?;
+                let version = if self.user.starts_with(WRITES_THE_LOG_ON_V6) {
+                    VERSION_6
+                } else {
+                    VERSION
+                };
+                session.data(channel, version.as_bytes().to_vec())?;
                 session.eof(channel)?;
                 return session.close(channel);
             }
-            if command.ends_with(b"follow without-paging") {
+            if command.ends_with(b"monitor \"lte2\"") {
+                self.streaming = Some(channel);
+                return session.data(channel, ABSENT_LTE.as_bytes().to_vec());
+            }
+            let monitor = command.ends_with(b"monitor \"lte1\"");
+            if command.ends_with(b"follow without-paging") || monitor {
                 self.streaming = Some(channel);
                 let handle = session.handle();
                 let stopped = Arc::clone(&self.stopped);
@@ -198,6 +229,8 @@ impl russh::server::Handler for Server {
                     for n in 0.. {
                         let record = if past_the_bound {
                             long_log_record(n)
+                        } else if monitor {
+                            monitor_frame(n)
                         } else {
                             log_record(n)
                         };
@@ -225,6 +258,21 @@ impl russh::server::Handler for Server {
             session.data(channel, VERSION.as_bytes().to_vec())?;
             session.eof(channel)?;
             return session.close(channel);
+        }
+        if self.user.starts_with(ENDS_AFTER_THE_VERSION) {
+            // The exec's success goes out with this handler's return; the disconnect, sent
+            // through the handle, follows it.
+            let handle = session.handle();
+            tokio::spawn(async move {
+                let _ = handle
+                    .disconnect(
+                        russh::Disconnect::ByApplication,
+                        String::new(),
+                        String::new(),
+                    )
+                    .await;
+            });
+            return Ok(());
         }
         if self.user.starts_with(NEVER_ANSWERS) {
             if first {
@@ -776,9 +824,10 @@ async fn reboot_session(user: &str) -> (Session<RusshTransport>, Arc<Mutex<Vec<S
     (session, seen)
 }
 
-/// A reboot whose connection ends after its exec request went out and before an answer is
-/// `Reply::Disconnected`: the command was sent, and the connection ended. A connection that
-/// ends while the reboot's channel is opened, before the exec request, stays an error.
+/// A reboot whose connection ends after the device accepted its exec request and before an
+/// answer is `Reply::Disconnected`: the device accepted the command, and the connection ended.
+/// A connection that ends while the reboot's channel is opened, before the exec request, stays
+/// an error.
 #[tokio::test]
 async fn a_reboot_whose_connection_ends_is_disconnected() {
     let (mut session, seen) = reboot_session(ENDS_AFTER_THE_VERSION).await;
@@ -859,8 +908,9 @@ async fn the_write_call_sends_nothing() {
     }
 }
 
-/// A session as `WRITES_THE_LOG`, under a filter that allows `/system/identity` and `follow`
-/// on `/log`, without its secrets; and what the server has seen.
+/// A session as `WRITES_THE_LOG`, under a filter that allows `/system/identity`, `follow`
+/// on `/log` and the monitor without `once` on `/interface/lte` and `/interface/wifi`, without
+/// their secrets; and what the server has seen.
 async fn log_session() -> (Session<RusshTransport>, Arc<Mutex<Vec<String>>>) {
     session_as(WRITES_THE_LOG).await
 }
@@ -876,6 +926,10 @@ async fn session_as(user: &str) -> (Session<RusshTransport>, Arc<Mutex<Vec<Strin
         .allow(Menu::SystemIdentity)
         .allow(Menu::Log)
         .allow_operation(Menu::Log, Operation::Follow)
+        .allow(Menu::InterfaceLte)
+        .allow_operation(Menu::InterfaceLte, Operation::MonitorFollow)
+        .allow(Menu::InterfaceWifi)
+        .allow_operation(Menu::InterfaceWifi, Operation::MonitorFollow)
         .build()
         .unwrap();
     let session = Session::connect(writes, policy)
@@ -947,6 +1001,84 @@ async fn a_stream_ends_at_its_bounds() {
     }
     assert!(handed > 0);
     assert_eq!(stream.end(), Some(StreamEnd::Duration));
+}
+
+/// A monitor without `once` hands over each frame as one record as the frames come, and ends
+/// at its number of records. `/interface/lte` is secret-bearing: a field the catalogue does
+/// not know is redacted in each frame, and `pin-status`, ordinary, is shown.
+#[tokio::test]
+async fn a_monitor_stream_hands_over_each_frame_redacted() {
+    let (mut session, _) = log_session().await;
+    let limits = StreamLimits {
+        records: StreamRecords::new(3).unwrap(),
+        ..StreamLimits::default()
+    };
+    let lte1 = Target::new("lte1").unwrap();
+    let mut stream = session
+        .stream(Request::monitor_follow(Menu::InterfaceLte, lte1), limits)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    for _ in 0..3 {
+        let record = stream
+            .next()
+            .await
+            .map_err(|e| e.to_string())
+            .expect("a frame")
+            .expect("the stream goes on");
+        assert_eq!(record.text("pin-status"), Some("ok"));
+        let rssi = record.field("rssi").expect("an rssi field");
+        assert!(!rssi.is_known() && rssi.value().is_redacted(), "{record:?}");
+        assert!(!format!("{record:?}").contains("dBm"));
+    }
+    assert!(stream.next().await.unwrap().is_none());
+    assert_eq!(stream.end(), Some(StreamEnd::Records));
+}
+
+/// A monitor without `once` on `/interface/wifi`, which the catalogue does not hold on v6, is
+/// a stream that has already ended as absent for the version; nothing is sent.
+#[tokio::test]
+async fn a_stream_on_a_menu_absent_on_the_version_has_ended() {
+    let (mut session, seen) = session_as(WRITES_THE_LOG_ON_V6).await;
+    let wifi1 = Target::new("wifi1").unwrap();
+    let mut stream = session
+        .stream(
+            Request::monitor_follow(Menu::InterfaceWifi, wifi1),
+            StreamLimits::default(),
+        )
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream is returned");
+    assert_eq!(stream.end(), Some(StreamEnd::Absent(Absence::Version(6))));
+    assert!(stream.next().await.unwrap().is_none());
+    let execs = seen.lock().unwrap().iter().filter(|e| *e == "exec").count();
+    assert_eq!(execs, 1, "only the version read reached the server");
+}
+
+/// A stream the device answers with `bad command name lte`, before any record, ends as absent
+/// by the device's word, not as a device error, and its channel is closed.
+#[tokio::test]
+async fn a_stream_the_device_answers_absent_ends_absent() {
+    let (mut session, seen) = log_session().await;
+    let lte2 = Target::new("lte2").unwrap();
+    let mut stream = session
+        .stream(
+            Request::monitor_follow(Menu::InterfaceLte, lte2),
+            StreamLimits::default(),
+        )
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    assert!(
+        stream
+            .next()
+            .await
+            .map_err(|e| e.to_string())
+            .expect("the end, not an error")
+            .is_none()
+    );
+    assert_eq!(stream.end(), Some(StreamEnd::Absent(Absence::Device)));
+    until_seen(&seen, "stream closed").await;
 }
 
 /// A stream whose output passes `MAX_OUTPUT_BYTES` before any other bound ends with
@@ -1022,8 +1154,9 @@ async fn a_closed_or_dropped_stream_closes_its_channel() {
     );
 }
 
-/// A stream through `request`, and a request through `stream`, are refused before anything
-/// is sent: the server sees only the version read at open.
+/// A stream through `request` — `follow`, and a monitor without `once` —, and a request
+/// through `stream`, are refused before anything is sent: the server sees only the version
+/// read at open.
 #[tokio::test]
 async fn the_wrong_call_sends_nothing() {
     let (mut session, seen) = log_session().await;
@@ -1042,6 +1175,23 @@ async fn the_wrong_call_sends_nothing() {
         error.to_string(),
         "policy: follow on /log is a stream, read with Session::stream; nothing was sent — \
          call Session::stream"
+    );
+    let error = session
+        .request(Request::monitor_follow(
+            Menu::InterfaceLte,
+            Target::new("lte1").unwrap(),
+        ))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            GateError::Policy(PolicyError::WrongCall(
+                Menu::InterfaceLte,
+                Operation::MonitorFollow
+            ))
+        ),
+        "{error:?}"
     );
     let error = match session
         .stream(Request::list(Menu::Log), StreamLimits::default())

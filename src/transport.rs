@@ -305,8 +305,9 @@ pub trait Transport: Send + Sized {
         false
     }
 
-    /// Whether the last [`run`](Self::run) sent its command to the device — for SSH, the exec
-    /// request went out — before it ended. The session asks it when a run fails, and only
+    /// Whether the device accepted the command of the last [`run`](Self::run) before the run
+    /// ended — for SSH, the device's success reply to the exec request arrived. The session
+    /// asks it when a run fails, and only
     /// then reads a connection that ended as the outcome of an action that takes the device
     /// away. `false` by default, for a transport that cannot tell: its failures stay errors.
     fn command_sent(&self) -> bool {
