@@ -141,7 +141,7 @@ developer's to decide, under the requirement that the outcome is right.
 | **Applied, and the record holds something else** | A concurrent change, a value the device normalised, or a change that did more than was meant | Reported as applied with a difference, carrying both, redacted; never as success and never as nothing sent |
 | **Applied, and the verification could not be read** | The change is live | Reported as applied, unverified; never as verified |
 | **A change set stops part-way** | The earlier changes are live | Reported as applied in part: which changes went in, which failed, which were not sent, with the inverse of those that went in |
-| **The change cut the management path** | The device is out of reach for this crate — possibly only for new connections, while the session's own goes on working | Under a filter such a change is sent only with the dead-man restore (sections 10.3, 11), which is then the remedy |
+| **The change cut the management path** | The device is out of reach for this crate — possibly only for new connections, while the session's own goes on working | Such a change is made with the dead-man restore by default, and under a filter always (sections 10.3, 11); the restore is then the remedy |
 | **The device rebooted during the write** | The history is cleared [MI §9]; a scheduled restore persists or not, to be established | The outcome is unknown; the history cannot be used as evidence across the reboot |
 | **Another administrator works at the same time** | RouterOS has no lock | Seen through drift, through verification, and through entries in the history by another user; reported, never resolved by the crate |
 
@@ -330,8 +330,9 @@ may not be written. Beyond it, **no policy can open these for writing**:
 The catalogue marks each writable menu whose changes can cut the management path. The first are
 `/ip/address`, `/ip/route`, enabling and disabling in `/interface`, and `/ip/firewall/filter`; the
 implementation must establish the list on v6 and v7, and a menu it has not established is not
-marked writable. Under a filter, a change to a marked menu is sent only with the dead-man restore;
-without it the change is refused before anything is sent.
+marked writable. A change to a marked menu is made with the dead-man restore by default; under a
+filter the restore cannot be turned off for it, and where the restore cannot be placed (section 11)
+the change is refused before anything is sent. Under the open policy the consumer may turn it off.
 
 ### 10.4 The way out, and the crate's own restore
 
@@ -356,8 +357,9 @@ goes wrong, the session that would repair it is gone. On equipment with a commit
 that must be confirmed covers this. On RouterOS only a restore the device runs by itself can.
 
 **The crate offers the restore on every write, and the consumer chooses.** Any change, or change
-set, can be made with the restore in place; it is required only where section 10.3 says so. It is
-a tool the consumer uses, not a behaviour the crate adds on its own. The consumer sets how long the
+set, can be made with the restore in place. By default it is on where there is risk — a change to
+a menu that can cut the management path (section 10.3), where under a filter it cannot be turned
+off — and off for every other change, where the consumer turns it on when it wants it. The consumer sets how long the
 device waits before it restores; the default is 600 seconds, the default time a confirmed commit
 waits on equipment that has one (RFC 6241).
 
