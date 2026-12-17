@@ -112,6 +112,8 @@ These are the floor menus the surveys support, on v6 and v7:
 | `/system/backup` | A full binary copy of the device, made to be restored, not read [MI §6] |
 | `/system/script` and everything below it, including `/system/script/environment` | Code and stored values that can hold any secret, and where execution starts [MI §6, §10] |
 | `/system/scheduler` | Runs scripts at set times, and its entries hold script text [MI §10] |
+| `/ip/ipsec/installed-sa` | The live security associations, with the keys that encrypt the traffic now |
+| `/zerotier` | The device's ZeroTier identity, whose secret half lets anyone act as the device |
 
 These are under the floor too. Their exact menus the implementation must establish on v6 and v7;
 each is then recorded here first, and in the crate after:
@@ -166,6 +168,16 @@ survey gives it [MI §8]:
 | Certificates | passwords (under the floor as well) |
 | `/ip/cloud` | keys |
 | `/system/swos/password` | `new-password`, `confirm-new-password` |
+
+**Passwords in URLs.** A field whose value is a URL can carry a password in it
+(`scheme://user:password@host`). When a menu with such a field is catalogued, the password part of
+the URL is redacted and the user name stays, as a filter's redaction does for any secret; the rest
+of the value is returned. No catalogued menu has such a field yet.
+
+**What the device itself withholds.** The crate never sends `show-sensitive` (section 4.3), under
+any policy. On v7, `print` leaves out the fields MikroTik marks sensitive unless the account has
+the `sensitive` policy [MI §8]; the open policy redacts nothing, but it cannot return what the
+device did not send (section 9).
 
 MikroTik's page lists more than the survey names ("and others", MI §8), and the page is the v7
 manual. The implementation must:
