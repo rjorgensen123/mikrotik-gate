@@ -122,6 +122,11 @@ set, each classified in FILTER §5 when it is added:
 | Wi-Fi registrations | `/interface/wifi/registration-table` | list | v7 with the Wi-Fi package; may be absent (`wifi`); not on v6 (SPEC §6.2) |
 | The log by topic | `/log` (already catalogued) | list | a record selection on `topics`, a list field (SPEC §6.9); nothing goes on the command line; the bound on output holds for the whole log |
 
+A count is of every record the device holds in the menu: the device counts, so a selection
+(SPEC §6.9) cannot narrow it. A filter that selects records in a menu therefore cannot also allow
+counting it, and fails to build: the number would tell how many records the selection leaves out.
+A field selection does not apply to the count's one field.
+
 Later, each classified when added: `print status` where a menu has it; `monitor … once` on Wi-Fi,
 LTE, SFP, PPP clients and tunnels; `/system/resource/irq`; LTE information.
 

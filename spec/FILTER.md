@@ -372,7 +372,8 @@ Rules for building a policy:
   menu's command, and refuses one bound to another command before anything of it is read.
 - **Selections name fields the catalogue knows for the menu**, and only menus the filter also
   allows. A record selection on a secret field fails to build: which records are kept must not
-  tell what a secret is.
+  tell what a secret is. Nor does a record selection in a menu the filter also allows counting
+  (COMMANDS §3): the count would tell how many records the selection leaves out.
 - **Named sets** for common cases are offered by the crate: the named filters of COMMANDS §7, and
   the inventory set (`Menu::INVENTORY`): a fixed, named list of allowable menus whose membership never changes
   meaning across releases — a later release does not add to it. The consumer allows its menus one
