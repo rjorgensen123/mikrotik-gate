@@ -884,10 +884,12 @@ pub(crate) struct ListStream {
 impl ListStream {
     /// Read `data`, the next of the stream's output: the records that are whole once the
     /// lines that ended are read, in order. A failure carries the whole records read before
-    /// it in this call.
+    /// it in this call. Only `data` is searched for a line end: `partial` holds none, so each
+    /// byte is looked at a bounded number of times however the output is cut into pieces.
     pub(crate) fn push(&mut self, data: &[u8]) -> Result<Vec<RawRecord>, Failure> {
+        let before = self.partial.len();
         self.partial.extend_from_slice(data);
-        let Some(last) = self.partial.iter().rposition(|b| *b == b'\n') else {
+        let Some(last) = data.iter().rposition(|b| *b == b'\n').map(|at| before + at) else {
             return Ok(Vec::new());
         };
         let ended: Vec<u8> = self.partial.drain(..=last).collect();

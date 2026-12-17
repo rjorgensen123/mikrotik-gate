@@ -18,9 +18,10 @@ use std::time::Duration;
 
 use mikrotik_gate::russh_transport::{RusshTransport, observe_host_key};
 use mikrotik_gate::{
-    Access, ConnectOptions, GateError, HostKey, HostKeyType, Menu, NegotiationKind, Operation,
-    Policy, PolicyError, Recovery, Request, Session, SshPolicy, StreamDuration, StreamEnd,
-    StreamLimits, StreamRecords, Target, TimeoutError, Timeouts, Transport, TransportError,
+    Access, ConnectOptions, GateError, HostKey, HostKeyType, MAX_OUTPUT_BYTES, Menu,
+    NegotiationKind, Operation, Policy, PolicyError, Recovery, Request, Session, SshPolicy,
+    StreamDuration, StreamEnd, StreamLimits, StreamRecords, Target, TimeoutError, Timeouts,
+    Transport, TransportError,
 };
 use russh::server::{Auth as ServerAuth, ChannelOpenHandle, Msg, Session as ServerSession};
 use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet};
@@ -83,6 +84,11 @@ const NEVER_ANSWERS: &str = "never-answers";
 /// closes the stream's channel.
 const WRITES_THE_LOG: &str = "writes-the-log";
 
+/// The user for whom the server answers as for `WRITES_THE_LOG`, but writes the `/log`
+/// records of `long_log_record` with no pause, until the client closes the stream's
+/// channel: more than `MAX_OUTPUT_BYTES` within fewer records than a stream may hand over.
+const WRITES_PAST_THE_BOUND: &str = "writes-past-the-bound";
+
 /// CONSTRUCTED: `/system identity print`.
 const ANSWER: &str = "  name: router-1\r\n";
 
@@ -91,6 +97,15 @@ const ANSWER: &str = "  name: router-1\r\n";
 fn log_record(n: u32) -> String {
     format!(
         "{n:>2} time=10:00:{n:02} topics=system,info message=\"user example logged in\"\r\n\r\n"
+    )
+}
+
+/// CONSTRUCTED: record `n` of `/log print detail follow without-paging`, in the list form,
+/// with a message of 1000 bytes, and a blank line after it.
+fn long_log_record(n: u32) -> String {
+    format!(
+        "{n:>5} time=10:00:00 topics=system,info message=\"{}\"\r\n\r\n",
+        "x".repeat(1000)
     )
 }
 
@@ -156,7 +171,8 @@ impl russh::server::Handler for Server {
         session.channel_success(channel)?;
         let first = !self.seen.lock().unwrap().iter().any(|e| e == "exec");
         self.seen.lock().unwrap().push("exec".to_string());
-        if self.user.starts_with(WRITES_THE_LOG) {
+        let past_the_bound = self.user.starts_with(WRITES_PAST_THE_BOUND);
+        if self.user.starts_with(WRITES_THE_LOG) || past_the_bound {
             if first {
                 session.data(channel, VERSION.as_bytes().to_vec())?;
                 session.eof(channel)?;
@@ -168,12 +184,19 @@ impl russh::server::Handler for Server {
                 let stopped = Arc::clone(&self.stopped);
                 tokio::spawn(async move {
                     for n in 0.. {
+                        let record = if past_the_bound {
+                            long_log_record(n)
+                        } else {
+                            log_record(n)
+                        };
                         if stopped.load(Ordering::SeqCst)
-                            || handle.data(channel, log_record(n)).await.is_err()
+                            || handle.data(channel, record).await.is_err()
                         {
                             break;
                         }
-                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        if !past_the_bound {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
                     }
                 });
                 return Ok(());
@@ -775,9 +798,14 @@ async fn the_write_call_sends_nothing() {
 /// A session as `WRITES_THE_LOG`, under a filter that allows `/system/identity` and `follow`
 /// on `/log`, without its secrets; and what the server has seen.
 async fn log_session() -> (Session<RusshTransport>, Arc<Mutex<Vec<String>>>) {
+    session_as(WRITES_THE_LOG).await
+}
+
+/// A session as `user`, under the filter of `log_session`; and what the server has seen.
+async fn session_as(user: &str) -> (Session<RusshTransport>, Arc<Mutex<Vec<String>>>) {
     let (port, seen) = start().await;
     let writes = ConnectOptions {
-        username: WRITES_THE_LOG.into(),
+        username: user.into(),
         ..options(port, server_pin(), PASSWORD)
     };
     let policy = Policy::builder(Access::ReadOnly)
@@ -855,6 +883,38 @@ async fn a_stream_ends_at_its_bounds() {
     }
     assert!(handed > 0);
     assert_eq!(stream.end(), Some(StreamEnd::Duration));
+}
+
+/// A stream whose output passes `MAX_OUTPUT_BYTES` before any other bound ends with
+/// `StreamEnd::Output`, and its channel is closed.
+#[tokio::test]
+async fn a_stream_past_the_output_bound_ends_at_it() {
+    let (mut session, seen) = session_as(WRITES_PAST_THE_BOUND).await;
+    let limits = StreamLimits {
+        records: StreamRecords::new(10_000).unwrap(),
+        ..StreamLimits::default()
+    };
+    let mut stream = session
+        .stream(Request::new(Menu::Log, Operation::Follow), limits)
+        .await
+        .map_err(|e| e.to_string())
+        .expect("the stream opens");
+    let mut handed: usize = 0;
+    while stream
+        .next()
+        .await
+        .map_err(|e| e.to_string())
+        .expect("a record or the end")
+        .is_some()
+    {
+        handed += 1;
+    }
+    assert_eq!(stream.end(), Some(StreamEnd::Output));
+    assert!(
+        handed * long_log_record(0).len() <= MAX_OUTPUT_BYTES,
+        "{handed}"
+    );
+    until_seen(&seen, "stream closed").await;
 }
 
 /// Closing a stream closes its channel; a stream dropped open leaves its channel to the

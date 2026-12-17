@@ -94,7 +94,16 @@ spec/                 the specification, the policy model and the surveys; READM
   records; and `time_limits_out_of_range_are_refused` in `src/transport.rs`, which fails when
   `Timeouts::validate` refuses the default, takes a zero `per_request`, a `total` over
   `max_total`, a ceiling outside 60 to 600 seconds or a `connect` longer than `total`, or refuses
-  a ceiling of 60 or 600 seconds. The rest has no guard: it is read against the code.
+  a ceiling of 60 or 600 seconds; `the_time_limits_by_default_are_the_documented_values` in
+  `tests/safe_defaults.rs`, which fails when `Timeouts::default()` is not 30, 60, 300 and 300
+  seconds; `each_bound_takes_its_ends_and_refuses_just_outside` there, which fails when
+  `Count::new` refuses 1 or 100, `Timeouts::validate` refuses a `connect` or `per_request` of one
+  second or `MAX_CEILING`, or takes one just below one second or just above `MAX_CEILING`,
+  refuses a `total` of one second or of `max_total`, or takes one just below one second, or
+  refuses a `connect` equal to `total`; and `no_named_filter_opens_the_floor_or_shows_a_secret`
+  there, which fails when a named filter is the open policy, allows a floor menu or shows a
+  menu's secrets, or a read of `/radius` under `Named::Configuration` returns `secret` as the
+  device wrote it. The rest has no guard: it is read against the code.
 - **Default-deny: a session cannot be opened without a policy, and an empty policy reads
   nothing.** What is not expressly allowed is refused. `Session::establish` and
   `Session::connect` take a `Policy`. Guard: `an_empty_policy_authorizes_nothing` in
@@ -126,17 +135,27 @@ spec/                 the specification, the policy model and the surveys; READM
   when `Target::new` takes `"`, `\`, `$`, `;`, a line feed or an empty value, or its error quotes
   the value, and `an_address_is_an_ip_address_or_a_dns_name` there, which fails when
   `Address::new` takes a quote, a space, `$`, a label of 64 characters, an empty value, `1.2.3`
-  or `999.1.1.1`. That there is no other path has no guard: it is read against the code.
+  or `999.1.1.1`; and `a_refused_value_is_not_quoted` in `tests/error_text.rs`, which fails when
+  the error of `Target::new`, `Address::new`, `Count::new`, `StreamDuration::new` or
+  `StreamRecords::new` quotes the value it refused. That there is no other path has no guard: it
+  is read against the code.
 - **Fail-closed: device output the crate cannot read with certainty is an error, never a partial
   or guessed result,** within the limits of the output forms it reads (`docs/API.md`, "What the
   parser reads"). Guards: `hostile_output_is_an_error_without_the_unparsed_text` in
   `tests/read.rs`, which fails when one of the hostile outputs it lists is not a `Protocol`
   error, or the error's text holds the unparsed text; `an_exit_status_other_than_0_is_never_a_reply`
   there, which fails when output with an exit status other than 0 that is not a console error is
-  not a `Protocol` error that names the status and carries no records and no shape; and
+  not a `Protocol` error that names the status and carries no records and no shape;
   `errors_carry_only_the_records_complete_before_the_failure` there, which fails when a protocol
   error carries a record that was not complete before the failure, or what it drops does not
-  begin where that record began.
+  begin where that record began; `corrupted_output_is_a_reply_or_an_error_never_a_panic` in
+  `tests/corrupted_input.rs`, which fails when a read of a corrupted sample of the list, the
+  properties, the count or the empty form panics, or its error's text holds a word of the
+  sample; `a_corrupted_table_or_stream_is_records_or_an_error_never_a_panic` in
+  `src/session.rs`, which fails the same way for the table form and the stream reader; and
+  `an_error_from_hostile_output_holds_none_of_its_words` in `tests/error_text.rs`, which fails
+  when hostile output around one of the console's error lines is not a device or protocol
+  error, or the error's text or `Debug` holds a word of the output that is not the line.
 - **Reads are gated, and secrets are redacted: every read goes through the policy, and the
   device's secrets are taken out of every reply before it reaches the consumer, unless the policy
   says otherwise for that menu.** Guards: `a_read_refuses_the_output_of_another_command` in
@@ -176,8 +195,10 @@ spec/                 the specification, the policy model and the surveys; READM
   `src/russh_transport.rs`, run with `russh-transport`, which fails when the SSH transport keeps
   more than `MAX_OUTPUT_BYTES` of a command's output, or does not count what it drops, and
   `hostile_output_is_an_error_without_the_unparsed_text` in `tests/read.rs`, which fails when
-  output longer than the bound is not a `Protocol` error. That a stream ends at the bound has no
-  guard: it is read against the code.
+  output longer than the bound is not a `Protocol` error; and
+  `a_stream_past_the_output_bound_ends_at_it` in `tests/russh_loopback.rs`, run with
+  `russh-transport`, which fails when a stream whose output passes `MAX_OUTPUT_BYTES` before its
+  other bounds does not end with `StreamEnd::Output`.
 - **The SSH transport is optional:** the feature `russh-transport`, off by default. Without it
   the crate builds without russh and tokio, and its own dependency on zeroize comes with the
   feature. CI builds and tests both forms. Guard: `the_list_matches_cargo_metadata` in
@@ -569,6 +590,19 @@ What each test file covers:
   name in a secret-bearing menu), the SNMP community and NTP key exceptions, the records a protocol error
   and a timeout carry, and a read that refuses the output of another menu's command.
 - `tests/log.rs` — no event carries a secret or unparsed device text.
+- `tests/corrupted_input.rs` — corrupted samples of the list, properties, count and empty forms
+  (a byte flipped, the output cut, a control byte inserted, a line duplicated; a generator with
+  a fixed seed) read as a reply or an error, never a panic, and an error holds none of the
+  sample's words; one long output of a pathological shape per form reads within a generous
+  time; through `Policy::authorize` and `Authorized::read`. The table form and the stream
+  reader, which only the crate reaches, are in the unit tests of `src/session.rs`.
+- `tests/error_text.rs` — what the errors say: every `PolicyError`, every `TransportError` and
+  every case of `GateError` a read builds ends with what to do after one ` — `, each list
+  checked against the variants `src/error.rs` declares; a refused `Target`, `Address`, `Count`,
+  `StreamDuration` or `StreamRecords` is not quoted back; and an error from hostile output holds
+  none of its words.
+- `tests/safe_defaults.rs` — the time limits by default, each bound taken at its ends and
+  refused just outside, and no named filter that opens the floor or shows a secret.
 - `tests/ssh_policy.rs` (feature) — the algorithm lists, what `SshPolicy::Modern` and `Legacy`
   offer, `ExtraAlgorithm::LEGACY` by name, their text form, the refusals before connecting, and
   `ConnectOptions` printed without the password.
@@ -581,7 +615,10 @@ What each test file covers:
   read the device never answers, a `Timeout` that names the menu and recovers by `Retry`, and a
   device offering only a SHA-1 key exchange and MAC, refused under
   `Modern` and reached under `Legacy`, a device whose only host key is RSA, reached with
-  `ssh-rsa` under `Legacy`; the connect and read futures are `Send`.
+  `ssh-rsa` under `Legacy`; a stream that ends at its number of records, at its duration and at
+  `MAX_OUTPUT_BYTES` (`StreamEnd::Output`), a closed or dropped stream whose channel is closed, a
+  stream through `request` and a request through `stream` refused before anything is sent; the
+  connect and read futures are `Send`.
 - `tests/docs.rs` — `docs/API.md` and the code, both ways: every public item, the root
   re-exports, each enum's variants and each struct's public fields, every public function's
   signature with the type it belongs to, the log events, and the features; `docs/API.md`
@@ -596,7 +633,11 @@ What each test file covers:
   shape's grammar, held exactly in one test — what shows, what is masked by class, what is
   redacted without its length, the cut after masking, and replies the parser refuses, shaped
   as the session shapes them; the version read, the catalogue, host keys and time limits (the
-  ceiling's range among them), and the output bound.
+  ceiling's range among them), and the output bound; in `src/session.rs`, the table form and
+  the stream reader read from corrupted samples as records or an error, never a panic, and
+  from one long output of a pathological shape within a generous time, and the stream reader
+  hands over the same records and failure whether the output comes in one piece or a byte at
+  a time, and reads a 1 MiB value in 64-byte pieces within five times what it takes in one.
 
 The `compile_fail` doctests show that the password cannot be a plain string, that a request cannot
 name an operation the type does not have, that a menu the catalogue lacks cannot be named, that an

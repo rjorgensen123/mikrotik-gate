@@ -1630,6 +1630,12 @@ mod tests {
     /// `ping` of `192.0.2.1` on a v7 device, three times, reading `text` as the session
     /// reads it.
     fn ping(text: &str) -> Result<Reply, GateError> {
+        ping_output(text.as_bytes().to_vec())
+    }
+
+    /// `ping` of `192.0.2.1` on a v7 device, three times, reading `stdout` as the session
+    /// reads it.
+    fn ping_output(stdout: Vec<u8>) -> Result<Reply, GateError> {
         let policy = Policy::builder(Access::ReadOnly)
             .allow(Menu::Ping)
             .allow_operation(Menu::Ping, Operation::Ping)
@@ -1642,7 +1648,7 @@ mod tests {
         };
         let output = Output::new(
             authorized.command(),
-            text.as_bytes().to_vec(),
+            stdout,
             Vec::new(),
             Some(0),
             OutputEnd::Complete,
@@ -1850,5 +1856,232 @@ mod tests {
                 other => panic!("{text:?}: expected a Protocol error, got {other:?}"),
             }
         }
+    }
+
+    /// xorshift64, so every run makes the same corruptions, as `tests/corrupted_input.rs`
+    /// makes them.
+    struct Rng(u64);
+
+    impl Rng {
+        /// A number below `n`.
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n.max(1) as u64) as usize
+        }
+
+        /// `input`, which is not empty, with one corruption, the `n`th kind of four: a byte
+        /// flipped, the output cut, a control byte inserted, a line duplicated in place.
+        fn corrupt(&mut self, input: &[u8], n: usize) -> Vec<u8> {
+            let mut out = input.to_vec();
+            let at = self.below(input.len());
+            match n % 4 {
+                0 => out[at] ^= 1 + self.below(255) as u8,
+                1 => out.truncate(at),
+                2 => {
+                    let byte = match self.below(33) {
+                        32 => 0x7f,
+                        b => b as u8,
+                    };
+                    out.insert(at, byte);
+                }
+                _ => {
+                    let start = input[..at]
+                        .iter()
+                        .rposition(|b| *b == b'\n')
+                        .map_or(0, |i| i + 1);
+                    let end = input[at..]
+                        .iter()
+                        .position(|b| *b == b'\n')
+                        .map_or(input.len(), |i| at + i + 1);
+                    out.splice(end..end, input[start..end].iter().copied());
+                }
+            }
+            out
+        }
+    }
+
+    /// The seed the generator starts from.
+    const SEED: u64 = 0x6d69_6b72_6f74_696b;
+    /// Corrupted outputs read per sample.
+    const ITERATIONS: usize = 100;
+    /// The longest one long output may take to read.
+    const SLOW: std::time::Duration = std::time::Duration::from_secs(5);
+    /// The length of a long output: 1 MiB.
+    const LONG: usize = 1 << 20;
+
+    /// CONSTRUCTED: three records of `/log print detail follow without-paging`, in the list
+    /// form, each with a blank line after it; `Kestrel` is the device's own word.
+    const LOG: &str = " 0 time=10:00:00 topics=system,info message=\"user Kestrel logged in\"\r\n\r\n \
+                       1 time=10:00:01 topics=system,info message=\"user Kestrel logged out\"\r\n\r\n \
+                       2 time=10:00:02 topics=system,info message=\"user Kestrel logged in\"\r\n\r\n";
+
+    /// What the stream reader hands over: every record, those a failure carries included, and
+    /// the failure's reason and offset, if it failed.
+    type Streamed = (Vec<crate::parse::RawRecord>, Option<(&'static str, usize)>);
+
+    /// `output` read by the stream reader, in pieces of `piece(rng)` bytes, then ended as the
+    /// device ends the command.
+    fn stream_read(output: &[u8], rng: &mut Rng, piece: fn(&mut Rng) -> usize) -> Streamed {
+        let mut stream = crate::parse::ListStream::default();
+        let mut records = Vec::new();
+        let mut rest = output;
+        while !rest.is_empty() {
+            let (now, later) = rest.split_at(piece(rng).min(rest.len()));
+            match stream.push(now) {
+                Ok(whole) => records.extend(whole),
+                Err(failure) => {
+                    records.extend(failure.accepted);
+                    return (records, Some((failure.reason, failure.at)));
+                }
+            }
+            rest = later;
+        }
+        match stream.finish() {
+            Ok(whole) => {
+                records.extend(whole);
+                (records, None)
+            }
+            Err(failure) => {
+                records.extend(failure.accepted);
+                (records, Some((failure.reason, failure.at)))
+            }
+        }
+    }
+
+    /// The table form (`ping`) and the stream reader, which only the crate reaches: each
+    /// corrupted sample, as `tests/corrupted_input.rs` corrupts one, reads as records or an
+    /// error, never a panic, and an error's text holds none of the sample's own words. The
+    /// stream reader is handed the output in pieces of 1 to 64 bytes.
+    #[test]
+    fn a_corrupted_table_or_stream_is_records_or_an_error_never_a_panic() {
+        let table = PING_EXAMPLES[0].0.as_bytes();
+        let mut rng = Rng(SEED);
+        for n in 0..ITERATIONS {
+            let output = rng.corrupt(table, n);
+            if let Err(e) = ping_output(output) {
+                let text = e.to_string();
+                for word in ["192.0.2.1", "1ms45us", "1ms163us"] {
+                    assert!(!text.contains(word), "corruption {n}: {word} in {text}");
+                }
+            }
+        }
+        let mut rng = Rng(SEED);
+        assert_eq!(stream_read(LOG.as_bytes(), &mut rng, |_| 16).1, None);
+        for n in 0..ITERATIONS {
+            let output = rng.corrupt(LOG.as_bytes(), n);
+            if let (_, Some((reason, _))) = stream_read(&output, &mut rng, |rng| 1 + rng.below(64))
+            {
+                assert!(!reason.contains("Kestrel"), "corruption {n}: {reason}");
+            }
+        }
+    }
+
+    /// One long output of a pathological shape, about 1 MiB, reads within a generous time:
+    /// many short rows of a table; and, handed to the stream reader in pieces of 4 KiB, one
+    /// quoted value of the whole length, many short records, and one value cut over many
+    /// lines.
+    #[test]
+    fn a_long_table_or_stream_reads_in_linear_time() {
+        let mut rows = PING_EXAMPLES[0]
+            .0
+            .lines()
+            .next()
+            .map(|header| format!("{header}\n"))
+            .unwrap()
+            .into_bytes();
+        for n in 0.. {
+            if rows.len() >= LONG {
+                break;
+            }
+            rows.extend_from_slice(
+                format!("{n:>5} 192.0.2.1                                  56  60 1ms45us\n")
+                    .as_bytes(),
+            );
+        }
+        let len = rows.len();
+        let start = std::time::Instant::now();
+        let replied = ping_output(rows).is_ok();
+        let took = start.elapsed();
+        eprintln!("table, many short rows: {len} bytes in {took:?}, replied: {replied}");
+        assert!(took < SLOW, "table: {len} bytes took {took:?}");
+
+        let mut huge_value = b" 0 message=\"".to_vec();
+        huge_value.extend(std::iter::repeat_n(b'x', LONG));
+        huge_value.extend_from_slice(b"\"\r\n");
+        let mut short_records = Vec::new();
+        for n in 0.. {
+            if short_records.len() >= LONG {
+                break;
+            }
+            short_records.extend_from_slice(format!("{n:>6} time=1 topics=a\r\n").as_bytes());
+        }
+        let piece = "x".repeat(70);
+        let mut continued = format!(" 0 message=\"{piece}\r\n").into_bytes();
+        while continued.len() < LONG {
+            continued.extend_from_slice(format!("          {piece}\r\n").as_bytes());
+        }
+        continued.extend_from_slice(b"          x\"\r\n");
+        for (name, output) in [
+            ("one huge quoted value", huge_value),
+            ("many short records", short_records),
+            ("one value cut over many lines", continued),
+        ] {
+            let start = std::time::Instant::now();
+            let (_, failed) = stream_read(&output, &mut Rng(SEED), |_| 4096);
+            let took = start.elapsed();
+            eprintln!(
+                "stream, {name}: {} bytes in {took:?}, failed: {failed:?}",
+                output.len()
+            );
+            assert!(
+                took < SLOW,
+                "stream, {name}: {} bytes took {took:?}",
+                output.len()
+            );
+        }
+    }
+
+    /// The stream reader hands over the same records and the same failure, at the same
+    /// offset, whether the output comes in one piece or a byte at a time: for each corrupted
+    /// sample of the log.
+    #[test]
+    fn the_stream_reader_hands_over_the_same_in_any_pieces() {
+        let mut rng = Rng(SEED);
+        for n in 0..ITERATIONS {
+            let output = rng.corrupt(LOG.as_bytes(), n);
+            let whole = stream_read(&output, &mut rng, |_| usize::MAX);
+            let bytes = stream_read(&output, &mut rng, |_| 1);
+            assert_eq!(whole, bytes, "corruption {n}");
+        }
+    }
+
+    /// A quoted value of 1 MiB handed to the stream reader in pieces of 64 bytes reads within
+    /// five times what it takes in one piece: each byte is looked at a bounded number of
+    /// times, however the output is cut. The best of three runs of each is compared.
+    #[test]
+    fn a_value_in_small_pieces_reads_about_as_fast_as_in_one() {
+        let mut value = b" 0 message=\"".to_vec();
+        value.extend(std::iter::repeat_n(b'x', LONG));
+        value.extend_from_slice(b"\"\r\n");
+        let best = |piece: fn(&mut Rng) -> usize| {
+            (0..3)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    let (records, failed) = stream_read(&value, &mut Rng(SEED), piece);
+                    assert!(records.len() == 1 && failed.is_none());
+                    start.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let whole = best(|_| usize::MAX);
+        let small = best(|_| 64);
+        eprintln!("stream, 1 MiB value: in one piece {whole:?}, in 64-byte pieces {small:?}");
+        assert!(
+            small < whole * 5,
+            "{small:?} against {whole:?} in one piece"
+        );
     }
 }
