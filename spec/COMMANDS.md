@@ -95,17 +95,18 @@ they act on the network, and the policy allows each by name (section 7).
 | `torch` | `duration=` | an interface | Reads traffic passing an interface, as totals per flow |
 | `ip-scan`, `mac-scan` | `duration=` | an interface, an address range | Probes a network for hosts |
 | `bandwidth-test` | `duration=` | an address | Sends as much traffic as the path takes; needs a server on the other side |
-| `cable-test` | to be established | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
+| `cable-test` | to be established; not offered until it is | an Ethernet interface | Tests a cable; whether it interrupts the link must be established |
 | `wol` | one packet | a MAC address, an interface | Sends one wake-on-LAN packet |
-| `fetch` into memory | the device's own idle timeout | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
+| `fetch` into memory | the crate's duration, with the device's own idle timeout under it | a URL | Pulls data from a server into the reply, never to a file (`output=user`); the device cuts a body longer than 64512 bytes without an error, and the reply must say so ([fetch](https://manual.mikrotik.com/docs/cli-reference/tool/fetch/)) |
 
 Not offered here: the packet sniffer, which captures payload and can carry any secret on the wire;
 it stays under the floor for every filter (FILTER §4.1).
 
 ## 5. Actions
 
-Operations that change the device's state without changing its configuration. Each is classified
-by what it costs:
+Operations that change the device's state without changing its configuration. They need a writing
+access level, as a write does; status and diagnostics need read-only. Each is classified by what
+it costs:
 
 | Operation | Class |
 |---|---|
@@ -140,7 +141,7 @@ consumer can take a sensible whole in one line and narrow it from there:
 | configuration | Listing every allowable menu, secrets redacted |
 | status | Configuration, and every status operation (section 3) |
 | diagnostics | Status, and every diagnostic operation (section 4) |
-| operations | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5) |
+| operations | Diagnostics, and every action that neither cuts the management path nor takes the device away (section 5); a writing access level |
 | writing | Operations, and writing as WRITE.md allows it under a filter |
 | everything | The open policy, `all_free` (FILTER §7) |
 

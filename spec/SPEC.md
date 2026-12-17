@@ -47,7 +47,7 @@ must establish on v6 and v7.
 | Term | Meaning here |
 |---|---|
 | **menu** | A RouterOS command path such as `/ip/address` — the unit RouterOS organises its configuration and state in |
-| **request** | What the consumer asks for: one menu and one read operation, both typed values from the crate's catalogue |
+| **request** | What the consumer asks for: one menu and one operation the catalogue gives it, both typed values from the crate's catalogue, with a checked target where the operation has one |
 | **record** | One item the device returns from a menu: an ordered set of named fields with values |
 | **reply** | The outcome of one request: the records, or the explicit fact that the menu is absent on this device |
 | **catalogue** | The crate's own list of the menus it knows, each one classified |
@@ -92,8 +92,8 @@ through input that got too far. The protection sits below the thing that might b
 - **One deliberate way out.** The open policy, `all_free`, allows every catalogued menu and shows
   secrets; the consumer has it only by naming it ([FILTER.md](FILTER.md) §7 gives the decision and
   its reasons).
-- **No free text to the device.** The consumer never writes a command. It chooses a menu and a
-  read operation from the crate's catalogue, as typed values, and the crate builds the command
+- **No free text to the device.** The consumer never writes a command. It chooses a menu and an
+  operation from the crate's catalogue, as typed values, and the crate builds the command
   itself. There is no lower-level path around the policy.
 - **Fail-closed.** Device output the crate cannot read with certainty is an error, never a partial
   or guessed result, within the limits of the output forms it reads (`docs/API.md`, "What the
@@ -118,6 +118,8 @@ through input that got too far. The protection sits below the thing that might b
 - An example program that reads the five data points of the first release (section 11).
 
 ### 3.2 Out of scope for 0.1.0
+
+This section records the first release. What has come since is named at its end.
 
 - **Writing to the device.** Section 12.4 explains why reading comes first, and what a write path
   would have to satisfy.
@@ -185,8 +187,10 @@ sees what each device says.
 
 The crate logs in as a RouterOS user, and the device enforces that user's group policies as a
 second boundary under the crate's own [MI §8]. The policies `ssh` (login over SSH) and `read`
-(read the configuration) describe what the crate does [MI §8]; the implementation must establish
-on v6 and v7 that an account with only these two reads every menu in the catalogue. The default
+(read the configuration) describe what the crate does when it reads [MI §8]; the implementation
+must establish on v6 and v7 that an account with only these two reads every menu in the
+catalogue. Diagnostics, actions and writing need more of the device account (`test`, `reboot`,
+`write`), and their documentation names what (COMMANDS.md, WRITE.md §9). The default
 group `read` also carries `sensitive` and `reboot` [MI §8]; MikroTik's manual recommends custom
 groups [MI §8].
 
@@ -385,9 +389,10 @@ The consumer never sends text to the device. A request is made of two typed valu
 crate's catalogue:
 
 - **a menu**, and
-- **a read operation**, one the catalogue gives the menu: listing every record with every field,
-  which every menu has, and, for the menus the catalogue names, reading their statistics
-  (section 6.3).
+- **an operation** the catalogue gives the menu: listing every record with every field, which
+  every menu has but `/system/backup`, and, for the menus the catalogue names, statistics and
+  monitoring (section 6.3), and the status operations, diagnostics and actions of
+  [COMMANDS.md](COMMANDS.md).
 
 The crate builds the command from these values alone. A consumer cannot name a menu the catalogue
 lacks, an operation the catalogue does not give the menu, or an argument of any kind: the request
@@ -395,8 +400,9 @@ type cannot express them. How the values are typed is the developer's choice; th
 that this holds by construction, not by a check at run time.
 
 **One exception: a target value, where the catalogue gives an operation a target.** Monitoring
-once names what it monitors — an interface, a bond (section 12.2) — and the request then carries
-one value from the consumer, in the one place the catalogue defines for it:
+once names what it monitors — an interface, a bond (section 12.2) — and a diagnostic names an
+address, a MAC address or a URL (COMMANDS §2); the request then carries one value from the
+consumer, in the one place the catalogue defines for it:
 
 - **The value is a type of its own, checked when it is made.** It holds only the characters
   `A–Z a–z 0–9`, the space and `- _ . , : / @ + =`, and is not empty; anything else is refused
@@ -407,8 +413,8 @@ one value from the consumer, in the one place the catalogue defines for it:
 - **It goes only where the catalogue puts it.** An operation without a target takes none, and
   the request type cannot give it one.
 
-A target in this set is a name as the device writes it; a record's internal id is not needed for
-reading, and waits until a later operation needs it.
+Each kind of target has its own form inside this set (COMMANDS §2). A record's internal id is not
+needed for reading, and comes with writing (WRITE.md §6).
 
 ### 6.2 The catalogue
 
@@ -452,9 +458,10 @@ menu's classification, from the crate.
   multi-line commands sent over SSH are executed [MI §5], and the device must run exactly the one
   command the policy judged.
 - **Built only from the crate's own text**: the menu path from the catalogue, and the fixed words
-  of the read operation and output form.
-- **Reads only.** The implementation must establish, on v6 and v7, that each command it builds
-  performs a read and nothing else — no side effect, no file written.
+  of the operation and output form, and a checked target where the operation has one.
+- **Does what its class says, and no more.** The implementation must establish, on v6 and v7, that
+  each command it builds does what its operation's class says — a read reads and nothing else; a
+  diagnostic sends what it is meant to and ends; no command writes a file (COMMANDS §2).
 - **Output complete and unpaged, independent of the terminal.** Output must not depend on terminal
   width, wrapping, colours or paging. RouterOS wraps long lines in some outputs, colours output by
   default, and has options to disable paging [MI §5]. How this is achieved — command options,
@@ -521,10 +528,10 @@ on CHR and x86 in v7 [DP §2, §6]. A forum statement from the 7.0 beta gives th
   tell "this device has no such menu" from "the menu has no records" and from "the request
   failed".
 - **It is allowed only where the catalogue allows it.** A catalogue entry marked as possibly
-  absent names the path word that may be missing. In 0.1.0 these are `/system/routerboard`
+  absent names the path word that may be missing: for example `/system/routerboard`
   (`routerboard`), `/ipv6/address` (`ipv6`, or `address`, which output published from a v6
-  device without the IPv6 package names) and `/system/ntp/key` (`key`, which v6 may lack).
-  No other menu can give the absent outcome.
+  device without the IPv6 package names) and `/system/ntp/key` (`key`, which v6 may lack); the
+  full list is FILTER §5. No other menu can give the absent outcome.
 - **It is given only when the device's error names exactly that path word**, in the error form
   the implementation has established. The implementation must establish the exact error text on
   v6 and v7.
@@ -598,7 +605,9 @@ The full model is in [FILTER.md](FILTER.md). In short:
 
 - **The policy decides two things per request:** whether the request may be sent, and whether the
   secret fields in its reply are shown.
-- **A policy carries an access level.** Read-only is the only level in 0.1.0. Building a policy
+- **A policy carries an access level.** Read-only is the only level implemented; it covers
+  configuration, status and diagnostics, and an action or a write needs a writing level
+  (COMMANDS §5, WRITE.md §10.1). Building a policy
   with any other level, read-write included, fails at once with an explicit error saying that the
   access level is not implemented — before any connection, never as a silent downgrade to
   read-only, never as a generic refusal. The floor and default-deny apply on top of the level.
@@ -607,9 +616,9 @@ The full model is in [FILTER.md](FILTER.md). In short:
 - **The floor is absolute for every filter.** The floor refuses, under every filter, the floor menus the catalogue
   lists: the device's accounts and the keys that authenticate them, files and backups, scripts
   and the scheduler (FILTER §4.2). A menu that is not catalogued — a credential store or the
-  certificates among them — cannot be named at all (section 6.1). Operations other than the
-  read — anything that writes, executes or makes the device act — cannot be expressed in a
-  request at all. A policy that names a floor menu fails to build.
+  certificates among them — cannot be named at all (section 6.1). An operation the catalogue does
+  not offer cannot be expressed in a request at all, and the operations FILTER §4.1 keeps under
+  the floor are refused under every filter. A policy that names a floor menu fails to build.
 - **The open policy is the one way out.** `all_free` allows every catalogued menu, the floor menus
   among them, and redacts no field; the access level, the typed request, the parser, the bounds
   and the masking of device text still hold. FILTER §7 records this decision and why.
@@ -689,8 +698,8 @@ Without parsing text, the consumer must be able to tell:
 
 An absent menu is not in this table. It is an outcome of a successful request (section 6.6).
 
-A request for a menu outside the catalogue, or for an operation other than the read, is not in the
-table either: it cannot be expressed (section 6.1). "Unclassified" applies only to device output
+A request for a menu outside the catalogue, or for an operation the catalogue does not give it, is
+not in the table either: it cannot be expressed (section 6.1). "Unclassified" applies only to device output
 the crate cannot place, and that is a protocol error.
 
 The exact error types are the developer's choice; the requirement is that these cases are distinct
@@ -759,8 +768,8 @@ tests call the crate's own code directly, as production calls it, on constructed
   menu; unknown fields follow FILTER §6; the marker keeps the field's name and place;
   redaction reaches the records an error carries and log events.
 - **The catalogue and the surface.** The password cannot be passed as a plain string; the
-  enrollment path has no credential parameter; the request type cannot express an operation
-  other than the read, nor a menu the catalogue lacks.
+  enrollment path has no credential parameter; the request type cannot express an operation the
+  catalogue does not give a menu, nor a menu the catalogue lacks.
 - **The SSH transport** may be run against an SSH server in the same process that does SSH only —
   the key exchange and the login — and plays no part of a RouterOS device.
 
@@ -822,7 +831,8 @@ IPv6 addresses with the interface each is on. An example program shows all five.
 | Bridge ports | `/interface/bridge/port` | `bridge`, `interface`, `pvid`, `hw` | v6 and v7 | DP §4 |
 | Licence | `/system/license` | `software-id`, `nlevel` (hardware, x86); `system-id`, `level` (CHR) | One record. Secret-bearing: `password` | DP §2 |
 
-The catalogue for 0.1.0 holds these menus as allowable, and the floor menus listed in FILTER §4.2.
+The catalogue for 0.1.0 held these menus as allowable, and the floor menus listed in FILTER §4.2;
+section 11.2.1 names the menus added since.
 The VLAN, bridge, bridge-port and licence menus are read beside the five data points, for the
 relations between interfaces and the platform's licence. The crate returns every field each menu
 gives, not only those in the table.
@@ -911,8 +921,8 @@ or long-term release:
    fixed version read at open, whatever is requested.
 7. Every floor menu the catalogue lists (FILTER §4.2, the first table) is refused under every
    filter, and a filter that names one fails to build; under the open policy it is read; a menu that
-   is not catalogued cannot be named at all. The request type cannot express any
-   operation other than the read.
+   is not catalogued cannot be named at all. The request type cannot express an operation the
+   catalogue does not give the menu.
 8. A request for a menu the policy does not allow is refused by the policy, which the session
    asks before it touches the transport, and gets no command to send.
 9. A constructed reply carrying a listed sensitive field returns it redacted, field name kept;
@@ -946,7 +956,8 @@ Monitoring once names its target with a target value (section 6.1): Ethernet lin
 menu (FILTER §8); the implementation must establish on v6 and v7 that each ends on its own with
 `once`, reads only, and gives the one-record form the parser reads. Statistics are section 6.3;
 selecting fields and records is section 6.9. Each new operation is classified like a
-menu: it must be shown to read and nothing else, and it terminates. Operations that never end on
+menu: it must be shown to do what its class says and nothing else, and it terminates
+(COMMANDS §2). Operations that never end on
 their own, such as `listen` and `follow` [MI §3, §5], need their own design.
 
 Status beyond statistics and monitoring, diagnostics such as `ping` and `traceroute`, actions on
@@ -987,7 +998,8 @@ from reading.
 
 The write path is specified in [WRITE.md](WRITE.md): compare before write, a drift check and
 verification, one change at a time; the open policy as the way out, as for reading; and a dead-man
-restore the crate offers on every write, required for a change that can cut the management path.
+restore the crate offers on every write, required under a filter for a change that can cut the
+management path, and the consumer's choice under the open policy.
 
 ### 12.5 SNMP v3 configuration
 

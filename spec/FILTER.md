@@ -12,8 +12,8 @@ first; the crate's documentation describes what the policy does, and this docume
 
 ## 1. What the policy decides
 
-A request is two typed values from the crate's catalogue: one menu and one read operation
-(SPEC §6.1). For every request, before anything is sent, the policy decides two things:
+A request is two typed values from the crate's catalogue: one menu and one operation the
+catalogue gives it, with a checked target where the operation has one (SPEC §6.1). For every request, before anything is sent, the policy decides two things:
 
 1. **May it be sent?** Under a filter — a policy the consumer builds — yes only if the menu is
    not under the floor and the filter allows it. Under the open policy, `all_free`, yes for every
@@ -22,7 +22,8 @@ A request is two typed values from the crate's catalogue: one menu and one read 
    is redacted, unless the filter shows secrets for that menu. The open policy shows them in every
    reply.
 
-**A policy carries an access level.** Read-only is the only level in 0.1.0. Building a policy with
+**A policy carries an access level.** Read-only is the only level implemented; it covers
+configuration, status and diagnostics, and an action or a write needs a writing level. Building a policy with
 any other level, read-write included, fails at once with an explicit error saying that the access
 level is not implemented. It fails before any connection is made. It is never a silent downgrade
 to read-only, and never a generic refusal. The floor and default-deny apply on top of the level.
@@ -33,10 +34,11 @@ A request ends in one of these ways:
 |---|---|---|
 | Refused by the floor | The policy is a filter, and the menu is under the floor (section 4) | Nothing |
 | Refused by the policy | The policy does not allow the menu | Nothing |
-| Sent | The policy allows it | One read command, built by the crate |
+| Sent | The policy allows it | One command, built by the crate |
 
 The refusal says which of the two it is, and why. A menu outside the catalogue, or an operation
-other than the read, cannot be requested at all: the request type cannot express it (section 10).
+the catalogue does not give the menu, cannot be requested at all: the request type cannot express
+it (section 10).
 
 ## 2. Default-deny
 
@@ -77,8 +79,10 @@ reads nothing else on its own.
 ## 4. The floor
 
 The floor is what the crate refuses under every filter. No entry in a filter opens it. The open
-policy, chosen on purpose, lifts it for the menus in section 4.2 (section 7); the operations,
-arguments and channels in sections 4.1, 4.3 and 4.4 cannot be expressed under any policy. Each
+policy, chosen on purpose, lifts it (section 7): it reads the menus of section 4.2 and runs the
+operations of section 4.1 that the catalogue offers. What the catalogue does not offer as an
+operation, and the arguments and channels of sections 4.3 and 4.4, cannot be expressed under any
+policy. Each
 entry has a one-line reason.
 
 ### 4.1 Operations — under the floor for every filter
@@ -105,10 +109,10 @@ them (WRITE.md §4):
 | `/undo`, `/redo`, Safe Mode | `/undo` acts on every session's changes, not one's own; Safe Mode is out of reach for a program [MI §10] |
 
 Diagnostics that make the device send (`ping`, `traceroute`, `bandwidth-test`, the scans, `wol`),
-`torch`, `fetch` into memory, and the actions of COMMANDS §5 were under this floor in 0.1.0; they
-are now operations a filter allows by name, each bounded by the crate (COMMANDS §2). An action
-that can cut the management path or takes the device away is guarded as a write that can
-(WRITE.md §10.3).
+`torch`, `fetch` into memory, and the actions of COMMANDS §5 that are not in the first table
+above were under this floor in 0.1.0; they are now operations a filter allows by name, each
+bounded by the crate (COMMANDS §2). An action that can cut the management path or takes the device
+away is guarded as a write that can (WRITE.md §10.3).
 
 The settings menus of these tools — where the e-mail server or the sniffer is configured, for
 example — are not under the floor. They are readable like any other menu, with their secret
@@ -290,13 +294,14 @@ purpose; it is never a shortcut for a filter that was hard to write.
 | Secrets | Redacted, unless the filter shows them for that menu | Shown in every reply |
 | Access level | Read-only; any other level fails to build | The same |
 
-**What the open policy lifts:** default-deny, the floor menus of section 4.2, and the redaction
-of fields (sections 5, 6 and 9).
+**What the open policy lifts:** default-deny, the floor of section 4 for what the catalogue
+offers — the menus of section 4.2 and the operations of section 4.1 — and the redaction of fields
+(sections 5, 6 and 9).
 
 **What still holds, because it is the form and not the access:**
 
 - the access level: read-only; any other level fails to build as not implemented (section 1);
-- the typed request: catalogue menus and their read operations, no arguments but a checked target
+- the typed request: catalogue menus and their operations, no arguments but a checked target
   value where the catalogue gives one (SPEC §6.1), no command text. What the catalogue does not
   offer as an operation (section 4.1), and the arguments and channels of sections 4.3 and 4.4,
   stay inexpressible;
@@ -358,8 +363,9 @@ Rules for building a policy:
   meaning across releases — a later release does not add to it. The consumer allows its menus one
   by one, as ordinary entries, so a policy built from it says exactly which menus it reads.
 
-**Operations are named per menu.** The catalogue says which read operations each menu has:
-listing, which every menu has, and statistics for the menus it names (SPEC §6.1, §6.3).
+**Operations are named per menu.** The catalogue says which operations each menu has: listing,
+which every menu has but `/system/backup`, and statistics, monitoring, the status operations,
+diagnostics and actions for the menus it names (SPEC §6.1, §6.3, COMMANDS.md).
 
 - Allowing a menu allows listing it. Any other operation is allowed by name, for a single menu the
   filter also allows, and only where the catalogue gives the menu that operation; otherwise the

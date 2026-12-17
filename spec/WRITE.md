@@ -131,8 +131,9 @@ needs nothing from the device beyond reading and the change itself, works the sa
 and its windows can be stated precisely. **The change history is evidence, not a mechanism**: the
 crate may read it to recognise its own change and to see another session's (section 9), never to
 undo. **Undo, import, backup restore and Safe Mode are not used.** A **dead-man restore** is offered on
-every write, for the consumer to choose (section 11), and is required for a change that can cut the
-management path (section 10.3).
+every write, for the consumer to choose (section 11); under a filter it is required for a change
+that can cut the management path (section 10.3), and under the open policy the consumer decides
+(section 10.4).
 
 ## 5. Failure modes
 
@@ -214,7 +215,7 @@ classified before it is offered, as each read operation is (SPEC §12.2):
 | **add** | Creates a record; the device gives its identity [MI §3] | Remove the record with that identity | After enable and disable |
 | **remove** | Deletes a record | Add it back from the before-state — lossy: a new identity, and what referred to the old one is not restored | Late; disable first where the menu has it |
 | **move** | Changes a record's position in an ordered menu | Move it back — depends on the positions of others | Last of the record operations |
-| **other commands** | Act on the device rather than its configuration | — | Under the floor (FILTER §4.1) |
+| **other commands** | Act on the device rather than its configuration | — | Status, diagnostics and actions, in COMMANDS.md; what stays under the floor is FILTER §4.1 |
 
 ### 7.2 Values
 
@@ -322,7 +323,8 @@ following; how is that document's to decide.
 ### 10.3 The floor for writing
 
 Everything under the read floor (FILTER §4) is under the write floor: a menu that may not be read
-may not be written. Beyond it, **no policy can open these for writing**:
+may not be written. Beyond it, **no filter can open these for writing** (the open policy can,
+section 10.4):
 
 | Entry | Reason |
 |---|---|
@@ -453,7 +455,8 @@ What API-SSL requires, beyond SPEC §5.8:
   crate changes the records it is told to change.
 - **Undoing by itself.** The crate computes and reports the inverse; applying it is the consumer's
   decision.
-- **Import, scripts, backup restore, reboot, upgrade, reset.** They are under the floor.
+- **Import and undo.** The crate never uses them (FILTER §4.1). Scripts, backup restore, upgrade
+  and reset are under the floor for every filter; reboot is an action, guarded (COMMANDS §5).
 - **Retry.** A change whose outcome is unknown is not sent again by the crate.
 - **Locking out other administrators.** RouterOS offers no lock, and the crate does not imitate one.
 
